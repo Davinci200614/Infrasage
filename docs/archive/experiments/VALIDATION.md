@@ -94,7 +94,7 @@ All shell inspection/validation commands and inline check bodies are recorded in
 
 ```bash
 .venv/bin/python -m pytest -q
-.venv/bin/python -m experiments.compare_policies --suite --incidents 1000 --seed 42 --budgets 100 6 --output experiments/validation_results.json > /tmp/infrasage-validation-table.txt
+.venv/bin/python -m experiments.compare_policies --suite --incidents 1000 --seed 42 --budgets 100 6 --output docs/archive/experiments/validation_results.json > /tmp/infrasage-validation-table.txt
 .venv/bin/python -m backend.diagnosis.example > /tmp/infrasage-example-validated.json
 git diff --check
 ```

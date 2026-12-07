@@ -24,7 +24,7 @@ Real isolated-lab checks produced connected, refused and timeout observations fr
 | `backend/core/diagnostic_adapter.py` | Connectivity mappings and additional endpoint/network-namespace checks using existing strict observation validation |
 | `lab/tcp-probe/Dockerfile` | Controlled local helper image definition |
 | `scripts/build_tcp_probe_image.py` | Build helper from a two-file archive context; repository secrets and other files are not sent to Docker |
-| `scripts/demo_worker_redis_connectivity.py` | Explicit worker/endpoint CLI without planning or investigation orchestration |
+| `scripts/archive/demo_worker_redis_connectivity.py` | Explicit worker/endpoint CLI without planning or investigation orchestration |
 | `tests/test_worker_redis_connectivity.py` | Deterministic provider, socket, routing, validation, timeout and cleanup tests |
 | `docs/PHASE2B1_WORKER_REDIS_CONNECTIVITY.md` | This contract and verification record |
 
@@ -166,7 +166,7 @@ The helper shares the worker's network namespace and Docker-provided network vie
 Use the full helper image ID printed by the build command:
 
 ```bash
-.venv/bin/python scripts/demo_worker_redis_connectivity.py \
+.venv/bin/python scripts/archive/demo_worker_redis_connectivity.py \
   --worker-name my-worker \
   --redis-host redis --redis-port 6379 \
   --helper-image sha256:FULL_IMAGE_ID \

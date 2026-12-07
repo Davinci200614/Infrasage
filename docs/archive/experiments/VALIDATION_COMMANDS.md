@@ -10,7 +10,7 @@ Repeated invocations are grouped. No network, Docker or hardware meter was used.
 git status --short && cat backend/core/models.py backend/core/orchestrator.py backend/diagnosis/bayesian.py backend/optimization/planner.py experiments/compare_policies.py tests/test_engine.py
 cat backend/diagnosis/example.py
 git diff -- backend/core/models.py backend/core/orchestrator.py backend/optimization/planner.py && git diff --numstat && ps -eo pid,etime,args
-ls -lh experiments/validation_results.json /tmp/infrasage-validation-table.txt
+ls -lh docs/archive/experiments/validation_results.json /tmp/infrasage-validation-table.txt
 wc -c /tmp/infrasage-validation-table.txt
 cat /tmp/infrasage-validation-table.txt
 ```
@@ -71,7 +71,7 @@ git diff --check && python --version && .venv/bin/python -m pytest --version
 Exit 0; Python **3.12.3**, pytest **9.2.0**.
 
 ```bash
-.venv/bin/python -m experiments.compare_policies --suite --incidents 1000 --seed 42 --budgets 100 6 --output experiments/validation_results.json > /tmp/infrasage-validation-table.txt
+.venv/bin/python -m experiments.compare_policies --suite --incidents 1000 --seed 42 --budgets 100 6 --output docs/archive/experiments/validation_results.json > /tmp/infrasage-validation-table.txt
 ```
 
 Exit 0; **56 rows**, **56,000 policy investigations**, full metrics in JSON.
@@ -88,7 +88,7 @@ Exit 0; example completed; **65 passed in 3.33s**; no whitespace errors.
 .venv/bin/python - <<'PY'
 import json, math
 from pathlib import Path
-report = json.loads(Path('experiments/validation_results.json').read_text())
+report = json.loads(Path('docs/archive/experiments/validation_results.json').read_text())
 rows = report['results']
 assert len(rows) == 56
 for row in rows:
@@ -133,7 +133,7 @@ import json
 from pathlib import Path
 from backend.core.orchestrator import StoppingConfig
 from experiments.compare_policies import compare
-saved=json.loads(Path('experiments/validation_results.json').read_text())['results']
+saved=json.loads(Path('docs/archive/experiments/validation_results.json').read_text())['results']
 for scenario,budget in [('matched',100),('noisy',6)]:
     repeated=compare(1000,42,scenario,StoppingConfig(max_energy_joules=budget))
     expected=[r for r in saved if r['scenario']==scenario and r['stopping']['max_energy_joules']==budget]
@@ -155,11 +155,12 @@ The report tables were generated from the saved JSON (not manually transcribed):
 .venv/bin/python /tmp/write_infrasage_report.py
 ```
 
-The temporary authoring script only formats the JSON and writes `experiments/VALIDATION.md`;
-no tests or simulations run in that script. The durable report and JSON retain the results.
+The temporary authoring script formatted the JSON and wrote the report at its
+original location, `experiments/VALIDATION.md`. It ran no tests or simulations.
+The archived report and JSON retain the results.
 
 Final report inspection command (exit 0):
 
 ```bash
-git diff --check && wc -l experiments/VALIDATION.md experiments/VALIDATION_COMMANDS.md && sed -n '1,160p' experiments/VALIDATION.md && git status --short
+git diff --check && wc -l docs/archive/experiments/VALIDATION.md docs/archive/experiments/VALIDATION_COMMANDS.md && sed -n '1,160p' docs/archive/experiments/VALIDATION.md && git status --short
 ```

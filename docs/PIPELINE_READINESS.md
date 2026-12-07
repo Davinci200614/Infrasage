@@ -116,11 +116,11 @@ Emergency restoration of the ownership-checked lab, if a test is interrupted:
 The final runs include raw launcher output, admitted/rejected evidence, posterior
 history, verified injected state, and functional restoration:
 
-- [Healthy](../experiments/data/readiness-2026-11-15/launcher-after/048a2aaebf6349b3a56870098aff25de-healthy.json)
-- [Stopped Redis](../experiments/data/readiness-2026-11-15/launcher-after/6f532bb337304130a1e5ba697a38aa28-redis_stopped.json)
-- [Disabled Redis listener](../experiments/data/readiness-2026-11-15/launcher-after/700621927c59498c844aed3e1a1e9dde-redis_port_unavailable.json)
-- [Worker network interruption](../experiments/data/readiness-2026-11-15/launcher-after/405f6c5599414446a75c63a6bfe17689-worker_network_interruption.json)
-- [Original public-launcher Redis-stop failure](../experiments/data/readiness-2026-11-15/launcher-before/cb65abe6b5864c13bd3bda47008e6698-redis_stopped.json)
+- [Healthy](archive/experiments/readiness-2026-11-15/launcher-after/048a2aaebf6349b3a56870098aff25de-healthy.json)
+- [Stopped Redis](archive/experiments/readiness-2026-11-15/launcher-after/6f532bb337304130a1e5ba697a38aa28-redis_stopped.json)
+- [Disabled Redis listener](archive/experiments/readiness-2026-11-15/launcher-after/700621927c59498c844aed3e1a1e9dde-redis_port_unavailable.json)
+- [Worker network interruption](archive/experiments/readiness-2026-11-15/launcher-after/405f6c5599414446a75c63a6bfe17689-worker_network_interruption.json)
+- [Original public-launcher Redis-stop failure](archive/experiments/readiness-2026-11-15/launcher-before/cb65abe6b5864c13bd3bda47008e6698-redis_stopped.json)
 
 The four initial engine-only artifacts in the parent evidence directory used an
 image tag before the runner fix and skipped connectivity. They are retained for

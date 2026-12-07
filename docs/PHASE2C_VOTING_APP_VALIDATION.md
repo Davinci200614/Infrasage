@@ -56,7 +56,7 @@ An initial preflight safely rejected missing published UI ports: this Docker env
 | `scripts/setup_voting_app_lab.py` | Explicit creation/refresh of a uniquely named project; discovers actual service/network IDs using Compose labels |
 | `scripts/run_voting_app_experiments.py` | Opt-in experiment CLI and restore-only command |
 | `tests/test_voting_app_lab.py` | Isolation, manifest/image validation, restoration, trace capture, invalid target and failure-reporting tests |
-| `experiments/data/phase2c/*.json` | Four actual labeled experiment records with raw investigation/provenance/state data |
+| `docs/archive/experiments/phase2c/*.json` | Four actual labeled experiment records with raw investigation/provenance/state data |
 | `.gitignore` | Excludes the machine-local generated identity manifest |
 | `docs/PHASE2C_VOTING_APP_VALIDATION.md` | This reproducibility and validation report |
 
@@ -194,10 +194,10 @@ The healthy control starts a research investigation despite having no incident t
 
 ### Durable evidence records
 
-- [Healthy baseline](../experiments/data/phase2c/6292803a03cc41c095c71ef9935b42d5-healthy.json)
-- [Redis stopped](../experiments/data/phase2c/b23a839ba77f40fbbd80ba78263fb0cc-redis_stopped.json)
-- [Redis running with TCP listener disabled](../experiments/data/phase2c/e73cf9af68094214bac778cb7946dcd3-redis_port_unavailable.json)
-- [Worker-to-Redis network interruption](../experiments/data/phase2c/d9e30d5fb4514997a0462f2275fe7e20-worker_network_interruption.json)
+- [Healthy baseline](archive/experiments/phase2c/6292803a03cc41c095c71ef9935b42d5-healthy.json)
+- [Redis stopped](archive/experiments/phase2c/b23a839ba77f40fbbd80ba78263fb0cc-redis_stopped.json)
+- [Redis running with TCP listener disabled](archive/experiments/phase2c/e73cf9af68094214bac778cb7946dcd3-redis_port_unavailable.json)
+- [Worker-to-Redis network interruption](archive/experiments/phase2c/d9e30d5fb4514997a0462f2275fe7e20-worker_network_interruption.json)
 
 `successful_experiment=true` means the fixture recorded a terminal investigation and restored health. It does not mean the system diagnosed the injected cause or collected every diagnostic outcome. The evaluation separately records abstention, correct/incorrect known diagnosis, healthy false positives, evidence completeness and acquisition statuses.
 

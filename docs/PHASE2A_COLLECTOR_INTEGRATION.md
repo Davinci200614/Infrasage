@@ -30,7 +30,7 @@ SHA256 checks confirmed these files are byte-for-byte unchanged from task start:
 - `backend/diagnosis/catalogue_loader.py`
 - `backend/processing/normalizer.py`
 - `backend/collectors/netdata.py`, including its pre-existing local whitespace edit
-- `docs/COLLECTOR_BRANCH_INTEGRATION_AUDIT.md`, the pre-existing untracked audit
+- [the collector branch integration audit](archive/COLLECTOR_BRANCH_INTEGRATION_AUDIT.md), which was untracked at the time
 
 The original Docker `collect()` and CPU calculation APIs remain unchanged. No catalogue, requirements, frontend, API, twin or energy code was modified. No branches were switched or merged, and no commit or push was performed.
 

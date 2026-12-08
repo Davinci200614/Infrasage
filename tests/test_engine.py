@@ -122,7 +122,8 @@ def test_stopping_and_budgets():
     assert result.decision == Decision.ABSTAIN
     result = run_investigation(prior, [binary(a=.5, b=.5)], policy, 'a')
     assert 'insufficient evidence' in result.reason
-    decision, _ = stopping_decision({'a': .01, 'other_unknown': .99}, [], 1, 1, 1, StoppingConfig())
+    decision, _ = stopping_decision({'a': .01, 'other_unknown': .99}, [], 1, 1, 1,
+                                    StoppingConfig(unknown_hypotheses=('other_unknown',)))
     assert decision == Decision.ABSTAIN
     result = run_investigation(prior, [], policy, 'a')
     assert result.decision == Decision.ABSTAIN
@@ -177,7 +178,8 @@ def test_unknown_investigation_abstains():
     test = DiagnosticTest('unknown_check', ('unknown', 'known'),
         {'other_unknown': {'unknown': 1, 'known': 0}, 'known_cause': {'unknown': 0, 'known': 1}}, 1, 1)
     result = run_investigation({'other_unknown': .5, 'known_cause': .5}, [test],
-                               DiagnosticPolicy(), 'other_unknown')
+                               DiagnosticPolicy(), 'other_unknown',
+                               stopping=StoppingConfig(unknown_hypotheses=('other_unknown',)))
     assert result.decision == Decision.ABSTAIN
     assert result.diagnosed_hypothesis is None
     assert result.final_beliefs['other_unknown'] == 1

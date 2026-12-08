@@ -46,13 +46,6 @@ class CollectionOrchestrator:
 
         return results
 
-    def collect_all(self):
-        """
-        Compatibilité avec l'ancienne interface.
-        """
-
-        return self.collect_initial()
-
     def collect_on_demand(self, collector_name, **parameters):
         """
         Exécute un collecteur complémentaire à la demande.

@@ -43,11 +43,12 @@ services:
   worker:
     restart: unless-stopped
 
-  # Netdata for host/container metrics (MCP server on 19999)
+  # Netdata for host/container metrics (MCP server on 19999). Set
+  # INFRASAGE_TWIN_NETDATA_PORT when the host already runs Netdata on 19999.
   netdata:
     image: netdata/netdata:stable
     ports:
-      - "127.0.0.1:19999:19999"
+      - "127.0.0.1:${INFRASAGE_TWIN_NETDATA_PORT:-19999}:19999"
     volumes:
       - "/proc:/host/proc:ro"
       - "/sys:/host/sys:ro"

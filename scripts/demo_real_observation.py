@@ -15,7 +15,7 @@ if __package__ in (None, ''):
 from backend.collectors.netdata import NetdataCollector
 from backend.core.models import ExecutionStatus, validate_distribution
 from backend.diagnosis.bayesian import apply_observation
-from backend.diagnosis.catalogue_loader import CatalogueError, load_catalogues
+from backend.diagnosis.catalogue_loader import CatalogueError, DEFAULT_CATALOGUE_DIR, load_catalogues
 from backend.processing.normalizer import normalize_cpu_observation
 
 
@@ -23,10 +23,11 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--base-url', default='http://127.0.0.1:19999')
     parser.add_argument('--target', default='linux-host-01', help='User-supplied target label, not discovered identity')
+    parser.add_argument('--catalogues', type=Path, default=DEFAULT_CATALOGUE_DIR)
     args = parser.parse_args(argv)
     collector = None
     try:
-        loaded = load_catalogues(research_mode=True)
+        loaded = load_catalogues(args.catalogues, research_mode=True)
         if not loaded.test_metadata['host_cpu_pressure']['availability']['simulation']:
             raise PermissionError('CPU test is not available for research/bootstrap inference')
         collector = NetdataCollector(args.base_url)

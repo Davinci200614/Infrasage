@@ -105,6 +105,11 @@ def _revert_network_partition(fault: dict, project: str) -> tuple[str, str]:
     raise RuntimeError("Network partition revert verification failed: worker not reconnected to back-tier")
 
 
+def lab_network_ip(service: str, project: str = LAB_PROJECT) -> str:
+    """Public read-only lookup of a service's lab-network address."""
+    return _lab_network_ip(service, project)
+
+
 def _lab_network_ip(service: str, project: str) -> str:
     """The service's address on its own Compose network, whatever subnet Docker chose."""
     import json

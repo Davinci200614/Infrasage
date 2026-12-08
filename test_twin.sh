@@ -38,8 +38,8 @@ require sg
 ok "All tools present"
 
 # ── 1. Unit tests (fake Docker) ────────────────────────────────────────────
-step "Running unit tests (backend/twin/tests)"
-$VENV_PY -m pytest backend/twin/tests -q
+step "Running unit tests (tests/ and backend/twin/tests, fake Docker)"
+$VENV_PY -m pytest -q
 ok "Twin unit tests passed"
 
 # ── 2. Start lab stack ─────────────────────────────────────────────────────
@@ -83,7 +83,7 @@ RESULT2=$(sg docker -c "docker exec infrasage-lab-db-1 psql -U postgres -d postg
 [[ "$RESULT2" == "a" ]] || die "Vote didn't recover after revert (got: '$RESULT2')"
 ok "Stack healthy after revert"
 
-# ── 5. Full experiment run (stub diagnostic) ───────────────────────────────
+# ── 5. Full experiment run (calibrated engine via backend/api/investigate.py) ─
 step "Running full experiment via experiment.run()"
 RECORD=$($VENV_PY -c "
 from backend.twin.runner import experiment
@@ -106,13 +106,20 @@ echo "  diagnosis:       $DECISION"
 
 [[ "$LAB_STATUS" == "valid" ]] || die "Experiment lab_status=$LAB_STATUS (expected valid)"
 [[ "$GT_LABEL" == "redis_process_stopped" ]] || die "Wrong ground truth label"
-# Real diagnostic may abstain (no calibrated likelihoods yet)
-[[ "$DECISION" == "abstain" || "$DECISION" == "stub_cause" ]] || die "Unexpected decision: $DECISION"
+# The twin lab has one back-tier network, so this is a transfer test of the calibrated model.
+if [[ "$DECISION" == "$GT_LABEL" ]]; then
+    ok "Diagnosed the injected fault: $DECISION"
+elif [[ "$DECISION" == "abstain" ]]; then
+    echo "  ! Abstained on $GT_LABEL (safe, but record it as a transfer gap)"
+else
+    die "Wrong diagnosis: $DECISION (ground truth $GT_LABEL)"
+fi
 ok "Experiment completed successfully"
 
 # ── 6. Show run record ─────────────────────────────────────────────────────
 step "Run record (experiments/runs/$RUN_ID.json)"
 cat "experiments/runs/$RUN_ID.json" | jq .
+echo "  engine payload: experiments/runs/investigations/$RUN_ID.json"
 
 # ── 7. Ground truth file ───────────────────────────────────────────────────
 step "Ground truth (experiments/ground_truth/$RUN_ID.json)"

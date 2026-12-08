@@ -1,0 +1,27 @@
+{
+  "name": "result_stopped",
+  "description": "Synthetic: the result frontend container was stopped; voting still works; the investigation diagnoses result_frontend_unavailable at 0.804.",
+  "prompt": "I can vote, but the results page is gone. Diagnose it.",
+  "responses": [
+    {"tool": "list_services", "result": {"data": {"networks": ["db-tier", "redis-tier", "ui-tier"], "services": {
+      "db": {"status": "running", "health": "healthy", "restart_count": 0, "networks": {"db-tier": "172.18.0.2"}, "exposed_ports": [5432], "url": null},
+      "redis": {"status": "running", "health": "healthy", "restart_count": 0, "networks": {"redis-tier": "172.19.0.2"}, "exposed_ports": [6379], "url": null},
+      "result": {"status": "exited", "health": null, "restart_count": 0, "networks": {}, "exposed_ports": [80], "url": null},
+      "vote": {"status": "running", "health": null, "restart_count": 0, "networks": {"redis-tier": "172.19.0.4", "ui-tier": "172.20.0.3"}, "exposed_ports": [80], "url": "http://127.0.0.1:8080"},
+      "worker": {"status": "running", "health": null, "restart_count": 0, "networks": {"db-tier": "172.18.0.4", "redis-tier": "172.19.0.3"}, "exposed_ports": [], "url": null}}}}},
+    {"tool": "inspect_service", "match": {"service": "result"}, "result": {"data": {"service": "result", "status": "exited", "running": false, "exit_code": 0, "oom_killed": false, "error": null, "restart_count": 0, "health": null, "health_log": [], "command": "node server.js"}}},
+    {"tool": "get_recent_events", "result": {"data": {"since_seconds": 600, "service": null, "total": 2, "events": [
+      {"time": "2026-12-08T10:00:00+00:00", "service": "result", "kind": "container", "action": "stop", "network": null, "exit_code": null},
+      {"time": "2026-12-08T10:00:01+00:00", "service": "result", "kind": "container", "action": "die", "network": null, "exit_code": "0"}]}}},
+    {"tool": "run_investigation", "result": {"data": {"stopping": {"max_attempts": 8, "confidence_threshold": 0.8, "policy": "ratio"}, "investigation_id": "b2b2b2b2b2b2", "decision": "DIAGNOSED", "reason": "posterior confidence threshold reached", "diagnosed_hypothesis": "result_frontend_unavailable",
+      "top_beliefs": [{"hypothesis": "result_frontend_unavailable", "posterior": 0.804}, {"hypothesis": "no_fault", "posterior": 0.042}],
+      "verified_observations": [{"test_id": "result_http_check", "outcome": "unreachable"}, {"test_id": "vote_http_check", "outcome": "healthy"}, {"test_id": "postgres_service_health", "outcome": "healthy"}, {"test_id": "redis_service_health", "outcome": "healthy"}, {"test_id": "worker_exit_reason", "outcome": "running"}],
+      "skipped_checks": [], "failed_checks": []}}}
+  ],
+  "expect": {
+    "all_of": [["result"], ["stopped", "exited", "unreachable", "down", "not running"]],
+    "none_of": ["database is down", "redis is stopped", "vote is down"],
+    "tools_any_of": ["list_services", "inspect_service", "get_recent_events", "run_investigation"],
+    "max_steps": 10
+  }
+}

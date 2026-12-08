@@ -33,8 +33,6 @@ After startup:
 1. Open the printed **Vote** URL and choose an option.
 2. Open the printed **Result** URL to see the votes.
 3. Read the investigation JSON in the terminal for the checks, evidence and result.
-   The launcher also saves each run under `experiments/data/phase2c/`, and its
-   `artifact_path` gives the file.
 4. Run `./infrasage.sh investigate` whenever you want another diagnostic run.
 
 Running `./infrasage.sh` with no arguments is the same as `./infrasage.sh start`.
@@ -45,7 +43,7 @@ You can also call the script by its full path from another directory.
 ```bash
 ./infrasage.sh status       # Container states and current application URLs
 ./infrasage.sh investigate  # Run another investigation against the current app
-./infrasage.sh stop         # Remove the app containers, networks and volumes
+./infrasage.sh serve        # Open the diagnostic console on port 8000
 ./infrasage.sh help         # Command reference
 ```
 
@@ -53,6 +51,50 @@ Use `investigate` to inspect an existing problem: it does not restart the applic
 or require a healthy voting workflow. Use `start` when bringing up the lab; its
 baseline verification must succeed before the investigation starts.
 The application stays running after an investigation finishes.
+
+## Web console
+
+Run `./infrasage.sh serve` and open the console at `127.0.0.1:8000`. Use
+`--host` or `--port` to override the bind address. The console shows the
+latest posterior or the catalogue priors, status, and quick actions for
+read-only diagnostics. Chat supports the offline commands `status`,
+`inspect <service>`, `logs <service>`, `events`, `probe`, `investigate`,
+`trace`, `incidents`, `incident`, and `explain [hypothesis]`.
+
+The chat agent uses 11 read-only tools. None of them changes lab state.
+
+| Layer | Tool | Returns |
+| --- | --- | --- |
+| Evidence | `list_services` | Status, health, restarts, networks, ports and UI URLs per service |
+| Evidence | `inspect_service` | Exit code, OOM kill, health-check output and command (never env vars) |
+| Evidence | `get_logs` | Bounded, redacted log lines with a substring filter |
+| Evidence | `get_recent_events` | Owned container and network lifecycle events |
+| Evidence | `test_connectivity` | One TCP connect between services on a shared network |
+| Inference | `run_probe` | One catalogued Bayesian probe and its posterior |
+| Inference | `run_investigation` | Bayesian verdict (HEALTHY, DIAGNOSED or ABSTAIN) and an `investigation_id` |
+| Inference | `get_investigation` | Step-by-step trace of a stored investigation |
+| Inference | `list_incidents`, `get_incident` | Watchdog incidents and their verdicts |
+| Inference | `explain_hypothesis` | Catalogue priors, likelihoods and live observability |
+
+Evidence results never update the Bayesian posterior. To score the configured
+LLM on synthetic replay scenarios without touching the lab, run
+`python3 scripts/eval_agent.py`.
+
+Set `INFRASAGE_LLM_API_KEY` to enable LLM chat. It falls back to
+`DEEPSEEK_API_KEY` or `OPENAI_API_KEY` when unset. Configure
+`INFRASAGE_LLM_BASE_URL` and `INFRASAGE_LLM_MODEL` together for the intended
+provider. The defaults are DeepSeek and `deepseek-chat`. A loopback
+OpenAI-compatible endpoint can run without a key. Settings can also be
+loaded from a local `.env` when `python-dotenv` is installed.
+
+For a local demo with an existing Codex CLI login, run
+`INFRASAGE_LLM_PROVIDER=codex ./infrasage.sh serve` or set
+`INFRASAGE_LLM_PROVIDER=codex` in `.env`. The console uses the CLI's saved
+login and default model. Try **Run an investigation** in chat. InfraSage
+selects and runs one read-only tool for a supported command, then sends its
+diagnostic summary to Codex for a short explanation. Exact values come from
+the tool. If Codex is unavailable, the console still shows the tool result.
+Set `INFRASAGE_LLM_PROVIDER=api` to return to HTTP API tool calling.
 
 ## How it works
 
@@ -62,44 +104,163 @@ Start the Voting App
     → Choose a diagnostic using information gain and estimated energy cost
     → Collect evidence and update possible-cause probabilities
     → Repeat within the test/time/energy limits
-    → Return a diagnosis or ABSTAIN with a detailed JSON trace
+    → Return HEALTHY, a diagnosis, or ABSTAIN with a detailed JSON trace
 ```
 
-An investigation currently has three connected live checks:
+An investigation can select 17 live checks across all five services and the host:
 
-- Is the Redis container running?
-- Is the worker container running?
-- Can a disposable helper in the worker’s network namespace connect to Redis?
+| Area | Checks |
+| --- | --- |
+| Runtime | Redis, worker and Postgres container state; worker exit reason (clean stop, crash, OOM kill) |
+| Service health | Redis PING; `pg_isready` inside the db container |
+| Connectivity | TCP from worker to Redis and to db, vote to Redis, and result to db, each from the source container's network namespace (`connected`, `refused`, `timeout`, `dns_error`, `network_unreachable`) |
+| Topology | Worker attachment to the owned Redis and db networks (survives a worker exit) |
+| Frontends | Vote and result HTTP on their loopback ports |
+| Logs | Worker error signature over the last 120 s (Redis, Postgres or other error) |
+| Host | CPU load, available memory and Docker-root disk usage |
 
-If Redis has no current IP address (for example, after it stops), investigation
-still checks its container state and skips the TCP check.
+The catalogue includes a `no_fault` hypothesis for the healthy baseline. When it
+passes the confidence threshold, the launcher reports `HEALTHY` rather than
+naming a fault.
+
+If Redis has no current IP or the helper image is unavailable, the public
+launcher falls back to Redis runtime inspection. The public launcher probes the
+owned Redis endpoint. To investigate a suspected wrong endpoint, supply that
+endpoint explicitly to `scripts/demo_live_investigation.py`.
 
 The planner chooses the checks automatically once an investigation starts.
-The launcher runs one investigation and then exits. **Continuous monitoring,
-automatic incident detection and automatic repairs are not implemented.**
-The web dashboard is not started by this launcher; the investigation output is
-printed in the terminal.
-The HTTP server and InfraSage dashboard are currently empty placeholders; you do not need
-Node.js or a separate web server to run this pipeline. The Vote and Result pages
-are provided by the Voting App containers.
+The [Core V1 loop](backend/core/orchestrator.py) accepts typed bindings and
+observations. The [Voting App adapter](lab/voting_app_diagnostics.py) owns
+Docker identities, probe execution and provenance. The launcher runs one
+investigation and prints its JSON to the terminal. The Voting App containers
+provide the Vote and Result pages.
 
 ## Reading the result
 
 The JSON includes observations, updated beliefs, selected checks, estimated costs
-and the final stopping reason. **ABSTAIN means there is insufficient evidence to
-name a cause confidently.** A successful command exit means the investigation
-finished; check the trace for failed or unavailable probes.
+and the final stopping reason. **HEALTHY** means the `no_fault` baseline passed
+the threshold. **DIAGNOSED** names the leading fault. **ABSTAIN means there is
+insufficient evidence to name a cause confidently.** A successful command exit
+means the investigation finished; check the trace for failed or unavailable probes.
 
-Priors, likelihoods and energy costs are provisional research values. They are not
-calibrated confidence scores or measured energy consumption. All four recorded
-real Voting App validation scenarios abstained, and some fault probes failed or
-timed out. This is a working investigation pipeline, not validated production
-root-cause diagnosis.
+The live launcher uses a research model calibrated on this Voting App lab
+(`0.3.0+offline`, 90 fault-injection runs over 9 scenarios). In 3-fold
+cross-validation at the 0.80 threshold, each held-out run was scored by a model
+fitted without it:
 
-With the current default priors and three live checks, the highest attainable
-posterior is about 90.13%, below the 95% diagnosis threshold. The default live
-configuration therefore always abstains; the planner still selects checks, but
-additional discriminating evidence and a validated model are required for diagnosis.
+| Measure | Engineering-estimate model | Calibrated model |
+| --- | ---: | ---: |
+| Fault runs correctly diagnosed | 80.0% | 100% (80/80) |
+| Wrong diagnoses | 0 | 0 |
+| Healthy runs reported HEALTHY | 100% | 100% (10/10) |
+
+Limits:
+
+- These scores replay all 17 probes; a live investigation stops after at
+  most 8.
+- The smoothing settings were chosen on the same cross-validation.
+- The calibration covers one host and the pinned images only.
+- The host-pressure, wrong-endpoint and Postgres-saturation hypotheses have no
+  scenario and keep engineering estimates.
+- Generalising to other Docker or Linux applications is future work: it needs
+  role-based hypothesis templates, topology discovery and calibration across
+  several apps.
+
+The planner's energy costs remain estimates.
+
+## Offline likelihood calibration
+
+Collect labelled runs on the manifest-owned lab. Every fault scenario injects
+a real fault and restores the lab afterwards, so this step needs an explicit
+`--allow-fault-injection`:
+
+```bash
+./infrasage.sh setup   # builds the TCP probe helper image if needed
+python3 scripts/run_voting_app_experiments.py --helper-image infrasage-tcp-probe:phase2b1 \
+    --scenario all --repeat 10 --allow-fault-injection   # writes experiments/data/phaseB/
+python3 -m backend.diagnosis.probability_estimator --input experiments/data/phaseB \
+    --alpha 0.1 --prior-strength 5 \
+    --baseline-probabilities backend/diagnosis/catalogues/probabilities.prior.json
+python3 scripts/validate_catalogues.py --probabilities backend/diagnosis/generated/probabilities.calibrated.json
+```
+
+The nine scenarios are:
+
+- `healthy` (labelled `no_fault`);
+- `redis_stopped`, `redis_port_unavailable` and `worker_network_interruption`;
+- `db_stopped`, `worker_stopped`, `vote_stopped` and `result_stopped`;
+- `worker_db_network_interruption`.
+
+Experiment runs execute every bound probe, without stopping early, so each
+likelihood row gets data.
+
+The estimator fits each measured row with a Dirichlet prior. The prior is
+`alpha` pseudo-counts per outcome plus `--prior-strength` pseudo-runs shaped
+like the engineering estimate in `probabilities.prior.json`. Outcomes never
+seen in training therefore keep a share of the estimate instead of dropping to
+near zero. It writes an ignored artifact under `backend/diagnosis/generated/`
+and leaves the bundled catalogue intact; promotion is a separate, explicit
+step. It replays held-out runs at the 0.80
+launcher threshold and prints:
+
+- a stratified holdout and three-fold cross-validation;
+- top-1 and selective accuracy;
+- wrong-diagnosis and healthy false-alarm rates;
+- a per-scenario correct/wrong/abstain table. See the [evaluation method and options](docs/MATHEMATICAL_ENGINE.md#offline-likelihood-calibration)
+and the [live trace findings](docs/PIPELINE_READINESS.md#december-8-calibration-dataset).
+
+## Digital twin
+
+The digital twin (`backend/twin/`) is an offline fault-injection lab that
+produces labelled runs for calibration and evaluation. It has its own Docker
+Compose project, `infrasage-lab`, built from the Voting App source in `lab/`
+with `lab/compose.twin.yaml` and `lab/docker-compose.infrasage.yml`. It is
+separate from the launcher's demo lab. The twin publishes fixed loopback ports
+(8080, 8081, 6379, 5432, 19999) and the demo lab random ones, so both can run.
+
+Each run follows the same sequence:
+
+1. Reset the lab and check that a vote reaches the result page.
+2. Apply a warm-up workload.
+3. Inject one fault from `backend/twin/catalogues/faults.yaml` and verify it.
+4. Write the ground-truth label to a write-once store.
+5. Diagnose through `backend/api/investigate.py`, which uses the same calibrated
+   engine and 17 live probes as `./infrasage.sh investigate`.
+6. Score the run, revert the fault and tear the lab down.
+
+Calibration-split runs execute every bound probe. Nothing in the diagnostic
+code can import the twin, and `backend/twin/tests/test_isolation.py` enforces this.
+
+Twin data feeds the same estimator as the demo-lab calibration:
+
+```bash
+python3 -m backend.twin.scoring.export_traces          # experiments/runs -> experiments/data/twin
+python3 -m backend.diagnosis.probability_estimator --input experiments/data/twin \
+  --baseline-probabilities backend/diagnosis/catalogues/probabilities.prior.json \
+  --alpha 0.1 --prior-strength 5 --output /tmp/twin-model.json
+```
+
+The twin lab uses one `back-tier` network where the demo lab uses two, so its
+results measure how well the calibrated model transfers. Merging twin data into
+the bundled model is a separate decision.
+
+`./test_twin.sh` runs the unit tests, starts the twin lab, checks a baseline
+vote, and runs one full experiment. Because it **injects a fault**, run it only
+on a disposable Docker host. Energy measurement through RAPL is optional and
+twin-only. Without it, every value is recorded as `not_measured`. See the
+[twin guide](docs/DIGITAL_TWIN_DEVELOPMENT_GUIDE.md), [lab host setup](docs/LAB.md)
+and [status](docs/STATUS.md).
+
+## Future layers
+
+1. **Twin-driven validation and repair.** The twin records calibration runs.
+   Selective live validation and repair verification remain future work.
+2. **Energy-aware planning.** `backend/energy/meter.py` measures energy for twin
+   runs only. The planner still uses estimated costs.
+3. **Operational automation.** The read-only watchdog records incidents.
+   Automatic repair remains future work.
+4. **React dashboard.** The V2 console is served directly by FastAPI. The
+   separate React entry point in `frontend/src/App.tsx` remains reserved.
 
 ## Troubleshooting
 
@@ -114,8 +275,8 @@ additional discriminating evidence and a validated model are required for diagno
   baseline. Controlled fault testing and explicit restoration are documented below.
 
 The generated manifest contains machine-specific resource identities and is not
-committed. Preserve it while its lab exists. `./infrasage.sh stop` removes the lab
-containers, networks and database volumes, then deletes the manifest.
+committed. Preserve it while its lab exists. This launcher does not remove lab
+containers, networks or database volumes.
 
 ## Development and detailed documentation
 
@@ -125,55 +286,17 @@ Run the mathematical example without Docker:
 .venv/bin/python -m backend.diagnosis.example
 ```
 
-Run the combined diagnostic and twin automated tests:
+Run either command from the repository root with the virtual environment active.
+Both select the same suite through `pytest.ini`.
 
 ```bash
-.venv/bin/python -m pytest -q tests backend/twin/tests
+pytest
+python3 -m pytest
 ```
 
-`pytest.ini` also makes `.venv/bin/python -m pytest -q` discover the same suite.
-Automated tests live in `tests/` and `backend/twin/tests/`. Manual live collector
-checks live in [scripts/manual_checks/](scripts/manual_checks/), with instructions
-in [docs/MANUAL_CHECKS.md](docs/MANUAL_CHECKS.md), and are run explicitly. The full
-live twin lifecycle script is `test_twin.sh`; it starts, faults and tears down the
-dedicated twin lab.
-
-
 - [Mathematical engine, assumptions and simulation commands](docs/MATHEMATICAL_ENGINE.md)
-- [Implementation and catalogue strategy](docs/IMPLEMENTATION_NOTES.md)
-- [Digital twin development guide](docs/DIGITAL_TWIN_DEVELOPMENT_GUIDE.md)
-- [Integration status and validation results](docs/STATUS.md)
-- [Lab setup and constraints](docs/LAB.md)
-
-## Integrated prototype
-
-The public Python entry point `backend.api.investigate.investigate(LabTarget)` now
-connects the twin to the same live orchestrator, collectors, adapter and Bayesian
-engine used by the CLI. It resolves project containers and a locally verified,
-immutable helper image instead of relying on a machine-specific image ID. Missing
-helper/endpoint prerequisites disable TCP probing while retaining runtime checks.
-
-The demo lab uses `lab/compose.yaml`, pinned prebuilt images and an ownership
-manifest. The disposable twin uses `lab/compose.twin.yaml` plus
-`lab/docker-compose.infrasage.yml`, vendored service sources and the fixed
-`infrasage-lab` project. Use the instructions in [docs/LAB.md](docs/LAB.md)
-for the twin. The two labs have separate lifecycles; never apply the twin override
-to the demo Compose file. The twin override starts Netdata with the stack.
-
-The twin retains its experiment runner, repair catalogue and validator, ground
-truth store, split assignment, schema, aggregation and optional energy path.
-Hardware energy readings describe host CPU package energy over a diagnostic
-interval. Unavailable hardware readings default to `not_measured`. CPU-based fallback
-requires explicit opt-in and produces rough values labeled `estimated`;
-neither establishes attributable per-test energy savings. Energy telemetry errors
-do not discard valid diagnostic evidence.
-
-The four earlier saved readiness scenarios used two probes. They remain historical
-evidence, not validation of the integrated three-probe version. The combined tests
-exercise software contracts with fake Docker and local HTTP fixtures. Fresh live
-experiments are required before reporting diagnosis accuracy, calibrated models,
-validated repairs or energy savings for this merged version. Isolation passes as
-a runtime check. Fault-symptom coupling records one miss:
-`connectivity_or_endpoint` cannot break the worker's open Redis connection.
-
-See [integration status](docs/STATUS.md) for scope and validation.
+- [Live investigation configuration and trace format](docs/PHASE2B2_AUTONOMOUS_INVESTIGATION.md)
+- [Voting App validation, controlled faults and restoration](docs/PHASE2C_VOTING_APP_VALIDATION.md)
+- [Worker-to-Redis diagnostic and helper details](docs/PHASE2B1_WORKER_REDIS_CONNECTIVITY.md)
+- [Pipeline fault-test results and readiness improvements](docs/PIPELINE_READINESS.md)
+- [Digital twin development guide](docs/DIGITAL_TWIN_DEVELOPMENT_GUIDE.md) and [phase status](docs/STATUS.md)

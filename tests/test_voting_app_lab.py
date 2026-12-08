@@ -1,10 +1,11 @@
+from copy import deepcopy
 import json
 from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
 
-from lab.voting_app import KIND,SCENARIOS,IsolationError,VotingAppLab,evaluate_investigation
+from lab.voting_app import KIND,SCENARIOS,SERVICES,IsolationError,VotingAppLab,evaluate_investigation,validate_manifest
 
 TOKEN='a'*32
 PROJECT='infrasage-voting-phase2c-'+TOKEN[:10]
@@ -204,3 +205,60 @@ def test_optional_ui_network_requires_matching_ownership(lab,manifest,infrastruc
         'com.docker.compose.project':PROJECT,'com.docker.compose.network':'ui-tier'}}
     infrastructure[2][uid]=network
     with pytest.raises(IsolationError):lab.validate_resources()
+
+
+@pytest.mark.parametrize('scenario,service',[('db_stopped','db'),('worker_stopped','worker'),
+                                              ('vote_stopped','vote'),('result_stopped','result')])
+def test_stop_scenarios_stop_only_their_owned_service_and_restore_starts_it(lab,infrastructure,manifest,scenario,service):
+    r=lab.run_scenario(scenario,allow_fault_injection=True)
+    assert r['injection']['service']==service and r['injection']['verified_state']=='exited'
+    stopped=[name for name,cid in manifest['services'].items() if infrastructure[1][cid].stop.called]
+    assert stopped==[service]
+    assert service in r['restoration']['started']
+    assert all(infrastructure[1][cid].attrs['State']['Status']=='running' for cid in manifest['services'].values())
+
+
+def test_worker_db_network_interruption_detaches_only_db_tier_and_is_restored(lab,infrastructure,manifest):
+    redis_tier=infrastructure[2][manifest['networks']['redis-tier']]
+    db_tier=infrastructure[2][manifest['networks']['db-tier']]
+    r=lab.run_scenario('worker_db_network_interruption',allow_fault_injection=True)
+    assert r['injection']['network_role']=='db-tier' and r['injection']['redis_tier_not_disconnected']
+    db_tier.disconnect.assert_called_once();redis_tier.disconnect.assert_not_called()
+    assert db_tier.name not in r['state_during_fault']['services']['worker']['networks']
+    assert db_tier.name in infrastructure[1][manifest['services']['worker']].attrs['NetworkSettings']['Networks']
+
+
+@pytest.mark.parametrize('decision,diagnosed,scenario,comparison',[
+    ('DIAGNOSED','no_fault','healthy','correct_healthy'),
+    ('DIAGNOSED','no_fault','db_stopped','missed_fault'),
+    ('DIAGNOSED','postgres_process_stopped','db_stopped','correct_known_diagnosis'),
+    ('DIAGNOSED','worker_process_stopped','healthy','false_positive_on_healthy'),
+    ('ABSTAIN',None,'healthy','abstention'),
+])
+def test_null_hypothesis_comparisons(decision,diagnosed,scenario,comparison):
+    value=investigation()['investigation'];value['result'].update(decision=decision,diagnosed_hypothesis=diagnosed)
+    assert evaluate_investigation(value,SCENARIOS[scenario])['comparison']==comparison
+
+
+def test_every_scenario_label_is_a_catalogue_hypothesis():
+    from backend.diagnosis.catalogue_loader import load_catalogues
+    loaded=load_catalogues(research_mode=True)
+    assert {s['catalogue_hypothesis'] for s in SCENARIOS.values()} <= set(loaded.initial_prior)
+
+
+def test_experiment_investigation_binds_every_probe_and_never_stops_early(manifest,infrastructure,tmp_path,monkeypatch):
+    import lab.voting_app as module
+    seen={}
+    def fake_run(loaded,manager,config,stopping=None):
+        seen.update(config=config,stopping=stopping)
+        return SimpleNamespace()
+    monkeypatch.setattr(module,'run_voting_app_investigation',fake_run)
+    monkeypatch.setattr(module,'asdict',lambda value:{})
+    lab=VotingAppLab(infrastructure[0],manifest,'sha256:'+'c'*64,tmp_path)
+    lab._investigate(manifest['services']['redis'],manifest['services']['worker'],'172.20.0.3')
+    config,stopping=seen['config'],seen['stopping']
+    assert set(config.probe_context.containers)=={'redis','worker','db','vote','result'}
+    assert config.probe_context.endpoints['redis']==('172.20.0.3',6379)
+    assert len(config.test_ids)==17
+    assert stopping.confidence_threshold==1.0 and stopping.max_tests==17
+    assert stopping.minimum_information_gain_bits==0.0

@@ -6,7 +6,7 @@ python -m experiments.compare_policies --suite --incidents 1000 --seed 42 --outp
 import argparse
 from collections import Counter
 from copy import deepcopy
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -200,6 +200,8 @@ def summarize(results: Sequence[InvestigationResult], incidents: Sequence[Incide
 
 
 def evaluate(model: ExperimentModel, incidents: Sequence[Incident], stopping: StoppingConfig) -> list[dict]:
+    if stopping.unknown_hypotheses is None:
+        stopping = replace(stopping, unknown_hypotheses=('other_unknown',))
     policies = [DiagnosticPolicy('fixed', tuple(t.identifier for t in model.assumed_tests)),
                 DiagnosticPolicy('information_gain'), DiagnosticPolicy('ratio'),
                 DiagnosticPolicy('weighted', lambda_energy=.02, lambda_latency=.01)]
@@ -209,7 +211,7 @@ def evaluate(model: ExperimentModel, incidents: Sequence[Incident], stopping: St
     rows = []
     for policy in policies:
         results = [run_investigation(model.assumed_prior, model.assumed_tests, policy,
-                   predefined_observations=i.observations, stopping=stopping) for i in incidents]
+                   predefined_observations=i.observations, stopping=stopping, target_identifier='synthetic-voting-app') for i in incidents]
         for result in results:
             if (result.decision == Decision.CONTINUE or len(result.observations) > stopping.max_tests
                 or result.total_estimated_energy_joules > stopping.max_energy_joules

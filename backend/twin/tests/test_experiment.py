@@ -39,10 +39,41 @@ def test_full_run_writes_a_valid_record(lab_env, run_env):
     assert (run_env / "runs" / f"{RUN_ID}.json").exists()
 
 
+@pytest.mark.parametrize("seed, exhaustive", [(420, True), (421, False)])
+def test_split_not_fault_selects_exhaustive_investigation(lab_env, run_env, seed, exhaustive):
+    seen = {}
+
+    def stub(target, energy_client=None, *, exhaustive=False):
+        seen["exhaustive"] = exhaustive
+        return experiment.stub_investigate(target)
+
+    experiment.run("redis_process_stopped", seed=seed, run_id=RUN_ID, target=lab_env.target,
+                   investigate=stub, warmup_seconds=0.0)
+    assert seen["exhaustive"] is exhaustive
+
+
+def test_engine_payload_is_saved_beside_the_record_and_referenced(lab_env, run_env):
+    from backend.api.investigate import TestResult
+
+    def stub(target, energy_client=None, *, exhaustive=False):
+        return InvestigationResult("redis_process_stopped", False, {"redis_process_stopped": 0.9},
+                                   [TestResult("redis_runtime_state", "stopped", "completed", 5)], 1, 0.1,
+                                   payload={"investigation": {"evidence_records": []}})
+
+    record = experiment.run("redis_process_stopped", seed=420, run_id=RUN_ID, target=lab_env.target,
+                            investigate=stub, warmup_seconds=0.0)
+    reference = record["diagnosis"]["tests"][0]["raw_reference"]
+    assert reference == f"investigations/{RUN_ID}.json"
+    assert json.loads((run_env / "runs" / reference).read_text()) == {"investigation": {"evidence_records": []}}
+    assert "payload" not in record["diagnosis"]
+    jsonschema.validate(record, json.loads(SCHEMA_PATH.read_text()))
+    assert sorted(p.name for p in (run_env / "runs").glob("*.json")) == [f"{RUN_ID}.json"]
+
+
 def test_label_timing_and_run_record_contents(lab_env, run_env, tmp_path, monkeypatch):
     seen: dict = {}
 
-    def stub(target: LabTarget, energy_client=None) -> InvestigationResult:
+    def stub(target: LabTarget, energy_client=None, *, exhaustive=False) -> InvestigationResult:
         seen["label_exists_at_investigation"] = store.path_for(RUN_ID).exists()
         return experiment.stub_investigate(target)
 
@@ -73,7 +104,7 @@ def test_injection_failure_stops_before_writing_the_label(lab_env, run_env):
 
 
 def test_investigation_error_marks_the_run_error_and_tears_down(lab_env, run_env):
-    def boom(target: LabTarget) -> InvestigationResult:
+    def boom(target: LabTarget, energy_client=None, *, exhaustive=False) -> InvestigationResult:
         raise RuntimeError("engine down")
 
     record = experiment.run(
@@ -84,7 +115,8 @@ def test_investigation_error_marks_the_run_error_and_tears_down(lab_env, run_env
 
 
 def test_full_run_tears_the_stack_down_after_successful_injection(lab_env, run_env):
-    experiment.run("redis_process_stopped", seed=420, run_id=RUN_ID, target=lab_env.target, warmup_seconds=0.0)
+    experiment.run("redis_process_stopped", seed=420, run_id=RUN_ID, target=lab_env.target,
+                   investigate=experiment.stub_investigate, warmup_seconds=0.0)
     assert any("down" in call for call in lab_env.calls)
     # Start is called with full container ID
     assert any(call[0] == "start" and "redis" in call[1] for call in lab_env.calls)
@@ -108,3 +140,37 @@ def test_default_seed_is_resolved_at_call_time(lab_env, run_env, monkeypatch):
     assert record['seed'] == 777
     assert record['split'] == 'evaluation'
     assert workload.call_args.kwargs['seed'] == 777
+
+
+def test_redis_endpoint_is_read_before_injection_and_passed_as_target_identity(lab_env, run_env, monkeypatch):
+    order = []
+    monkeypatch.setattr(experiment.injector, "lab_network_ip", lambda service: order.append("ip") or "172.18.0.9")
+    apply = experiment.injector.apply
+    monkeypatch.setattr(experiment.injector, "apply", lambda name: order.append("inject") or apply(name))
+    seen = {}
+
+    def stub(target, energy_client=None, *, exhaustive=False):
+        seen["target"] = target
+        return experiment.stub_investigate(target)
+
+    experiment.run("redis_process_stopped", seed=420, run_id=RUN_ID, target=lab_env.target,
+                   investigate=stub, warmup_seconds=0.0)
+    assert order[:2] == ["ip", "inject"]
+    assert seen["target"] == LabTarget(redis_host="172.18.0.9")
+
+
+def test_unreadable_redis_endpoint_falls_back_to_the_bridge(lab_env, run_env, monkeypatch):
+    def fail(service):
+        raise RuntimeError("inspect failed")
+
+    monkeypatch.setattr(experiment.injector, "lab_network_ip", fail)
+    seen = {}
+
+    def stub(target, energy_client=None, *, exhaustive=False):
+        seen["target"] = target
+        return experiment.stub_investigate(target)
+
+    record = experiment.run("redis_process_stopped", seed=420, run_id=RUN_ID, target=lab_env.target,
+                            investigate=stub, warmup_seconds=0.0)
+    assert record["lab_status"] == "valid"
+    assert seen["target"].redis_host is None

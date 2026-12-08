@@ -1,5 +1,72 @@
 # Integration status — 2026-12-08
 
+**Twin on the calibrated engine — 2026-12-08 (code and tests; no live run yet):**
+`fix/clean-baseline` was merged into this branch. That brought in the pure
+Core V1, 17 live probes, the `no_fault` HEALTHY baseline, the calibrated model,
+the LLM tools, the API and the watchdog. The changes:
+
+- **Removed:** the old `backend/core/{collector_manager,diagnostic_adapter,collection_orchestrator}.py`,
+  because they broke Core purity. Their replacements live in `backend/collectors/` and
+  `lab/voting_app_diagnostics.py`.
+- **Bridge rewritten:** `backend/api/investigate.py` keeps the twin contract and now:
+  - resolves all five services and the networks by Compose labels;
+  - binds every live probe;
+  - adds `exhaustive=True` for calibration-split runs and `LabTarget.redis_host`. The runner
+    captures that pre-fault Redis endpoint before injection, which fixes the "stopped Redis
+    drops the connectivity test" limit below;
+  - returns the full engine payload. The runner saves it as
+    `experiments/runs/investigations/<run_id>.json`.
+- **One estimator:** the α=1 likelihood aggregator is gone. `backend.twin.scoring.export_traces`
+  converts verified runs for `backend.diagnosis.probability_estimator`.
+- **Topology caveat:** the twin lab has one `back-tier` network, so both probe network roles
+  map to it. Twin runs test how well the calibrated model transfers. Evaluate them on their own
+  before deciding to merge them into the bundled model.
+- **Pending:** twin calibration-split runs. They inject faults and need explicit approval. Older
+  entries below describe the pre-merge engine.
+
+**Twin transfer test — 2026-12-08 (live):**
+
+- **Setup:** one evaluation-split run per catalogued fault (seed 421), using the launcher's
+  stopping rules (at most 8 probes, threshold 0.80). Runs went one at a time with full teardown
+  in between.
+- **Validity:** all 6 runs were `valid`. Every injection was verified and reverted, and no
+  containers were left behind.
+- **Port clash:** the host already runs Netdata on 19999, so the twin's Netdata is published on
+  `INFRASAGE_TWIN_NETDATA_PORT=19998`.
+
+| Fault (label) | Decision | Top posterior | Result |
+|---|---|---|---|
+| `worker_process_stopped` | `worker_process_stopped` | 0.865 | correct |
+| `redis_network_unreachable` (`worker_redis_network_failure`) | `worker_redis_network_failure` | 0.882 | correct |
+| `redis_process_stopped` | abstain | `redis_process_stopped` 0.445 | safe abstain |
+| `postgres_unavailable` (`postgres_process_stopped`) | abstain | `no_fault` 0.556 | safe abstain |
+| `connectivity_or_endpoint` (`worker_redis_endpoint_wrong`) | `no_fault` (HEALTHY) | 0.815 | missed; no symptom by design |
+| `other_unknown` (worker `kill -STOP`) | `no_fault` (HEALTHY) | 0.815 | **missed fault** |
+
+Overall: 2 correct, 2 abstentions and 2 HEALTHY verdicts on faulted labs. There were no wrong
+fault diagnoses.
+
+Findings to carry forward:
+
+1. **Probe failures that are really symptoms.** When db is stopped, `postgres_service_health`
+   reports "Database container is not running" and `result_http_check` gets a connection reset.
+   Both are recorded as acquisition failures, so they are kept out of the Bayesian update.
+   The planner then used its 8 attempts without selecting `postgres_runtime_state`. Either map
+   these results to observable outcomes, or have the planner prefer the runtime probe once a
+   service check reports a stopped container.
+2. **The worker's restart policy changes the Redis-stop pattern.** The twin's
+   `restart: unless-stopped` keeps the worker `running` while Redis is down, but the calibrated
+   demo lab had a crashed worker. The 8 selected probes did not include
+   `worker_redis_connectivity` or `worker_error_signature`.
+3. **A frozen process looks healthy.** A `SIGSTOP`ped worker is still `running` to Docker, and no
+   probe measures pipeline progress (votes reaching db). That produced a false HEALTHY. A
+   throughput probe, such as a vote round-trip or a db row count increasing, would cover this.
+4. **The DNS override has no runtime effect.** This matches the earlier coupling finding: the
+   worker keeps its open Redis connection. A HEALTHY verdict reflects what was observable, but the
+   fault needs a reconnect step to be testable.
+5. **The HEALTHY margin is thin.** Every HEALTHY verdict had exactly 0.815, the same value as the
+   demo lab's healthy run. Small evidence changes flip HEALTHY and ABSTAIN.
+
 The integration uses `lab/compose.twin.yaml` for the twin and `lab/compose.yaml`
 for the demo lab. Native test outcomes are preserved by the public API; helpers
 resolve locally; worker runtime checks and optional energy accounting use the

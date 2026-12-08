@@ -7,7 +7,7 @@ if __package__ in (None, ''):
 
 import json
 
-from backend.core.collection_orchestrator import CollectionOrchestrator
+from backend.collectors.collection_orchestrator import CollectionOrchestrator
 
 
 def display(title, data):

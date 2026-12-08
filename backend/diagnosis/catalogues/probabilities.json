@@ -1,60 +1,1306 @@
 {
   "schema_version": 1,
   "model_id": "voting-app-synthetic-bootstrap",
-  "version": "0.1.0",
-  "status": "synthetic_provisional_not_calibrated",
+  "version": "0.3.0+offline",
+  "status": "calibrated",
   "usage_policy": {
     "simulation": true,
     "live_diagnosis": false,
-    "reason": "Not empirically estimated; false confidence risk"
+    "reason": "Offline, partial likelihood fit. Production diagnosis is unsupported."
   },
   "assumptions": [
     "Single dominant initiating fault",
     "Per-test outcomes are modeled conditionally independent given hypothesis; correlated tests must be grouped or handled explicitly",
     "Unknown/other distributions are deliberately uninformative placeholders, not calibrated open-set diagnosis",
     "Synthetic priors are not production failure frequencies",
-    "Incident-triggering evidence should not be counted again as an independent test"
+    "Incident-triggering evidence should not be counted again as an independent test",
+    "Redis TCP PING is sampled only when its container is running; worker TCP is sampled only when the worker is running. Missing execution is not a diagnostic outcome.",
+    "Canonical Redis TCP health and worker endpoint reachability are separate evidence groups. Worker endpoint aliases share a group; likelihoods remain illustrative and do not model cascading failure dependence.",
+    "Redis loss can stop the sample worker. The worker runtime row under a stopped Redis hypothesis provisionally allows that downstream symptom.",
+    "no_fault is the healthy-baseline null hypothesis: every probe is most likely at its normal outcome.",
+    "Phase B probe rows (TCP dns_error/network_unreachable columns, worker_network_attachment, worker_exit_reason) are synthetic engineering estimates pending fault-injection calibration.",
+    "Calibration scope: Voting App lab only (one host, pinned images), 90 fault-injection runs over 9 scenarios. Rows fitted for: no_fault, postgres_process_stopped, redis_process_stopped, redis_service_degraded, result_frontend_unavailable, vote_frontend_unavailable, worker_postgres_network_failure, worker_process_stopped, worker_redis_network_failure. Rows still engineering estimates: host_cpu_saturation, host_disk_pressure, host_memory_pressure, other_unknown, postgres_connection_saturation, worker_postgres_endpoint_wrong, worker_redis_endpoint_wrong.",
+    "Fitted rows use a Dirichlet prior of 5 pseudo-runs shaped as probabilities.prior.json plus alpha=0.1, so outcomes unseen in training keep a share of the engineering estimate.",
+    "alpha and prior strength were selected on the same 3-fold cross-validation used to report accuracy; a fresh run set gives an unbiased check."
   ],
-  "source_dataset": null,
-  "training_counts": null,
+  "source_dataset": "experiments/data/phaseB",
+  "training_counts": {
+    "no_fault": {
+      "host_cpu_pressure": {
+        "samples": 10,
+        "outcomes": {
+          "normal": 10,
+          "high": 0,
+          "critical": 0
+        }
+      },
+      "host_disk_pressure": {
+        "samples": 10,
+        "outcomes": {
+          "normal": 10,
+          "high": 0,
+          "critical": 0
+        }
+      },
+      "host_memory_pressure": {
+        "samples": 10,
+        "outcomes": {
+          "normal": 10,
+          "high": 0,
+          "critical": 0
+        }
+      },
+      "postgres_runtime_state": {
+        "samples": 10,
+        "outcomes": {
+          "running": 10,
+          "stopped": 0,
+          "restarting": 0
+        }
+      },
+      "postgres_service_health": {
+        "samples": 10,
+        "outcomes": {
+          "healthy": 10,
+          "unreachable": 0,
+          "degraded": 0
+        }
+      },
+      "redis_runtime_state": {
+        "samples": 10,
+        "outcomes": {
+          "running": 10,
+          "stopped": 0,
+          "restarting": 0
+        }
+      },
+      "redis_service_health": {
+        "samples": 10,
+        "outcomes": {
+          "healthy": 10,
+          "unreachable": 0,
+          "degraded": 0
+        }
+      },
+      "result_http_check": {
+        "samples": 10,
+        "outcomes": {
+          "healthy": 10,
+          "unreachable": 0,
+          "error": 0
+        }
+      },
+      "result_postgres_connectivity": {
+        "samples": 10,
+        "outcomes": {
+          "connected": 10,
+          "refused": 0,
+          "timeout": 0,
+          "dns_error": 0,
+          "network_unreachable": 0
+        }
+      },
+      "vote_http_check": {
+        "samples": 10,
+        "outcomes": {
+          "healthy": 10,
+          "unreachable": 0,
+          "error": 0
+        }
+      },
+      "vote_to_redis_connectivity": {
+        "samples": 10,
+        "outcomes": {
+          "connected": 10,
+          "refused": 0,
+          "timeout": 0,
+          "dns_error": 0,
+          "network_unreachable": 0
+        }
+      },
+      "worker_error_signature": {
+        "samples": 10,
+        "outcomes": {
+          "none": 1,
+          "redis_error": 0,
+          "postgres_error": 3,
+          "other_error": 6
+        }
+      },
+      "worker_exit_reason": {
+        "samples": 10,
+        "outcomes": {
+          "running": 10,
+          "clean_stop": 0,
+          "crashed": 0,
+          "oom_killed": 0
+        }
+      },
+      "worker_network_attachment": {
+        "samples": 10,
+        "outcomes": {
+          "attached": 10,
+          "redis_tier_detached": 0,
+          "db_tier_detached": 0
+        }
+      },
+      "worker_postgres_connectivity": {
+        "samples": 10,
+        "outcomes": {
+          "connected": 10,
+          "refused": 0,
+          "timeout": 0,
+          "dns_error": 0,
+          "network_unreachable": 0
+        }
+      },
+      "worker_redis_connectivity": {
+        "samples": 10,
+        "outcomes": {
+          "connected": 10,
+          "refused": 0,
+          "timeout": 0,
+          "dns_error": 0,
+          "network_unreachable": 0
+        }
+      },
+      "worker_runtime_state": {
+        "samples": 10,
+        "outcomes": {
+          "running": 10,
+          "stopped": 0,
+          "restarting": 0
+        }
+      }
+    },
+    "postgres_process_stopped": {
+      "host_cpu_pressure": {
+        "samples": 10,
+        "outcomes": {
+          "normal": 10,
+          "high": 0,
+          "critical": 0
+        }
+      },
+      "host_disk_pressure": {
+        "samples": 10,
+        "outcomes": {
+          "normal": 10,
+          "high": 0,
+          "critical": 0
+        }
+      },
+      "host_memory_pressure": {
+        "samples": 10,
+        "outcomes": {
+          "normal": 10,
+          "high": 0,
+          "critical": 0
+        }
+      },
+      "postgres_runtime_state": {
+        "samples": 10,
+        "outcomes": {
+          "running": 0,
+          "stopped": 10,
+          "restarting": 0
+        }
+      },
+      "redis_runtime_state": {
+        "samples": 10,
+        "outcomes": {
+          "running": 10,
+          "stopped": 0,
+          "restarting": 0
+        }
+      },
+      "redis_service_health": {
+        "samples": 10,
+        "outcomes": {
+          "healthy": 10,
+          "unreachable": 0,
+          "degraded": 0
+        }
+      },
+      "result_http_check": {
+        "samples": 10,
+        "outcomes": {
+          "healthy": 0,
+          "unreachable": 10,
+          "error": 0
+        }
+      },
+      "vote_http_check": {
+        "samples": 10,
+        "outcomes": {
+          "healthy": 10,
+          "unreachable": 0,
+          "error": 0
+        }
+      },
+      "vote_to_redis_connectivity": {
+        "samples": 10,
+        "outcomes": {
+          "connected": 10,
+          "refused": 0,
+          "timeout": 0,
+          "dns_error": 0,
+          "network_unreachable": 0
+        }
+      },
+      "worker_error_signature": {
+        "samples": 10,
+        "outcomes": {
+          "none": 0,
+          "redis_error": 2,
+          "postgres_error": 0,
+          "other_error": 8
+        }
+      },
+      "worker_exit_reason": {
+        "samples": 10,
+        "outcomes": {
+          "running": 0,
+          "clean_stop": 0,
+          "crashed": 10,
+          "oom_killed": 0
+        }
+      },
+      "worker_network_attachment": {
+        "samples": 10,
+        "outcomes": {
+          "attached": 10,
+          "redis_tier_detached": 0,
+          "db_tier_detached": 0
+        }
+      },
+      "worker_runtime_state": {
+        "samples": 10,
+        "outcomes": {
+          "running": 0,
+          "stopped": 10,
+          "restarting": 0
+        }
+      }
+    },
+    "redis_process_stopped": {
+      "host_cpu_pressure": {
+        "samples": 10,
+        "outcomes": {
+          "normal": 10,
+          "high": 0,
+          "critical": 0
+        }
+      },
+      "host_disk_pressure": {
+        "samples": 10,
+        "outcomes": {
+          "normal": 10,
+          "high": 0,
+          "critical": 0
+        }
+      },
+      "host_memory_pressure": {
+        "samples": 10,
+        "outcomes": {
+          "normal": 10,
+          "high": 0,
+          "critical": 0
+        }
+      },
+      "postgres_runtime_state": {
+        "samples": 10,
+        "outcomes": {
+          "running": 10,
+          "stopped": 0,
+          "restarting": 0
+        }
+      },
+      "postgres_service_health": {
+        "samples": 10,
+        "outcomes": {
+          "healthy": 10,
+          "unreachable": 0,
+          "degraded": 0
+        }
+      },
+      "redis_runtime_state": {
+        "samples": 10,
+        "outcomes": {
+          "running": 0,
+          "stopped": 10,
+          "restarting": 0
+        }
+      },
+      "result_http_check": {
+        "samples": 10,
+        "outcomes": {
+          "healthy": 10,
+          "unreachable": 0,
+          "error": 0
+        }
+      },
+      "result_postgres_connectivity": {
+        "samples": 10,
+        "outcomes": {
+          "connected": 10,
+          "refused": 0,
+          "timeout": 0,
+          "dns_error": 0,
+          "network_unreachable": 0
+        }
+      },
+      "vote_http_check": {
+        "samples": 10,
+        "outcomes": {
+          "healthy": 10,
+          "unreachable": 0,
+          "error": 0
+        }
+      },
+      "vote_to_redis_connectivity": {
+        "samples": 10,
+        "outcomes": {
+          "connected": 0,
+          "refused": 0,
+          "timeout": 10,
+          "dns_error": 0,
+          "network_unreachable": 0
+        }
+      },
+      "worker_error_signature": {
+        "samples": 10,
+        "outcomes": {
+          "none": 1,
+          "redis_error": 1,
+          "postgres_error": 0,
+          "other_error": 8
+        }
+      },
+      "worker_exit_reason": {
+        "samples": 10,
+        "outcomes": {
+          "running": 1,
+          "clean_stop": 0,
+          "crashed": 9,
+          "oom_killed": 0
+        }
+      },
+      "worker_network_attachment": {
+        "samples": 10,
+        "outcomes": {
+          "attached": 10,
+          "redis_tier_detached": 0,
+          "db_tier_detached": 0
+        }
+      },
+      "worker_postgres_connectivity": {
+        "samples": 1,
+        "outcomes": {
+          "connected": 1,
+          "refused": 0,
+          "timeout": 0,
+          "dns_error": 0,
+          "network_unreachable": 0
+        }
+      },
+      "worker_redis_connectivity": {
+        "samples": 1,
+        "outcomes": {
+          "connected": 0,
+          "refused": 0,
+          "timeout": 1,
+          "dns_error": 0,
+          "network_unreachable": 0
+        }
+      },
+      "worker_runtime_state": {
+        "samples": 10,
+        "outcomes": {
+          "running": 1,
+          "stopped": 9,
+          "restarting": 0
+        }
+      }
+    },
+    "redis_service_degraded": {
+      "host_cpu_pressure": {
+        "samples": 10,
+        "outcomes": {
+          "normal": 10,
+          "high": 0,
+          "critical": 0
+        }
+      },
+      "host_disk_pressure": {
+        "samples": 10,
+        "outcomes": {
+          "normal": 10,
+          "high": 0,
+          "critical": 0
+        }
+      },
+      "host_memory_pressure": {
+        "samples": 10,
+        "outcomes": {
+          "normal": 10,
+          "high": 0,
+          "critical": 0
+        }
+      },
+      "postgres_runtime_state": {
+        "samples": 10,
+        "outcomes": {
+          "running": 10,
+          "stopped": 0,
+          "restarting": 0
+        }
+      },
+      "postgres_service_health": {
+        "samples": 10,
+        "outcomes": {
+          "healthy": 10,
+          "unreachable": 0,
+          "degraded": 0
+        }
+      },
+      "redis_runtime_state": {
+        "samples": 10,
+        "outcomes": {
+          "running": 10,
+          "stopped": 0,
+          "restarting": 0
+        }
+      },
+      "redis_service_health": {
+        "samples": 10,
+        "outcomes": {
+          "healthy": 0,
+          "unreachable": 10,
+          "degraded": 0
+        }
+      },
+      "result_http_check": {
+        "samples": 10,
+        "outcomes": {
+          "healthy": 10,
+          "unreachable": 0,
+          "error": 0
+        }
+      },
+      "result_postgres_connectivity": {
+        "samples": 10,
+        "outcomes": {
+          "connected": 10,
+          "refused": 0,
+          "timeout": 0,
+          "dns_error": 0,
+          "network_unreachable": 0
+        }
+      },
+      "vote_http_check": {
+        "samples": 10,
+        "outcomes": {
+          "healthy": 10,
+          "unreachable": 0,
+          "error": 0
+        }
+      },
+      "vote_to_redis_connectivity": {
+        "samples": 10,
+        "outcomes": {
+          "connected": 0,
+          "refused": 10,
+          "timeout": 0,
+          "dns_error": 0,
+          "network_unreachable": 0
+        }
+      },
+      "worker_error_signature": {
+        "samples": 10,
+        "outcomes": {
+          "none": 0,
+          "redis_error": 2,
+          "postgres_error": 0,
+          "other_error": 8
+        }
+      },
+      "worker_exit_reason": {
+        "samples": 10,
+        "outcomes": {
+          "running": 10,
+          "clean_stop": 0,
+          "crashed": 0,
+          "oom_killed": 0
+        }
+      },
+      "worker_network_attachment": {
+        "samples": 10,
+        "outcomes": {
+          "attached": 10,
+          "redis_tier_detached": 0,
+          "db_tier_detached": 0
+        }
+      },
+      "worker_postgres_connectivity": {
+        "samples": 10,
+        "outcomes": {
+          "connected": 10,
+          "refused": 0,
+          "timeout": 0,
+          "dns_error": 0,
+          "network_unreachable": 0
+        }
+      },
+      "worker_redis_connectivity": {
+        "samples": 10,
+        "outcomes": {
+          "connected": 0,
+          "refused": 10,
+          "timeout": 0,
+          "dns_error": 0,
+          "network_unreachable": 0
+        }
+      },
+      "worker_runtime_state": {
+        "samples": 10,
+        "outcomes": {
+          "running": 10,
+          "stopped": 0,
+          "restarting": 0
+        }
+      }
+    },
+    "result_frontend_unavailable": {
+      "host_cpu_pressure": {
+        "samples": 10,
+        "outcomes": {
+          "normal": 10,
+          "high": 0,
+          "critical": 0
+        }
+      },
+      "host_disk_pressure": {
+        "samples": 10,
+        "outcomes": {
+          "normal": 10,
+          "high": 0,
+          "critical": 0
+        }
+      },
+      "host_memory_pressure": {
+        "samples": 10,
+        "outcomes": {
+          "normal": 10,
+          "high": 0,
+          "critical": 0
+        }
+      },
+      "postgres_runtime_state": {
+        "samples": 10,
+        "outcomes": {
+          "running": 10,
+          "stopped": 0,
+          "restarting": 0
+        }
+      },
+      "postgres_service_health": {
+        "samples": 10,
+        "outcomes": {
+          "healthy": 10,
+          "unreachable": 0,
+          "degraded": 0
+        }
+      },
+      "redis_runtime_state": {
+        "samples": 10,
+        "outcomes": {
+          "running": 10,
+          "stopped": 0,
+          "restarting": 0
+        }
+      },
+      "redis_service_health": {
+        "samples": 10,
+        "outcomes": {
+          "healthy": 10,
+          "unreachable": 0,
+          "degraded": 0
+        }
+      },
+      "result_http_check": {
+        "samples": 10,
+        "outcomes": {
+          "healthy": 0,
+          "unreachable": 10,
+          "error": 0
+        }
+      },
+      "vote_http_check": {
+        "samples": 10,
+        "outcomes": {
+          "healthy": 10,
+          "unreachable": 0,
+          "error": 0
+        }
+      },
+      "vote_to_redis_connectivity": {
+        "samples": 10,
+        "outcomes": {
+          "connected": 10,
+          "refused": 0,
+          "timeout": 0,
+          "dns_error": 0,
+          "network_unreachable": 0
+        }
+      },
+      "worker_error_signature": {
+        "samples": 10,
+        "outcomes": {
+          "none": 0,
+          "redis_error": 2,
+          "postgres_error": 0,
+          "other_error": 8
+        }
+      },
+      "worker_exit_reason": {
+        "samples": 10,
+        "outcomes": {
+          "running": 10,
+          "clean_stop": 0,
+          "crashed": 0,
+          "oom_killed": 0
+        }
+      },
+      "worker_network_attachment": {
+        "samples": 10,
+        "outcomes": {
+          "attached": 10,
+          "redis_tier_detached": 0,
+          "db_tier_detached": 0
+        }
+      },
+      "worker_postgres_connectivity": {
+        "samples": 10,
+        "outcomes": {
+          "connected": 10,
+          "refused": 0,
+          "timeout": 0,
+          "dns_error": 0,
+          "network_unreachable": 0
+        }
+      },
+      "worker_redis_connectivity": {
+        "samples": 10,
+        "outcomes": {
+          "connected": 10,
+          "refused": 0,
+          "timeout": 0,
+          "dns_error": 0,
+          "network_unreachable": 0
+        }
+      },
+      "worker_runtime_state": {
+        "samples": 10,
+        "outcomes": {
+          "running": 10,
+          "stopped": 0,
+          "restarting": 0
+        }
+      }
+    },
+    "vote_frontend_unavailable": {
+      "host_cpu_pressure": {
+        "samples": 10,
+        "outcomes": {
+          "normal": 10,
+          "high": 0,
+          "critical": 0
+        }
+      },
+      "host_disk_pressure": {
+        "samples": 10,
+        "outcomes": {
+          "normal": 10,
+          "high": 0,
+          "critical": 0
+        }
+      },
+      "host_memory_pressure": {
+        "samples": 10,
+        "outcomes": {
+          "normal": 10,
+          "high": 0,
+          "critical": 0
+        }
+      },
+      "postgres_runtime_state": {
+        "samples": 10,
+        "outcomes": {
+          "running": 10,
+          "stopped": 0,
+          "restarting": 0
+        }
+      },
+      "postgres_service_health": {
+        "samples": 10,
+        "outcomes": {
+          "healthy": 10,
+          "unreachable": 0,
+          "degraded": 0
+        }
+      },
+      "redis_runtime_state": {
+        "samples": 10,
+        "outcomes": {
+          "running": 10,
+          "stopped": 0,
+          "restarting": 0
+        }
+      },
+      "redis_service_health": {
+        "samples": 10,
+        "outcomes": {
+          "healthy": 10,
+          "unreachable": 0,
+          "degraded": 0
+        }
+      },
+      "result_http_check": {
+        "samples": 10,
+        "outcomes": {
+          "healthy": 10,
+          "unreachable": 0,
+          "error": 0
+        }
+      },
+      "result_postgres_connectivity": {
+        "samples": 10,
+        "outcomes": {
+          "connected": 10,
+          "refused": 0,
+          "timeout": 0,
+          "dns_error": 0,
+          "network_unreachable": 0
+        }
+      },
+      "vote_http_check": {
+        "samples": 10,
+        "outcomes": {
+          "healthy": 0,
+          "unreachable": 10,
+          "error": 0
+        }
+      },
+      "worker_error_signature": {
+        "samples": 10,
+        "outcomes": {
+          "none": 0,
+          "redis_error": 2,
+          "postgres_error": 0,
+          "other_error": 8
+        }
+      },
+      "worker_exit_reason": {
+        "samples": 10,
+        "outcomes": {
+          "running": 10,
+          "clean_stop": 0,
+          "crashed": 0,
+          "oom_killed": 0
+        }
+      },
+      "worker_network_attachment": {
+        "samples": 10,
+        "outcomes": {
+          "attached": 10,
+          "redis_tier_detached": 0,
+          "db_tier_detached": 0
+        }
+      },
+      "worker_postgres_connectivity": {
+        "samples": 10,
+        "outcomes": {
+          "connected": 10,
+          "refused": 0,
+          "timeout": 0,
+          "dns_error": 0,
+          "network_unreachable": 0
+        }
+      },
+      "worker_redis_connectivity": {
+        "samples": 10,
+        "outcomes": {
+          "connected": 10,
+          "refused": 0,
+          "timeout": 0,
+          "dns_error": 0,
+          "network_unreachable": 0
+        }
+      },
+      "worker_runtime_state": {
+        "samples": 10,
+        "outcomes": {
+          "running": 10,
+          "stopped": 0,
+          "restarting": 0
+        }
+      }
+    },
+    "worker_postgres_network_failure": {
+      "host_cpu_pressure": {
+        "samples": 10,
+        "outcomes": {
+          "normal": 10,
+          "high": 0,
+          "critical": 0
+        }
+      },
+      "host_disk_pressure": {
+        "samples": 10,
+        "outcomes": {
+          "normal": 10,
+          "high": 0,
+          "critical": 0
+        }
+      },
+      "host_memory_pressure": {
+        "samples": 10,
+        "outcomes": {
+          "normal": 10,
+          "high": 0,
+          "critical": 0
+        }
+      },
+      "postgres_runtime_state": {
+        "samples": 10,
+        "outcomes": {
+          "running": 10,
+          "stopped": 0,
+          "restarting": 0
+        }
+      },
+      "postgres_service_health": {
+        "samples": 10,
+        "outcomes": {
+          "healthy": 10,
+          "unreachable": 0,
+          "degraded": 0
+        }
+      },
+      "redis_runtime_state": {
+        "samples": 10,
+        "outcomes": {
+          "running": 10,
+          "stopped": 0,
+          "restarting": 0
+        }
+      },
+      "redis_service_health": {
+        "samples": 10,
+        "outcomes": {
+          "healthy": 10,
+          "unreachable": 0,
+          "degraded": 0
+        }
+      },
+      "result_http_check": {
+        "samples": 10,
+        "outcomes": {
+          "healthy": 10,
+          "unreachable": 0,
+          "error": 0
+        }
+      },
+      "result_postgres_connectivity": {
+        "samples": 10,
+        "outcomes": {
+          "connected": 10,
+          "refused": 0,
+          "timeout": 0,
+          "dns_error": 0,
+          "network_unreachable": 0
+        }
+      },
+      "vote_http_check": {
+        "samples": 10,
+        "outcomes": {
+          "healthy": 10,
+          "unreachable": 0,
+          "error": 0
+        }
+      },
+      "vote_to_redis_connectivity": {
+        "samples": 10,
+        "outcomes": {
+          "connected": 10,
+          "refused": 0,
+          "timeout": 0,
+          "dns_error": 0,
+          "network_unreachable": 0
+        }
+      },
+      "worker_error_signature": {
+        "samples": 10,
+        "outcomes": {
+          "none": 0,
+          "redis_error": 0,
+          "postgres_error": 0,
+          "other_error": 10
+        }
+      },
+      "worker_exit_reason": {
+        "samples": 10,
+        "outcomes": {
+          "running": 10,
+          "clean_stop": 0,
+          "crashed": 0,
+          "oom_killed": 0
+        }
+      },
+      "worker_network_attachment": {
+        "samples": 10,
+        "outcomes": {
+          "attached": 0,
+          "redis_tier_detached": 0,
+          "db_tier_detached": 10
+        }
+      },
+      "worker_postgres_connectivity": {
+        "samples": 10,
+        "outcomes": {
+          "connected": 0,
+          "refused": 0,
+          "timeout": 0,
+          "dns_error": 0,
+          "network_unreachable": 10
+        }
+      },
+      "worker_redis_connectivity": {
+        "samples": 10,
+        "outcomes": {
+          "connected": 10,
+          "refused": 0,
+          "timeout": 0,
+          "dns_error": 0,
+          "network_unreachable": 0
+        }
+      },
+      "worker_runtime_state": {
+        "samples": 10,
+        "outcomes": {
+          "running": 10,
+          "stopped": 0,
+          "restarting": 0
+        }
+      }
+    },
+    "worker_process_stopped": {
+      "host_cpu_pressure": {
+        "samples": 10,
+        "outcomes": {
+          "normal": 10,
+          "high": 0,
+          "critical": 0
+        }
+      },
+      "host_disk_pressure": {
+        "samples": 10,
+        "outcomes": {
+          "normal": 10,
+          "high": 0,
+          "critical": 0
+        }
+      },
+      "host_memory_pressure": {
+        "samples": 10,
+        "outcomes": {
+          "normal": 10,
+          "high": 0,
+          "critical": 0
+        }
+      },
+      "postgres_runtime_state": {
+        "samples": 10,
+        "outcomes": {
+          "running": 10,
+          "stopped": 0,
+          "restarting": 0
+        }
+      },
+      "postgres_service_health": {
+        "samples": 10,
+        "outcomes": {
+          "healthy": 10,
+          "unreachable": 0,
+          "degraded": 0
+        }
+      },
+      "redis_runtime_state": {
+        "samples": 10,
+        "outcomes": {
+          "running": 10,
+          "stopped": 0,
+          "restarting": 0
+        }
+      },
+      "redis_service_health": {
+        "samples": 10,
+        "outcomes": {
+          "healthy": 10,
+          "unreachable": 0,
+          "degraded": 0
+        }
+      },
+      "result_http_check": {
+        "samples": 10,
+        "outcomes": {
+          "healthy": 10,
+          "unreachable": 0,
+          "error": 0
+        }
+      },
+      "result_postgres_connectivity": {
+        "samples": 10,
+        "outcomes": {
+          "connected": 10,
+          "refused": 0,
+          "timeout": 0,
+          "dns_error": 0,
+          "network_unreachable": 0
+        }
+      },
+      "vote_http_check": {
+        "samples": 10,
+        "outcomes": {
+          "healthy": 10,
+          "unreachable": 0,
+          "error": 0
+        }
+      },
+      "vote_to_redis_connectivity": {
+        "samples": 10,
+        "outcomes": {
+          "connected": 10,
+          "refused": 0,
+          "timeout": 0,
+          "dns_error": 0,
+          "network_unreachable": 0
+        }
+      },
+      "worker_error_signature": {
+        "samples": 10,
+        "outcomes": {
+          "none": 0,
+          "redis_error": 2,
+          "postgres_error": 0,
+          "other_error": 8
+        }
+      },
+      "worker_exit_reason": {
+        "samples": 10,
+        "outcomes": {
+          "running": 0,
+          "clean_stop": 10,
+          "crashed": 0,
+          "oom_killed": 0
+        }
+      },
+      "worker_network_attachment": {
+        "samples": 10,
+        "outcomes": {
+          "attached": 10,
+          "redis_tier_detached": 0,
+          "db_tier_detached": 0
+        }
+      },
+      "worker_runtime_state": {
+        "samples": 10,
+        "outcomes": {
+          "running": 0,
+          "stopped": 10,
+          "restarting": 0
+        }
+      }
+    },
+    "worker_redis_network_failure": {
+      "host_cpu_pressure": {
+        "samples": 10,
+        "outcomes": {
+          "normal": 10,
+          "high": 0,
+          "critical": 0
+        }
+      },
+      "host_disk_pressure": {
+        "samples": 10,
+        "outcomes": {
+          "normal": 10,
+          "high": 0,
+          "critical": 0
+        }
+      },
+      "host_memory_pressure": {
+        "samples": 10,
+        "outcomes": {
+          "normal": 10,
+          "high": 0,
+          "critical": 0
+        }
+      },
+      "postgres_runtime_state": {
+        "samples": 10,
+        "outcomes": {
+          "running": 10,
+          "stopped": 0,
+          "restarting": 0
+        }
+      },
+      "postgres_service_health": {
+        "samples": 10,
+        "outcomes": {
+          "healthy": 10,
+          "unreachable": 0,
+          "degraded": 0
+        }
+      },
+      "redis_runtime_state": {
+        "samples": 10,
+        "outcomes": {
+          "running": 10,
+          "stopped": 0,
+          "restarting": 0
+        }
+      },
+      "redis_service_health": {
+        "samples": 10,
+        "outcomes": {
+          "healthy": 10,
+          "unreachable": 0,
+          "degraded": 0
+        }
+      },
+      "result_http_check": {
+        "samples": 10,
+        "outcomes": {
+          "healthy": 10,
+          "unreachable": 0,
+          "error": 0
+        }
+      },
+      "result_postgres_connectivity": {
+        "samples": 10,
+        "outcomes": {
+          "connected": 10,
+          "refused": 0,
+          "timeout": 0,
+          "dns_error": 0,
+          "network_unreachable": 0
+        }
+      },
+      "vote_http_check": {
+        "samples": 10,
+        "outcomes": {
+          "healthy": 10,
+          "unreachable": 0,
+          "error": 0
+        }
+      },
+      "vote_to_redis_connectivity": {
+        "samples": 10,
+        "outcomes": {
+          "connected": 10,
+          "refused": 0,
+          "timeout": 0,
+          "dns_error": 0,
+          "network_unreachable": 0
+        }
+      },
+      "worker_error_signature": {
+        "samples": 10,
+        "outcomes": {
+          "none": 0,
+          "redis_error": 2,
+          "postgres_error": 0,
+          "other_error": 8
+        }
+      },
+      "worker_exit_reason": {
+        "samples": 10,
+        "outcomes": {
+          "running": 10,
+          "clean_stop": 0,
+          "crashed": 0,
+          "oom_killed": 0
+        }
+      },
+      "worker_network_attachment": {
+        "samples": 10,
+        "outcomes": {
+          "attached": 0,
+          "redis_tier_detached": 10,
+          "db_tier_detached": 0
+        }
+      },
+      "worker_redis_connectivity": {
+        "samples": 4,
+        "outcomes": {
+          "connected": 0,
+          "refused": 0,
+          "timeout": 0,
+          "dns_error": 0,
+          "network_unreachable": 4
+        }
+      },
+      "worker_runtime_state": {
+        "samples": 10,
+        "outcomes": {
+          "running": 0,
+          "stopped": 10,
+          "restarting": 0
+        }
+      }
+    }
+  },
   "priors": {
-    "redis_process_stopped": 0.099009901,
-    "redis_service_degraded": 0.069306931,
-    "worker_process_stopped": 0.089108911,
-    "postgres_process_stopped": 0.089108911,
-    "postgres_connection_saturation": 0.059405941,
-    "worker_redis_network_failure": 0.069306931,
-    "worker_postgres_network_failure": 0.069306931,
-    "worker_redis_endpoint_wrong": 0.04950495,
-    "worker_postgres_endpoint_wrong": 0.04950495,
-    "host_cpu_saturation": 0.059405941,
-    "host_memory_pressure": 0.059405941,
-    "host_disk_pressure": 0.04950495,
-    "vote_frontend_unavailable": 0.04950495,
-    "result_frontend_unavailable": 0.04950495,
-    "other_unknown": 0.089108911
+    "redis_process_stopped": 0.079208,
+    "redis_service_degraded": 0.055446,
+    "worker_process_stopped": 0.071287,
+    "postgres_process_stopped": 0.071287,
+    "postgres_connection_saturation": 0.047525,
+    "worker_redis_network_failure": 0.055446,
+    "worker_postgres_network_failure": 0.055446,
+    "worker_redis_endpoint_wrong": 0.039604,
+    "worker_postgres_endpoint_wrong": 0.039604,
+    "host_cpu_saturation": 0.047525,
+    "host_memory_pressure": 0.047525,
+    "host_disk_pressure": 0.039604,
+    "vote_frontend_unavailable": 0.039604,
+    "result_frontend_unavailable": 0.039604,
+    "other_unknown": 0.071287,
+    "no_fault": 0.199998
   },
   "likelihoods": {
     "redis_runtime_state": {
       "redis_process_stopped": {
-        "running": 0.05,
-        "stopped": 0.9,
-        "restarting": 0.05
+        "running": 0.02287581699346405,
+        "stopped": 0.9542483660130718,
+        "restarting": 0.02287581699346405
       },
       "redis_service_degraded": {
-        "running": 0.88,
-        "stopped": 0.06,
-        "restarting": 0.06
+        "running": 0.9477124183006536,
+        "stopped": 0.026143790849673203,
+        "restarting": 0.026143790849673203
       },
       "worker_process_stopped": {
-        "running": 0.88,
-        "stopped": 0.06,
-        "restarting": 0.06
+        "running": 0.9477124183006536,
+        "stopped": 0.026143790849673203,
+        "restarting": 0.026143790849673203
       },
       "postgres_process_stopped": {
-        "running": 0.88,
-        "stopped": 0.06,
-        "restarting": 0.06
+        "running": 0.9477124183006536,
+        "stopped": 0.026143790849673203,
+        "restarting": 0.026143790849673203
       },
       "postgres_connection_saturation": {
         "running": 0.88,
@@ -62,14 +1308,14 @@
         "restarting": 0.06
       },
       "worker_redis_network_failure": {
-        "running": 0.88,
-        "stopped": 0.06,
-        "restarting": 0.06
+        "running": 0.9477124183006536,
+        "stopped": 0.026143790849673203,
+        "restarting": 0.026143790849673203
       },
       "worker_postgres_network_failure": {
-        "running": 0.88,
-        "stopped": 0.06,
-        "restarting": 0.06
+        "running": 0.9477124183006536,
+        "stopped": 0.026143790849673203,
+        "restarting": 0.026143790849673203
       },
       "worker_redis_endpoint_wrong": {
         "running": 0.88,
@@ -97,118 +1343,128 @@
         "restarting": 0.06
       },
       "vote_frontend_unavailable": {
-        "running": 0.88,
-        "stopped": 0.06,
-        "restarting": 0.06
+        "running": 0.9477124183006536,
+        "stopped": 0.026143790849673203,
+        "restarting": 0.026143790849673203
       },
       "result_frontend_unavailable": {
-        "running": 0.88,
-        "stopped": 0.06,
-        "restarting": 0.06
+        "running": 0.9477124183006536,
+        "stopped": 0.026143790849673203,
+        "restarting": 0.026143790849673203
       },
       "other_unknown": {
         "running": 0.3333333,
         "stopped": 0.3333333,
         "restarting": 0.3333334
+      },
+      "no_fault": {
+        "running": 0.9820261437908495,
+        "stopped": 0.008986928104575164,
+        "restarting": 0.008986928104575164
       }
     },
     "redis_service_health": {
       "redis_process_stopped": {
-        "healthy": 0.05,
-        "unreachable": 0.9,
-        "degraded": 0.05
+        "healthy": 0.94,
+        "unreachable": 0.03,
+        "degraded": 0.03
       },
       "redis_service_degraded": {
-        "healthy": 0.05,
-        "unreachable": 0.05,
-        "degraded": 0.9
+        "healthy": 0.019607843137254905,
+        "unreachable": 0.8758169934640523,
+        "degraded": 0.10457516339869281
       },
       "worker_process_stopped": {
-        "healthy": 0.88,
-        "unreachable": 0.06,
-        "degraded": 0.06
+        "healthy": 0.9673202614379084,
+        "unreachable": 0.016339869281045753,
+        "degraded": 0.016339869281045753
       },
       "postgres_process_stopped": {
-        "healthy": 0.88,
-        "unreachable": 0.06,
-        "degraded": 0.06
+        "healthy": 0.9673202614379084,
+        "unreachable": 0.016339869281045753,
+        "degraded": 0.016339869281045753
       },
       "postgres_connection_saturation": {
-        "healthy": 0.88,
-        "unreachable": 0.06,
-        "degraded": 0.06
+        "healthy": 0.94,
+        "unreachable": 0.03,
+        "degraded": 0.03
       },
       "worker_redis_network_failure": {
-        "healthy": 0.88,
-        "unreachable": 0.06,
-        "degraded": 0.06
+        "healthy": 0.9673202614379084,
+        "unreachable": 0.016339869281045753,
+        "degraded": 0.016339869281045753
       },
       "worker_postgres_network_failure": {
-        "healthy": 0.88,
-        "unreachable": 0.06,
-        "degraded": 0.06
+        "healthy": 0.9673202614379084,
+        "unreachable": 0.016339869281045753,
+        "degraded": 0.016339869281045753
       },
       "worker_redis_endpoint_wrong": {
-        "healthy": 0.88,
-        "unreachable": 0.06,
-        "degraded": 0.06
+        "healthy": 0.94,
+        "unreachable": 0.03,
+        "degraded": 0.03
       },
       "worker_postgres_endpoint_wrong": {
-        "healthy": 0.88,
-        "unreachable": 0.06,
-        "degraded": 0.06
+        "healthy": 0.94,
+        "unreachable": 0.03,
+        "degraded": 0.03
       },
       "host_cpu_saturation": {
-        "healthy": 0.05,
-        "unreachable": 0.05,
-        "degraded": 0.9
+        "healthy": 0.68,
+        "unreachable": 0.04,
+        "degraded": 0.28
       },
       "host_memory_pressure": {
-        "healthy": 0.05,
+        "healthy": 0.65,
         "unreachable": 0.05,
-        "degraded": 0.9
+        "degraded": 0.3
       },
       "host_disk_pressure": {
-        "healthy": 0.88,
-        "unreachable": 0.06,
-        "degraded": 0.06
+        "healthy": 0.94,
+        "unreachable": 0.03,
+        "degraded": 0.03
       },
       "vote_frontend_unavailable": {
-        "healthy": 0.88,
-        "unreachable": 0.06,
-        "degraded": 0.06
+        "healthy": 0.9673202614379084,
+        "unreachable": 0.016339869281045753,
+        "degraded": 0.016339869281045753
       },
       "result_frontend_unavailable": {
-        "healthy": 0.88,
-        "unreachable": 0.06,
-        "degraded": 0.06
+        "healthy": 0.9673202614379084,
+        "unreachable": 0.016339869281045753,
+        "degraded": 0.016339869281045753
       },
       "other_unknown": {
         "healthy": 0.3333333,
         "unreachable": 0.3333333,
         "degraded": 0.3333334
+      },
+      "no_fault": {
+        "healthy": 0.9820261437908495,
+        "unreachable": 0.008986928104575164,
+        "degraded": 0.008986928104575164
       }
     },
     "worker_runtime_state": {
       "redis_process_stopped": {
-        "running": 0.88,
-        "stopped": 0.06,
-        "restarting": 0.06
+        "running": 0.26143790849673204,
+        "stopped": 0.7124183006535947,
+        "restarting": 0.026143790849673203
       },
       "redis_service_degraded": {
-        "running": 0.88,
-        "stopped": 0.06,
-        "restarting": 0.06
+        "running": 0.9477124183006536,
+        "stopped": 0.026143790849673203,
+        "restarting": 0.026143790849673203
       },
       "worker_process_stopped": {
-        "running": 0.05,
-        "stopped": 0.9,
-        "restarting": 0.05
+        "running": 0.02287581699346405,
+        "stopped": 0.9542483660130718,
+        "restarting": 0.02287581699346405
       },
       "postgres_process_stopped": {
-        "running": 0.88,
-        "stopped": 0.06,
-        "restarting": 0.06
+        "running": 0.29411764705882354,
+        "stopped": 0.6797385620915033,
+        "restarting": 0.026143790849673203
       },
       "postgres_connection_saturation": {
         "running": 0.88,
@@ -216,14 +1472,14 @@
         "restarting": 0.06
       },
       "worker_redis_network_failure": {
-        "running": 0.88,
-        "stopped": 0.06,
-        "restarting": 0.06
+        "running": 0.29411764705882354,
+        "stopped": 0.6797385620915033,
+        "restarting": 0.026143790849673203
       },
       "worker_postgres_network_failure": {
-        "running": 0.88,
-        "stopped": 0.06,
-        "restarting": 0.06
+        "running": 0.9477124183006536,
+        "stopped": 0.026143790849673203,
+        "restarting": 0.026143790849673203
       },
       "worker_redis_endpoint_wrong": {
         "running": 0.88,
@@ -251,41 +1507,46 @@
         "restarting": 0.06
       },
       "vote_frontend_unavailable": {
-        "running": 0.88,
-        "stopped": 0.06,
-        "restarting": 0.06
+        "running": 0.9477124183006536,
+        "stopped": 0.026143790849673203,
+        "restarting": 0.026143790849673203
       },
       "result_frontend_unavailable": {
-        "running": 0.88,
-        "stopped": 0.06,
-        "restarting": 0.06
+        "running": 0.9477124183006536,
+        "stopped": 0.026143790849673203,
+        "restarting": 0.026143790849673203
       },
       "other_unknown": {
         "running": 0.3333333,
         "stopped": 0.3333333,
         "restarting": 0.3333334
+      },
+      "no_fault": {
+        "running": 0.9820261437908495,
+        "stopped": 0.008986928104575164,
+        "restarting": 0.008986928104575164
       }
     },
     "postgres_runtime_state": {
       "redis_process_stopped": {
-        "running": 0.88,
-        "stopped": 0.06,
-        "restarting": 0.06
+        "running": 0.9477124183006536,
+        "stopped": 0.026143790849673203,
+        "restarting": 0.026143790849673203
       },
       "redis_service_degraded": {
-        "running": 0.88,
-        "stopped": 0.06,
-        "restarting": 0.06
+        "running": 0.9477124183006536,
+        "stopped": 0.026143790849673203,
+        "restarting": 0.026143790849673203
       },
       "worker_process_stopped": {
-        "running": 0.88,
-        "stopped": 0.06,
-        "restarting": 0.06
+        "running": 0.9477124183006536,
+        "stopped": 0.026143790849673203,
+        "restarting": 0.026143790849673203
       },
       "postgres_process_stopped": {
-        "running": 0.05,
-        "stopped": 0.9,
-        "restarting": 0.05
+        "running": 0.02287581699346405,
+        "stopped": 0.9542483660130718,
+        "restarting": 0.02287581699346405
       },
       "postgres_connection_saturation": {
         "running": 0.88,
@@ -293,14 +1554,14 @@
         "restarting": 0.06
       },
       "worker_redis_network_failure": {
-        "running": 0.88,
-        "stopped": 0.06,
-        "restarting": 0.06
+        "running": 0.9477124183006536,
+        "stopped": 0.026143790849673203,
+        "restarting": 0.026143790849673203
       },
       "worker_postgres_network_failure": {
-        "running": 0.88,
-        "stopped": 0.06,
-        "restarting": 0.06
+        "running": 0.9477124183006536,
+        "stopped": 0.026143790849673203,
+        "restarting": 0.026143790849673203
       },
       "worker_redis_endpoint_wrong": {
         "running": 0.88,
@@ -328,36 +1589,41 @@
         "restarting": 0.06
       },
       "vote_frontend_unavailable": {
-        "running": 0.88,
-        "stopped": 0.06,
-        "restarting": 0.06
+        "running": 0.9477124183006536,
+        "stopped": 0.026143790849673203,
+        "restarting": 0.026143790849673203
       },
       "result_frontend_unavailable": {
-        "running": 0.88,
-        "stopped": 0.06,
-        "restarting": 0.06
+        "running": 0.9477124183006536,
+        "stopped": 0.026143790849673203,
+        "restarting": 0.026143790849673203
       },
       "other_unknown": {
         "running": 0.3333333,
         "stopped": 0.3333333,
         "restarting": 0.3333334
+      },
+      "no_fault": {
+        "running": 0.9820261437908495,
+        "stopped": 0.008986928104575164,
+        "restarting": 0.008986928104575164
       }
     },
     "postgres_service_health": {
       "redis_process_stopped": {
-        "healthy": 0.88,
-        "unreachable": 0.06,
-        "degraded": 0.06
+        "healthy": 0.9477124183006536,
+        "unreachable": 0.026143790849673203,
+        "degraded": 0.026143790849673203
       },
       "redis_service_degraded": {
-        "healthy": 0.88,
-        "unreachable": 0.06,
-        "degraded": 0.06
+        "healthy": 0.9477124183006536,
+        "unreachable": 0.026143790849673203,
+        "degraded": 0.026143790849673203
       },
       "worker_process_stopped": {
-        "healthy": 0.88,
-        "unreachable": 0.06,
-        "degraded": 0.06
+        "healthy": 0.9477124183006536,
+        "unreachable": 0.026143790849673203,
+        "degraded": 0.026143790849673203
       },
       "postgres_process_stopped": {
         "healthy": 0.05,
@@ -370,14 +1636,14 @@
         "degraded": 0.9
       },
       "worker_redis_network_failure": {
-        "healthy": 0.88,
-        "unreachable": 0.06,
-        "degraded": 0.06
+        "healthy": 0.9477124183006536,
+        "unreachable": 0.026143790849673203,
+        "degraded": 0.026143790849673203
       },
       "worker_postgres_network_failure": {
-        "healthy": 0.88,
-        "unreachable": 0.06,
-        "degraded": 0.06
+        "healthy": 0.9477124183006536,
+        "unreachable": 0.026143790849673203,
+        "degraded": 0.026143790849673203
       },
       "worker_redis_endpoint_wrong": {
         "healthy": 0.88,
@@ -405,173 +1671,252 @@
         "degraded": 0.9
       },
       "vote_frontend_unavailable": {
-        "healthy": 0.88,
-        "unreachable": 0.06,
-        "degraded": 0.06
+        "healthy": 0.9477124183006536,
+        "unreachable": 0.026143790849673203,
+        "degraded": 0.026143790849673203
       },
       "result_frontend_unavailable": {
-        "healthy": 0.88,
-        "unreachable": 0.06,
-        "degraded": 0.06
+        "healthy": 0.9477124183006536,
+        "unreachable": 0.026143790849673203,
+        "degraded": 0.026143790849673203
       },
       "other_unknown": {
         "healthy": 0.3333333,
         "unreachable": 0.3333333,
         "degraded": 0.3333334
+      },
+      "no_fault": {
+        "healthy": 0.9820261437908495,
+        "unreachable": 0.008986928104575164,
+        "degraded": 0.008986928104575164
       }
     },
     "worker_redis_connectivity": {
       "redis_process_stopped": {
-        "connected": 0.05,
-        "refused": 0.9,
-        "timeout": 0.05
+        "connected": 0.038461538461538464,
+        "refused": 0.46153846153846156,
+        "timeout": 0.3923076923076923,
+        "dns_error": 0.03076923076923077,
+        "network_unreachable": 0.07692307692307693
       },
       "redis_service_degraded": {
-        "connected": 0.05,
-        "refused": 0.05,
-        "timeout": 0.9
+        "connected": 0.029032258064516134,
+        "refused": 0.8354838709677419,
+        "timeout": 0.10967741935483873,
+        "dns_error": 0.012903225806451613,
+        "network_unreachable": 0.012903225806451613
       },
       "worker_process_stopped": {
-        "connected": 0.88,
-        "refused": 0.06,
-        "timeout": 0.06
+        "connected": 0.9,
+        "refused": 0.035,
+        "timeout": 0.035,
+        "dns_error": 0.015,
+        "network_unreachable": 0.015
       },
       "postgres_process_stopped": {
-        "connected": 0.88,
-        "refused": 0.06,
-        "timeout": 0.06
+        "connected": 0.9,
+        "refused": 0.035,
+        "timeout": 0.035,
+        "dns_error": 0.015,
+        "network_unreachable": 0.015
       },
       "postgres_connection_saturation": {
-        "connected": 0.88,
-        "refused": 0.06,
-        "timeout": 0.06
+        "connected": 0.9,
+        "refused": 0.035,
+        "timeout": 0.035,
+        "dns_error": 0.015,
+        "network_unreachable": 0.015
       },
       "worker_redis_network_failure": {
-        "connected": 0.05,
-        "refused": 0.05,
-        "timeout": 0.9
+        "connected": 0.02631578947368421,
+        "refused": 0.02631578947368421,
+        "timeout": 0.16842105263157894,
+        "dns_error": 0.03157894736842106,
+        "network_unreachable": 0.7473684210526316
       },
       "worker_postgres_network_failure": {
-        "connected": 0.88,
-        "refused": 0.06,
-        "timeout": 0.06
+        "connected": 0.9419354838709677,
+        "refused": 0.017741935483870968,
+        "timeout": 0.017741935483870968,
+        "dns_error": 0.01129032258064516,
+        "network_unreachable": 0.01129032258064516
       },
       "worker_redis_endpoint_wrong": {
-        "connected": 0.05,
-        "refused": 0.9,
-        "timeout": 0.05
+        "connected": 0.03,
+        "refused": 0.54,
+        "timeout": 0.06,
+        "dns_error": 0.35,
+        "network_unreachable": 0.02
       },
       "worker_postgres_endpoint_wrong": {
-        "connected": 0.88,
-        "refused": 0.06,
-        "timeout": 0.06
+        "connected": 0.9,
+        "refused": 0.035,
+        "timeout": 0.035,
+        "dns_error": 0.015,
+        "network_unreachable": 0.015
       },
       "host_cpu_saturation": {
-        "connected": 0.88,
-        "refused": 0.06,
-        "timeout": 0.06
+        "connected": 0.9,
+        "refused": 0.035,
+        "timeout": 0.035,
+        "dns_error": 0.015,
+        "network_unreachable": 0.015
       },
       "host_memory_pressure": {
-        "connected": 0.88,
-        "refused": 0.06,
-        "timeout": 0.06
+        "connected": 0.9,
+        "refused": 0.035,
+        "timeout": 0.035,
+        "dns_error": 0.015,
+        "network_unreachable": 0.015
       },
       "host_disk_pressure": {
-        "connected": 0.88,
-        "refused": 0.06,
-        "timeout": 0.06
+        "connected": 0.9,
+        "refused": 0.035,
+        "timeout": 0.035,
+        "dns_error": 0.015,
+        "network_unreachable": 0.015
       },
       "vote_frontend_unavailable": {
-        "connected": 0.88,
-        "refused": 0.06,
-        "timeout": 0.06
+        "connected": 0.9419354838709677,
+        "refused": 0.017741935483870968,
+        "timeout": 0.017741935483870968,
+        "dns_error": 0.01129032258064516,
+        "network_unreachable": 0.01129032258064516
       },
       "result_frontend_unavailable": {
-        "connected": 0.88,
-        "refused": 0.06,
-        "timeout": 0.06
+        "connected": 0.9419354838709677,
+        "refused": 0.017741935483870968,
+        "timeout": 0.017741935483870968,
+        "dns_error": 0.01129032258064516,
+        "network_unreachable": 0.01129032258064516
       },
       "other_unknown": {
-        "connected": 0.3333333,
-        "refused": 0.3333333,
-        "timeout": 0.3333334
+        "connected": 0.2,
+        "refused": 0.2,
+        "timeout": 0.2,
+        "dns_error": 0.2,
+        "network_unreachable": 0.2
+      },
+      "no_fault": {
+        "connected": 0.9693548387096773,
+        "refused": 0.007661290322580646,
+        "timeout": 0.007661290322580646,
+        "dns_error": 0.007661290322580646,
+        "network_unreachable": 0.007661290322580646
       }
     },
     "worker_postgres_connectivity": {
       "redis_process_stopped": {
-        "connected": 0.88,
-        "refused": 0.06,
-        "timeout": 0.06
+        "connected": 0.8055384615384616,
+        "refused": 0.05876923076923077,
+        "timeout": 0.05876923076923077,
+        "dns_error": 0.038461538461538464,
+        "network_unreachable": 0.038461538461538464
       },
       "redis_service_degraded": {
-        "connected": 0.88,
-        "refused": 0.06,
-        "timeout": 0.06
+        "connected": 0.9184516129032259,
+        "refused": 0.02464516129032258,
+        "timeout": 0.02464516129032258,
+        "dns_error": 0.016129032258064516,
+        "network_unreachable": 0.016129032258064516
       },
       "worker_process_stopped": {
-        "connected": 0.88,
-        "refused": 0.06,
-        "timeout": 0.06
+        "connected": 0.8272,
+        "refused": 0.0564,
+        "timeout": 0.0564,
+        "dns_error": 0.03,
+        "network_unreachable": 0.03
       },
       "postgres_process_stopped": {
-        "connected": 0.05,
-        "refused": 0.9,
-        "timeout": 0.05
+        "connected": 0.04,
+        "refused": 0.35,
+        "timeout": 0.2,
+        "dns_error": 0.06,
+        "network_unreachable": 0.35
       },
       "postgres_connection_saturation": {
-        "connected": 0.05,
-        "refused": 0.05,
-        "timeout": 0.9
+        "connected": 0.047,
+        "refused": 0.047,
+        "timeout": 0.846,
+        "dns_error": 0.03,
+        "network_unreachable": 0.03
       },
       "worker_redis_network_failure": {
-        "connected": 0.88,
-        "refused": 0.06,
-        "timeout": 0.06
+        "connected": 0.8272,
+        "refused": 0.0564,
+        "timeout": 0.0564,
+        "dns_error": 0.03,
+        "network_unreachable": 0.03
       },
       "worker_postgres_network_failure": {
-        "connected": 0.05,
-        "refused": 0.05,
-        "timeout": 0.9
+        "connected": 0.019354838709677424,
+        "refused": 0.016129032258064516,
+        "timeout": 0.08709677419354839,
+        "dns_error": 0.016129032258064516,
+        "network_unreachable": 0.8612903225806451
       },
       "worker_redis_endpoint_wrong": {
-        "connected": 0.88,
-        "refused": 0.06,
-        "timeout": 0.06
+        "connected": 0.8272,
+        "refused": 0.0564,
+        "timeout": 0.0564,
+        "dns_error": 0.03,
+        "network_unreachable": 0.03
       },
       "worker_postgres_endpoint_wrong": {
         "connected": 0.05,
-        "refused": 0.9,
-        "timeout": 0.05
+        "refused": 0.4,
+        "timeout": 0.1,
+        "dns_error": 0.43,
+        "network_unreachable": 0.02
       },
       "host_cpu_saturation": {
-        "connected": 0.88,
-        "refused": 0.06,
-        "timeout": 0.06
+        "connected": 0.8272,
+        "refused": 0.0564,
+        "timeout": 0.0564,
+        "dns_error": 0.03,
+        "network_unreachable": 0.03
       },
       "host_memory_pressure": {
-        "connected": 0.88,
-        "refused": 0.06,
-        "timeout": 0.06
+        "connected": 0.8272,
+        "refused": 0.0564,
+        "timeout": 0.0564,
+        "dns_error": 0.03,
+        "network_unreachable": 0.03
       },
       "host_disk_pressure": {
-        "connected": 0.88,
-        "refused": 0.06,
-        "timeout": 0.06
+        "connected": 0.8272,
+        "refused": 0.0564,
+        "timeout": 0.0564,
+        "dns_error": 0.03,
+        "network_unreachable": 0.03
       },
       "vote_frontend_unavailable": {
-        "connected": 0.88,
-        "refused": 0.06,
-        "timeout": 0.06
+        "connected": 0.9184516129032259,
+        "refused": 0.02464516129032258,
+        "timeout": 0.02464516129032258,
+        "dns_error": 0.016129032258064516,
+        "network_unreachable": 0.016129032258064516
       },
       "result_frontend_unavailable": {
-        "connected": 0.88,
-        "refused": 0.06,
-        "timeout": 0.06
+        "connected": 0.9184516129032259,
+        "refused": 0.02464516129032258,
+        "timeout": 0.02464516129032258,
+        "dns_error": 0.016129032258064516,
+        "network_unreachable": 0.016129032258064516
       },
       "other_unknown": {
-        "connected": 0.3333333,
-        "refused": 0.3333333,
-        "timeout": 0.3333334
+        "connected": 0.2,
+        "refused": 0.2,
+        "timeout": 0.2,
+        "dns_error": 0.2,
+        "network_unreachable": 0.2
+      },
+      "no_fault": {
+        "connected": 0.9693548387096773,
+        "refused": 0.007661290322580646,
+        "timeout": 0.007661290322580646,
+        "dns_error": 0.007661290322580646,
+        "network_unreachable": 0.007661290322580646
       }
     },
     "worker_redis_endpoint": {
@@ -634,6 +1979,10 @@
       "other_unknown": {
         "correct": 0.5,
         "incorrect": 0.5
+      },
+      "no_fault": {
+        "correct": 0.94,
+        "incorrect": 0.06
       }
     },
     "worker_postgres_endpoint": {
@@ -696,28 +2045,32 @@
       "other_unknown": {
         "correct": 0.5,
         "incorrect": 0.5
+      },
+      "no_fault": {
+        "correct": 0.94,
+        "incorrect": 0.06
       }
     },
     "host_cpu_pressure": {
       "redis_process_stopped": {
-        "normal": 0.88,
-        "high": 0.06,
-        "critical": 0.06
+        "normal": 0.9477124183006536,
+        "high": 0.026143790849673203,
+        "critical": 0.026143790849673203
       },
       "redis_service_degraded": {
-        "normal": 0.88,
-        "high": 0.06,
-        "critical": 0.06
+        "normal": 0.9477124183006536,
+        "high": 0.026143790849673203,
+        "critical": 0.026143790849673203
       },
       "worker_process_stopped": {
-        "normal": 0.88,
-        "high": 0.06,
-        "critical": 0.06
+        "normal": 0.9477124183006536,
+        "high": 0.026143790849673203,
+        "critical": 0.026143790849673203
       },
       "postgres_process_stopped": {
-        "normal": 0.88,
-        "high": 0.06,
-        "critical": 0.06
+        "normal": 0.9477124183006536,
+        "high": 0.026143790849673203,
+        "critical": 0.026143790849673203
       },
       "postgres_connection_saturation": {
         "normal": 0.88,
@@ -725,14 +2078,14 @@
         "critical": 0.06
       },
       "worker_redis_network_failure": {
-        "normal": 0.88,
-        "high": 0.06,
-        "critical": 0.06
+        "normal": 0.9477124183006536,
+        "high": 0.026143790849673203,
+        "critical": 0.026143790849673203
       },
       "worker_postgres_network_failure": {
-        "normal": 0.88,
-        "high": 0.06,
-        "critical": 0.06
+        "normal": 0.9477124183006536,
+        "high": 0.026143790849673203,
+        "critical": 0.026143790849673203
       },
       "worker_redis_endpoint_wrong": {
         "normal": 0.88,
@@ -760,41 +2113,46 @@
         "critical": 0.06
       },
       "vote_frontend_unavailable": {
-        "normal": 0.88,
-        "high": 0.06,
-        "critical": 0.06
+        "normal": 0.9477124183006536,
+        "high": 0.026143790849673203,
+        "critical": 0.026143790849673203
       },
       "result_frontend_unavailable": {
-        "normal": 0.88,
-        "high": 0.06,
-        "critical": 0.06
+        "normal": 0.9477124183006536,
+        "high": 0.026143790849673203,
+        "critical": 0.026143790849673203
       },
       "other_unknown": {
         "normal": 0.3333333,
         "high": 0.3333333,
         "critical": 0.3333334
+      },
+      "no_fault": {
+        "normal": 0.9673202614379084,
+        "high": 0.016339869281045753,
+        "critical": 0.016339869281045753
       }
     },
     "host_memory_pressure": {
       "redis_process_stopped": {
-        "normal": 0.88,
-        "high": 0.06,
-        "critical": 0.06
+        "normal": 0.9477124183006536,
+        "high": 0.026143790849673203,
+        "critical": 0.026143790849673203
       },
       "redis_service_degraded": {
-        "normal": 0.88,
-        "high": 0.06,
-        "critical": 0.06
+        "normal": 0.9477124183006536,
+        "high": 0.026143790849673203,
+        "critical": 0.026143790849673203
       },
       "worker_process_stopped": {
-        "normal": 0.88,
-        "high": 0.06,
-        "critical": 0.06
+        "normal": 0.9477124183006536,
+        "high": 0.026143790849673203,
+        "critical": 0.026143790849673203
       },
       "postgres_process_stopped": {
-        "normal": 0.88,
-        "high": 0.06,
-        "critical": 0.06
+        "normal": 0.9477124183006536,
+        "high": 0.026143790849673203,
+        "critical": 0.026143790849673203
       },
       "postgres_connection_saturation": {
         "normal": 0.88,
@@ -802,14 +2160,14 @@
         "critical": 0.06
       },
       "worker_redis_network_failure": {
-        "normal": 0.88,
-        "high": 0.06,
-        "critical": 0.06
+        "normal": 0.9477124183006536,
+        "high": 0.026143790849673203,
+        "critical": 0.026143790849673203
       },
       "worker_postgres_network_failure": {
-        "normal": 0.88,
-        "high": 0.06,
-        "critical": 0.06
+        "normal": 0.9477124183006536,
+        "high": 0.026143790849673203,
+        "critical": 0.026143790849673203
       },
       "worker_redis_endpoint_wrong": {
         "normal": 0.88,
@@ -837,41 +2195,46 @@
         "critical": 0.06
       },
       "vote_frontend_unavailable": {
-        "normal": 0.88,
-        "high": 0.06,
-        "critical": 0.06
+        "normal": 0.9477124183006536,
+        "high": 0.026143790849673203,
+        "critical": 0.026143790849673203
       },
       "result_frontend_unavailable": {
-        "normal": 0.88,
-        "high": 0.06,
-        "critical": 0.06
+        "normal": 0.9477124183006536,
+        "high": 0.026143790849673203,
+        "critical": 0.026143790849673203
       },
       "other_unknown": {
         "normal": 0.3333333,
         "high": 0.3333333,
         "critical": 0.3333334
+      },
+      "no_fault": {
+        "normal": 0.9673202614379084,
+        "high": 0.016339869281045753,
+        "critical": 0.016339869281045753
       }
     },
     "host_disk_pressure": {
       "redis_process_stopped": {
-        "normal": 0.88,
-        "high": 0.06,
-        "critical": 0.06
+        "normal": 0.9477124183006536,
+        "high": 0.026143790849673203,
+        "critical": 0.026143790849673203
       },
       "redis_service_degraded": {
-        "normal": 0.88,
-        "high": 0.06,
-        "critical": 0.06
+        "normal": 0.9477124183006536,
+        "high": 0.026143790849673203,
+        "critical": 0.026143790849673203
       },
       "worker_process_stopped": {
-        "normal": 0.88,
-        "high": 0.06,
-        "critical": 0.06
+        "normal": 0.9477124183006536,
+        "high": 0.026143790849673203,
+        "critical": 0.026143790849673203
       },
       "postgres_process_stopped": {
-        "normal": 0.88,
-        "high": 0.06,
-        "critical": 0.06
+        "normal": 0.9477124183006536,
+        "high": 0.026143790849673203,
+        "critical": 0.026143790849673203
       },
       "postgres_connection_saturation": {
         "normal": 0.88,
@@ -879,14 +2242,14 @@
         "critical": 0.06
       },
       "worker_redis_network_failure": {
-        "normal": 0.88,
-        "high": 0.06,
-        "critical": 0.06
+        "normal": 0.9477124183006536,
+        "high": 0.026143790849673203,
+        "critical": 0.026143790849673203
       },
       "worker_postgres_network_failure": {
-        "normal": 0.88,
-        "high": 0.06,
-        "critical": 0.06
+        "normal": 0.9477124183006536,
+        "high": 0.026143790849673203,
+        "critical": 0.026143790849673203
       },
       "worker_redis_endpoint_wrong": {
         "normal": 0.88,
@@ -914,41 +2277,46 @@
         "critical": 0.9
       },
       "vote_frontend_unavailable": {
-        "normal": 0.88,
-        "high": 0.06,
-        "critical": 0.06
+        "normal": 0.9477124183006536,
+        "high": 0.026143790849673203,
+        "critical": 0.026143790849673203
       },
       "result_frontend_unavailable": {
-        "normal": 0.88,
-        "high": 0.06,
-        "critical": 0.06
+        "normal": 0.9477124183006536,
+        "high": 0.026143790849673203,
+        "critical": 0.026143790849673203
       },
       "other_unknown": {
         "normal": 0.3333333,
         "high": 0.3333333,
         "critical": 0.3333334
+      },
+      "no_fault": {
+        "normal": 0.9673202614379084,
+        "high": 0.016339869281045753,
+        "critical": 0.016339869281045753
       }
     },
     "vote_http_check": {
       "redis_process_stopped": {
-        "healthy": 0.88,
-        "unreachable": 0.06,
-        "error": 0.06
+        "healthy": 0.9477124183006536,
+        "unreachable": 0.026143790849673203,
+        "error": 0.026143790849673203
       },
       "redis_service_degraded": {
-        "healthy": 0.88,
-        "unreachable": 0.06,
-        "error": 0.06
+        "healthy": 0.9477124183006536,
+        "unreachable": 0.026143790849673203,
+        "error": 0.026143790849673203
       },
       "worker_process_stopped": {
-        "healthy": 0.88,
-        "unreachable": 0.06,
-        "error": 0.06
+        "healthy": 0.9477124183006536,
+        "unreachable": 0.026143790849673203,
+        "error": 0.026143790849673203
       },
       "postgres_process_stopped": {
-        "healthy": 0.88,
-        "unreachable": 0.06,
-        "error": 0.06
+        "healthy": 0.9477124183006536,
+        "unreachable": 0.026143790849673203,
+        "error": 0.026143790849673203
       },
       "postgres_connection_saturation": {
         "healthy": 0.88,
@@ -956,14 +2324,14 @@
         "error": 0.06
       },
       "worker_redis_network_failure": {
-        "healthy": 0.88,
-        "unreachable": 0.06,
-        "error": 0.06
+        "healthy": 0.9477124183006536,
+        "unreachable": 0.026143790849673203,
+        "error": 0.026143790849673203
       },
       "worker_postgres_network_failure": {
-        "healthy": 0.88,
-        "unreachable": 0.06,
-        "error": 0.06
+        "healthy": 0.9477124183006536,
+        "unreachable": 0.026143790849673203,
+        "error": 0.026143790849673203
       },
       "worker_redis_endpoint_wrong": {
         "healthy": 0.88,
@@ -991,41 +2359,46 @@
         "error": 0.06
       },
       "vote_frontend_unavailable": {
-        "healthy": 0.05,
-        "unreachable": 0.9,
-        "error": 0.05
+        "healthy": 0.02287581699346405,
+        "unreachable": 0.9542483660130718,
+        "error": 0.02287581699346405
       },
       "result_frontend_unavailable": {
-        "healthy": 0.88,
-        "unreachable": 0.06,
-        "error": 0.06
+        "healthy": 0.9477124183006536,
+        "unreachable": 0.026143790849673203,
+        "error": 0.026143790849673203
       },
       "other_unknown": {
         "healthy": 0.3333333,
         "unreachable": 0.3333333,
         "error": 0.3333334
+      },
+      "no_fault": {
+        "healthy": 0.9820261437908495,
+        "unreachable": 0.008986928104575164,
+        "error": 0.008986928104575164
       }
     },
     "result_http_check": {
       "redis_process_stopped": {
-        "healthy": 0.88,
-        "unreachable": 0.06,
-        "error": 0.06
+        "healthy": 0.9477124183006536,
+        "unreachable": 0.026143790849673203,
+        "error": 0.026143790849673203
       },
       "redis_service_degraded": {
-        "healthy": 0.88,
-        "unreachable": 0.06,
-        "error": 0.06
+        "healthy": 0.9477124183006536,
+        "unreachable": 0.026143790849673203,
+        "error": 0.026143790849673203
       },
       "worker_process_stopped": {
-        "healthy": 0.88,
-        "unreachable": 0.06,
-        "error": 0.06
+        "healthy": 0.9477124183006536,
+        "unreachable": 0.026143790849673203,
+        "error": 0.026143790849673203
       },
       "postgres_process_stopped": {
-        "healthy": 0.05,
-        "unreachable": 0.05,
-        "error": 0.9
+        "healthy": 0.15359477124183007,
+        "unreachable": 0.676470588235294,
+        "error": 0.16993464052287582
       },
       "postgres_connection_saturation": {
         "healthy": 0.88,
@@ -1033,14 +2406,14 @@
         "error": 0.06
       },
       "worker_redis_network_failure": {
-        "healthy": 0.88,
-        "unreachable": 0.06,
-        "error": 0.06
+        "healthy": 0.9477124183006536,
+        "unreachable": 0.026143790849673203,
+        "error": 0.026143790849673203
       },
       "worker_postgres_network_failure": {
-        "healthy": 0.88,
-        "unreachable": 0.06,
-        "error": 0.06
+        "healthy": 0.9477124183006536,
+        "unreachable": 0.026143790849673203,
+        "error": 0.026143790849673203
       },
       "worker_redis_endpoint_wrong": {
         "healthy": 0.88,
@@ -1068,173 +2441,252 @@
         "error": 0.06
       },
       "vote_frontend_unavailable": {
-        "healthy": 0.88,
-        "unreachable": 0.06,
-        "error": 0.06
+        "healthy": 0.9477124183006536,
+        "unreachable": 0.026143790849673203,
+        "error": 0.026143790849673203
       },
       "result_frontend_unavailable": {
-        "healthy": 0.05,
-        "unreachable": 0.9,
-        "error": 0.05
+        "healthy": 0.02287581699346405,
+        "unreachable": 0.9542483660130718,
+        "error": 0.02287581699346405
       },
       "other_unknown": {
         "healthy": 0.3333333,
         "unreachable": 0.3333333,
         "error": 0.3333334
+      },
+      "no_fault": {
+        "healthy": 0.9820261437908495,
+        "unreachable": 0.008986928104575164,
+        "error": 0.008986928104575164
       }
     },
     "vote_to_redis_connectivity": {
       "redis_process_stopped": {
-        "connected": 0.05,
-        "refused": 0.9,
-        "timeout": 0.05
+        "connected": 0.019354838709677424,
+        "refused": 0.11935483870967742,
+        "timeout": 0.7161290322580645,
+        "dns_error": 0.025806451612903226,
+        "network_unreachable": 0.11935483870967742
       },
       "redis_service_degraded": {
-        "connected": 0.05,
-        "refused": 0.05,
-        "timeout": 0.9
+        "connected": 0.02161290322580645,
+        "refused": 0.6667741935483871,
+        "timeout": 0.27935483870967737,
+        "dns_error": 0.016129032258064516,
+        "network_unreachable": 0.016129032258064516
       },
       "worker_process_stopped": {
-        "connected": 0.88,
-        "refused": 0.06,
-        "timeout": 0.06
+        "connected": 0.9184516129032259,
+        "refused": 0.02464516129032258,
+        "timeout": 0.02464516129032258,
+        "dns_error": 0.016129032258064516,
+        "network_unreachable": 0.016129032258064516
       },
       "postgres_process_stopped": {
-        "connected": 0.88,
-        "refused": 0.06,
-        "timeout": 0.06
+        "connected": 0.9184516129032259,
+        "refused": 0.02464516129032258,
+        "timeout": 0.02464516129032258,
+        "dns_error": 0.016129032258064516,
+        "network_unreachable": 0.016129032258064516
       },
       "postgres_connection_saturation": {
-        "connected": 0.88,
-        "refused": 0.06,
-        "timeout": 0.06
+        "connected": 0.8272,
+        "refused": 0.0564,
+        "timeout": 0.0564,
+        "dns_error": 0.03,
+        "network_unreachable": 0.03
       },
       "worker_redis_network_failure": {
-        "connected": 0.88,
-        "refused": 0.06,
-        "timeout": 0.06
+        "connected": 0.9184516129032259,
+        "refused": 0.02464516129032258,
+        "timeout": 0.02464516129032258,
+        "dns_error": 0.016129032258064516,
+        "network_unreachable": 0.016129032258064516
       },
       "worker_postgres_network_failure": {
-        "connected": 0.88,
-        "refused": 0.06,
-        "timeout": 0.06
+        "connected": 0.9184516129032259,
+        "refused": 0.02464516129032258,
+        "timeout": 0.02464516129032258,
+        "dns_error": 0.016129032258064516,
+        "network_unreachable": 0.016129032258064516
       },
       "worker_redis_endpoint_wrong": {
-        "connected": 0.88,
-        "refused": 0.06,
-        "timeout": 0.06
+        "connected": 0.8272,
+        "refused": 0.0564,
+        "timeout": 0.0564,
+        "dns_error": 0.03,
+        "network_unreachable": 0.03
       },
       "worker_postgres_endpoint_wrong": {
-        "connected": 0.88,
-        "refused": 0.06,
-        "timeout": 0.06
+        "connected": 0.8272,
+        "refused": 0.0564,
+        "timeout": 0.0564,
+        "dns_error": 0.03,
+        "network_unreachable": 0.03
       },
       "host_cpu_saturation": {
-        "connected": 0.88,
-        "refused": 0.06,
-        "timeout": 0.06
+        "connected": 0.8272,
+        "refused": 0.0564,
+        "timeout": 0.0564,
+        "dns_error": 0.03,
+        "network_unreachable": 0.03
       },
       "host_memory_pressure": {
-        "connected": 0.88,
-        "refused": 0.06,
-        "timeout": 0.06
+        "connected": 0.8272,
+        "refused": 0.0564,
+        "timeout": 0.0564,
+        "dns_error": 0.03,
+        "network_unreachable": 0.03
       },
       "host_disk_pressure": {
-        "connected": 0.88,
-        "refused": 0.06,
-        "timeout": 0.06
+        "connected": 0.8272,
+        "refused": 0.0564,
+        "timeout": 0.0564,
+        "dns_error": 0.03,
+        "network_unreachable": 0.03
       },
       "vote_frontend_unavailable": {
-        "connected": 0.88,
-        "refused": 0.06,
-        "timeout": 0.06
+        "connected": 0.8272,
+        "refused": 0.0564,
+        "timeout": 0.0564,
+        "dns_error": 0.03,
+        "network_unreachable": 0.03
       },
       "result_frontend_unavailable": {
-        "connected": 0.88,
-        "refused": 0.06,
-        "timeout": 0.06
+        "connected": 0.9184516129032259,
+        "refused": 0.02464516129032258,
+        "timeout": 0.02464516129032258,
+        "dns_error": 0.016129032258064516,
+        "network_unreachable": 0.016129032258064516
       },
       "other_unknown": {
-        "connected": 0.3333333,
-        "refused": 0.3333333,
-        "timeout": 0.3333334
+        "connected": 0.2,
+        "refused": 0.2,
+        "timeout": 0.2,
+        "dns_error": 0.2,
+        "network_unreachable": 0.2
+      },
+      "no_fault": {
+        "connected": 0.9693548387096773,
+        "refused": 0.007661290322580646,
+        "timeout": 0.007661290322580646,
+        "dns_error": 0.007661290322580646,
+        "network_unreachable": 0.007661290322580646
       }
     },
     "result_postgres_connectivity": {
       "redis_process_stopped": {
-        "connected": 0.88,
-        "refused": 0.06,
-        "timeout": 0.06
+        "connected": 0.9184516129032259,
+        "refused": 0.02464516129032258,
+        "timeout": 0.02464516129032258,
+        "dns_error": 0.016129032258064516,
+        "network_unreachable": 0.016129032258064516
       },
       "redis_service_degraded": {
-        "connected": 0.88,
-        "refused": 0.06,
-        "timeout": 0.06
+        "connected": 0.9184516129032259,
+        "refused": 0.02464516129032258,
+        "timeout": 0.02464516129032258,
+        "dns_error": 0.016129032258064516,
+        "network_unreachable": 0.016129032258064516
       },
       "worker_process_stopped": {
-        "connected": 0.88,
-        "refused": 0.06,
-        "timeout": 0.06
+        "connected": 0.9184516129032259,
+        "refused": 0.02464516129032258,
+        "timeout": 0.02464516129032258,
+        "dns_error": 0.016129032258064516,
+        "network_unreachable": 0.016129032258064516
       },
       "postgres_process_stopped": {
-        "connected": 0.05,
-        "refused": 0.9,
-        "timeout": 0.05
+        "connected": 0.04,
+        "refused": 0.35,
+        "timeout": 0.2,
+        "dns_error": 0.06,
+        "network_unreachable": 0.35
       },
       "postgres_connection_saturation": {
-        "connected": 0.05,
-        "refused": 0.05,
-        "timeout": 0.9
+        "connected": 0.047,
+        "refused": 0.047,
+        "timeout": 0.846,
+        "dns_error": 0.03,
+        "network_unreachable": 0.03
       },
       "worker_redis_network_failure": {
-        "connected": 0.88,
-        "refused": 0.06,
-        "timeout": 0.06
+        "connected": 0.9184516129032259,
+        "refused": 0.02464516129032258,
+        "timeout": 0.02464516129032258,
+        "dns_error": 0.016129032258064516,
+        "network_unreachable": 0.016129032258064516
       },
       "worker_postgres_network_failure": {
-        "connected": 0.88,
-        "refused": 0.06,
-        "timeout": 0.06
+        "connected": 0.9184516129032259,
+        "refused": 0.02464516129032258,
+        "timeout": 0.02464516129032258,
+        "dns_error": 0.016129032258064516,
+        "network_unreachable": 0.016129032258064516
       },
       "worker_redis_endpoint_wrong": {
-        "connected": 0.88,
-        "refused": 0.06,
-        "timeout": 0.06
+        "connected": 0.8272,
+        "refused": 0.0564,
+        "timeout": 0.0564,
+        "dns_error": 0.03,
+        "network_unreachable": 0.03
       },
       "worker_postgres_endpoint_wrong": {
-        "connected": 0.88,
-        "refused": 0.06,
-        "timeout": 0.06
+        "connected": 0.8272,
+        "refused": 0.0564,
+        "timeout": 0.0564,
+        "dns_error": 0.03,
+        "network_unreachable": 0.03
       },
       "host_cpu_saturation": {
-        "connected": 0.88,
-        "refused": 0.06,
-        "timeout": 0.06
+        "connected": 0.8272,
+        "refused": 0.0564,
+        "timeout": 0.0564,
+        "dns_error": 0.03,
+        "network_unreachable": 0.03
       },
       "host_memory_pressure": {
-        "connected": 0.88,
-        "refused": 0.06,
-        "timeout": 0.06
+        "connected": 0.8272,
+        "refused": 0.0564,
+        "timeout": 0.0564,
+        "dns_error": 0.03,
+        "network_unreachable": 0.03
       },
       "host_disk_pressure": {
-        "connected": 0.88,
-        "refused": 0.06,
-        "timeout": 0.06
+        "connected": 0.8272,
+        "refused": 0.0564,
+        "timeout": 0.0564,
+        "dns_error": 0.03,
+        "network_unreachable": 0.03
       },
       "vote_frontend_unavailable": {
-        "connected": 0.88,
-        "refused": 0.06,
-        "timeout": 0.06
+        "connected": 0.9184516129032259,
+        "refused": 0.02464516129032258,
+        "timeout": 0.02464516129032258,
+        "dns_error": 0.016129032258064516,
+        "network_unreachable": 0.016129032258064516
       },
       "result_frontend_unavailable": {
-        "connected": 0.88,
-        "refused": 0.06,
-        "timeout": 0.06
+        "connected": 0.8272,
+        "refused": 0.0564,
+        "timeout": 0.0564,
+        "dns_error": 0.03,
+        "network_unreachable": 0.03
       },
       "other_unknown": {
-        "connected": 0.3333333,
-        "refused": 0.3333333,
-        "timeout": 0.3333334
+        "connected": 0.2,
+        "refused": 0.2,
+        "timeout": 0.2,
+        "dns_error": 0.2,
+        "network_unreachable": 0.2
+      },
+      "no_fault": {
+        "connected": 0.9693548387096773,
+        "refused": 0.007661290322580646,
+        "timeout": 0.007661290322580646,
+        "dns_error": 0.007661290322580646,
+        "network_unreachable": 0.007661290322580646
       }
     },
     "redis_restart_activity": {
@@ -1312,32 +2764,37 @@
         "none": 0.3333333,
         "repeated": 0.3333333,
         "recent": 0.3333334
+      },
+      "no_fault": {
+        "none": 0.94,
+        "repeated": 0.03,
+        "recent": 0.03
       }
     },
     "worker_error_signature": {
       "redis_process_stopped": {
-        "none": 0.0333333,
-        "redis_error": 0.9,
-        "postgres_error": 0.0333333,
-        "other_error": 0.0333334
+        "none": 0.08225107142857144,
+        "redis_error": 0.3636363636363636,
+        "postgres_error": 0.017316006493506494,
+        "other_error": 0.5367965584415584
       },
       "redis_service_degraded": {
-        "none": 0.0333333,
-        "redis_error": 0.9,
-        "postgres_error": 0.0333333,
-        "other_error": 0.0333334
+        "none": 0.017316006493506494,
+        "redis_error": 0.42857142857142855,
+        "postgres_error": 0.017316006493506494,
+        "other_error": 0.5367965584415584
       },
       "worker_process_stopped": {
-        "none": 0.88,
-        "redis_error": 0.04,
-        "postgres_error": 0.04,
-        "other_error": 0.04
+        "none": 0.2922077922077922,
+        "redis_error": 0.14935064935064937,
+        "postgres_error": 0.019480519480519484,
+        "other_error": 0.5389610389610389
       },
       "postgres_process_stopped": {
-        "none": 0.0333333,
-        "redis_error": 0.0333333,
-        "postgres_error": 0.9,
-        "other_error": 0.0333334
+        "none": 0.017316006493506494,
+        "redis_error": 0.14718613636363637,
+        "postgres_error": 0.2987012987012987,
+        "other_error": 0.5367965584415584
       },
       "postgres_connection_saturation": {
         "none": 0.0333333,
@@ -1346,16 +2803,16 @@
         "other_error": 0.0333334
       },
       "worker_redis_network_failure": {
-        "none": 0.0333333,
-        "redis_error": 0.9,
-        "postgres_error": 0.0333333,
-        "other_error": 0.0333334
+        "none": 0.017316006493506494,
+        "redis_error": 0.42857142857142855,
+        "postgres_error": 0.017316006493506494,
+        "other_error": 0.5367965584415584
       },
       "worker_postgres_network_failure": {
-        "none": 0.0333333,
-        "redis_error": 0.0333333,
-        "postgres_error": 0.9,
-        "other_error": 0.0333334
+        "none": 0.017316006493506494,
+        "redis_error": 0.017316006493506494,
+        "postgres_error": 0.2987012987012987,
+        "other_error": 0.6666666883116883
       },
       "worker_redis_endpoint_wrong": {
         "none": 0.0333333,
@@ -1388,22 +2845,28 @@
         "other_error": 0.04
       },
       "vote_frontend_unavailable": {
-        "none": 0.88,
-        "redis_error": 0.04,
-        "postgres_error": 0.04,
-        "other_error": 0.04
+        "none": 0.2922077922077922,
+        "redis_error": 0.14935064935064937,
+        "postgres_error": 0.019480519480519484,
+        "other_error": 0.5389610389610389
       },
       "result_frontend_unavailable": {
-        "none": 0.88,
-        "redis_error": 0.04,
-        "postgres_error": 0.04,
-        "other_error": 0.04
+        "none": 0.2922077922077922,
+        "redis_error": 0.14935064935064937,
+        "postgres_error": 0.019480519480519484,
+        "other_error": 0.5389610389610389
       },
       "other_unknown": {
         "none": 0.25,
         "redis_error": 0.25,
         "postgres_error": 0.25,
         "other_error": 0.25
+      },
+      "no_fault": {
+        "none": 0.36363668831168827,
+        "redis_error": 0.017315909090909094,
+        "postgres_error": 0.2121211038961039,
+        "other_error": 0.40692629870129865
       }
     },
     "postgres_connection_saturation": {
@@ -1481,6 +2944,11 @@
         "normal": 0.3333333,
         "high": 0.3333333,
         "exhausted": 0.3333334
+      },
+      "no_fault": {
+        "normal": 0.94,
+        "high": 0.03,
+        "exhausted": 0.03
       }
     },
     "voting_e2e_consistency": {
@@ -1558,7 +3026,220 @@
         "consistent": 0.3333333,
         "delayed": 0.3333333,
         "inconsistent": 0.3333334
+      },
+      "no_fault": {
+        "consistent": 0.94,
+        "delayed": 0.03,
+        "inconsistent": 0.03
       }
+    },
+    "worker_network_attachment": {
+      "redis_process_stopped": {
+        "attached": 0.9738562091503267,
+        "redis_tier_detached": 0.013071895424836602,
+        "db_tier_detached": 0.013071895424836602
+      },
+      "redis_service_degraded": {
+        "attached": 0.9738562091503267,
+        "redis_tier_detached": 0.013071895424836602,
+        "db_tier_detached": 0.013071895424836602
+      },
+      "worker_process_stopped": {
+        "attached": 0.9738562091503267,
+        "redis_tier_detached": 0.013071895424836602,
+        "db_tier_detached": 0.013071895424836602
+      },
+      "postgres_process_stopped": {
+        "attached": 0.9738562091503267,
+        "redis_tier_detached": 0.013071895424836602,
+        "db_tier_detached": 0.013071895424836602
+      },
+      "postgres_connection_saturation": {
+        "attached": 0.96,
+        "redis_tier_detached": 0.02,
+        "db_tier_detached": 0.02
+      },
+      "worker_redis_network_failure": {
+        "attached": 0.08823529411764706,
+        "redis_tier_detached": 0.8954248366013071,
+        "db_tier_detached": 0.016339869281045753
+      },
+      "worker_postgres_network_failure": {
+        "attached": 0.08823529411764706,
+        "redis_tier_detached": 0.016339869281045753,
+        "db_tier_detached": 0.8954248366013071
+      },
+      "worker_redis_endpoint_wrong": {
+        "attached": 0.96,
+        "redis_tier_detached": 0.02,
+        "db_tier_detached": 0.02
+      },
+      "worker_postgres_endpoint_wrong": {
+        "attached": 0.96,
+        "redis_tier_detached": 0.02,
+        "db_tier_detached": 0.02
+      },
+      "host_cpu_saturation": {
+        "attached": 0.96,
+        "redis_tier_detached": 0.02,
+        "db_tier_detached": 0.02
+      },
+      "host_memory_pressure": {
+        "attached": 0.96,
+        "redis_tier_detached": 0.02,
+        "db_tier_detached": 0.02
+      },
+      "host_disk_pressure": {
+        "attached": 0.96,
+        "redis_tier_detached": 0.02,
+        "db_tier_detached": 0.02
+      },
+      "vote_frontend_unavailable": {
+        "attached": 0.9738562091503267,
+        "redis_tier_detached": 0.013071895424836602,
+        "db_tier_detached": 0.013071895424836602
+      },
+      "result_frontend_unavailable": {
+        "attached": 0.9738562091503267,
+        "redis_tier_detached": 0.013071895424836602,
+        "db_tier_detached": 0.013071895424836602
+      },
+      "other_unknown": {
+        "attached": 0.8,
+        "redis_tier_detached": 0.1,
+        "db_tier_detached": 0.1
+      },
+      "no_fault": {
+        "attached": 0.9771241830065358,
+        "redis_tier_detached": 0.011437908496732025,
+        "db_tier_detached": 0.011437908496732025
+      }
+    },
+    "worker_exit_reason": {
+      "redis_process_stopped": {
+        "running": 0.21753246753246752,
+        "clean_stop": 0.022727272727272724,
+        "crashed": 0.7467532467532467,
+        "oom_killed": 0.012987012987012988
+      },
+      "redis_service_degraded": {
+        "running": 0.8344155844155844,
+        "clean_stop": 0.016233766233766232,
+        "crashed": 0.13636363636363635,
+        "oom_killed": 0.012987012987012988
+      },
+      "worker_process_stopped": {
+        "running": 0.022727272727272724,
+        "clean_stop": 0.8993506493506493,
+        "crashed": 0.04545454545454545,
+        "oom_killed": 0.032467532467532464
+      },
+      "postgres_process_stopped": {
+        "running": 0.23376623376623376,
+        "clean_stop": 0.016233766233766232,
+        "crashed": 0.737012987012987,
+        "oom_killed": 0.012987012987012988
+      },
+      "postgres_connection_saturation": {
+        "running": 0.93,
+        "clean_stop": 0.03,
+        "crashed": 0.03,
+        "oom_killed": 0.01
+      },
+      "worker_redis_network_failure": {
+        "running": 0.7857142857142857,
+        "clean_stop": 0.019480519480519484,
+        "crashed": 0.18181818181818182,
+        "oom_killed": 0.012987012987012988
+      },
+      "worker_postgres_network_failure": {
+        "running": 0.8831168831168831,
+        "clean_stop": 0.016233766233766232,
+        "crashed": 0.08766233766233766,
+        "oom_killed": 0.012987012987012988
+      },
+      "worker_redis_endpoint_wrong": {
+        "running": 0.5,
+        "clean_stop": 0.03,
+        "crashed": 0.45,
+        "oom_killed": 0.02
+      },
+      "worker_postgres_endpoint_wrong": {
+        "running": 0.7,
+        "clean_stop": 0.03,
+        "crashed": 0.25,
+        "oom_killed": 0.02
+      },
+      "host_cpu_saturation": {
+        "running": 0.93,
+        "clean_stop": 0.03,
+        "crashed": 0.03,
+        "oom_killed": 0.01
+      },
+      "host_memory_pressure": {
+        "running": 0.7,
+        "clean_stop": 0.03,
+        "crashed": 0.07,
+        "oom_killed": 0.2
+      },
+      "host_disk_pressure": {
+        "running": 0.93,
+        "clean_stop": 0.03,
+        "crashed": 0.03,
+        "oom_killed": 0.01
+      },
+      "vote_frontend_unavailable": {
+        "running": 0.9577922077922078,
+        "clean_stop": 0.016233766233766232,
+        "crashed": 0.016233766233766232,
+        "oom_killed": 0.009740259740259742
+      },
+      "result_frontend_unavailable": {
+        "running": 0.9577922077922078,
+        "clean_stop": 0.016233766233766232,
+        "crashed": 0.016233766233766232,
+        "oom_killed": 0.009740259740259742
+      },
+      "other_unknown": {
+        "running": 0.7,
+        "clean_stop": 0.1,
+        "crashed": 0.15,
+        "oom_killed": 0.05
+      },
+      "no_fault": {
+        "running": 0.9675324675324675,
+        "clean_stop": 0.012987012987012988,
+        "crashed": 0.011363636363636362,
+        "oom_killed": 0.008116883116883116
+      }
+    }
+  },
+  "calibration": {
+    "method": "dirichlet_with_baseline_prior",
+    "alpha": 0.1,
+    "prior_strength": 5.0,
+    "baseline_probabilities": "backend/diagnosis/catalogues/probabilities.prior.json",
+    "dataset_sha256": "7af6ce09f86e741014de3b48f2bd042e306e6f05855e9b7af852a3071084a23c",
+    "runs": 90,
+    "scenario_counts": {
+      "db_stopped": 10,
+      "healthy": 10,
+      "redis_port_unavailable": 10,
+      "redis_stopped": 10,
+      "result_stopped": 10,
+      "vote_stopped": 10,
+      "worker_db_network_interruption": 10,
+      "worker_network_interruption": 10,
+      "worker_stopped": 10
+    },
+    "baseline_model_id": "voting-app-synthetic-bootstrap",
+    "baseline_version": "0.3.0",
+    "control_policy": "Healthy runs fit the no_fault rows; unlabelled healthy and open-world controls are excluded from fitting",
+    "evaluation": {
+      "seed": 42,
+      "test_fraction": 0.3333333333333333,
+      "folds": 3,
+      "leave_one_out": false
     }
   }
 }

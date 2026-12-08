@@ -3,8 +3,8 @@
 Branch: `integration/consolidated`. Keep the merge and the follow-up commits on
 this branch. Do not create another branch.
 
-The merge with `main` is already applied in the working tree. What was pulled,
-what was kept and what was verified is recorded at the top of
+The merge with `main` is committed on this branch as `efe1668`. What was
+pulled, what was kept and what was verified is recorded at the top of
 `backend/twin/STATUS.md`. Do not re-run the old merge phases.
 
 Already verified on 2026-12-08:
@@ -56,22 +56,13 @@ After the edits:
 .venv/bin/pip install pyflakes
 .venv/bin/python -m pyflakes backend/ tests/ scripts/
 .venv/bin/python -m pytest -q
-```
-
-## 3. Commit the merge on this branch
-
-```sh
-git switch integration/consolidated   # already the current branch
-git status --short
-git diff --check
 git add -A
-git commit -m "merge: reconcile integration/consolidated with main"
+git commit -m "fix: single freshness limit and probe host allowlist"
 ```
 
-Two commits are fine: one for the merge, one for the step 2 fixes. Do not push
-until the lab check in step 4 passes.
+Do not push until the lab check in step 3 passes.
 
-## 4. Verify the 2 live tests in the real lab
+## 3. Verify the 2 live tests in the real lab
 
 The catalogue marks only two tests live:
 - `worker_runtime_state`
@@ -101,7 +92,7 @@ Pass criteria:
   or `timeout`.
 - No test is reported as `completed` with a missing binding.
 
-## 5. Record the result and close
+## 4. Record the result and close
 
 1. Add the live run IDs and outcomes to `backend/twin/STATUS.md`.
 2. Decide the old validation file:

@@ -5,23 +5,28 @@ ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 cd "$ROOT"
 usage() {
     cat <<'HELP'
-Usage: ./infrasage.sh [setup|start|investigate|status|help] [OPTIONS]
+Usage: ./infrasage.sh [setup|start|investigate|watch|status|help] [OPTIONS]
   setup        Install Python dependencies and build the Docker TCP probe image.
   start        Create/start the owned Voting App, verify a vote, then investigate.
   investigate  Run one investigation against the existing app, without restarting it.
+  watch        Read-only watchdog: investigate when an owned container fails.
   status       Show owned container states and Voting App URLs.
   help         Show this help.
-Options for start/investigate:
+Options for start/investigate/watch:
   --max-attempts N            Maximum diagnostic attempts (default 5).
   --confidence-threshold P    Posterior required to diagnose, in (0, 1] (default 0.80).
   --policy NAME               ratio (default), information_gain, weighted or fixed.
+Options for watch:
+  --interval S                Event window and fallback poll interval (default 5).
+  --cooldown S                Delay before an identical failure is re-investigated (default 30).
+  --once | --max-cycles N     Stop after one or N monitoring cycles.
 Default: start. Requires Python 3.12+, Docker Engine and Docker Compose v2.
 HELP
 }
 ACTION="${1:-start}"
 case "$ACTION" in
     help|-h|--help) usage; exit 0 ;;
-    start|investigate) ;;
+    start|investigate|watch) ;;
     setup|status) if (( $# > 1 )); then usage >&2; exit 2; fi ;;
     *) usage >&2; exit 2 ;;
 esac
@@ -48,5 +53,8 @@ if [[ "$ACTION" == start ]]; then
     else
         .venv/bin/python scripts/setup_voting_app_lab.py --create
     fi
+fi
+if [[ "$ACTION" == watch ]]; then
+    exec .venv/bin/python scripts/watch_voting_app.py "${OPTIONS[@]}"
 fi
 exec .venv/bin/python scripts/launch_voting_app.py "$ACTION" "${OPTIONS[@]}"

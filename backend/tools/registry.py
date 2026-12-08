@@ -13,6 +13,7 @@ import docker
 from pydantic import BaseModel, ValidationError
 
 from backend.core.orchestrator import StoppingConfig
+from backend.daemon.incidents import INCIDENTS_PATH, latest_incident
 from backend.diagnosis.catalogue_loader import load_catalogues
 from backend.optimization.planner import DiagnosticPolicy
 from backend.tools.schemas import (
@@ -140,12 +141,29 @@ def _explain_trace(payload: dict[str, Any]) -> dict[str, Any]:
             'failed_checks': payload['failed_checks']}
 
 
+def last_investigation_explanation() -> dict[str, Any] | None:
+    """Trace summary of this process's most recent run_investigation call, if any."""
+    return _explain_trace(_last_investigation) if _last_investigation is not None else None
+
+
+def _latest_daemon_explanation() -> dict[str, Any] | None:
+    incident = latest_incident(INCIDENTS_PATH)
+    if not incident or not isinstance(incident.get('trace'), dict):
+        return None
+    return {**incident['trace'], 'source': 'daemon_incident', 'incident_at': incident.get('timestamp'),
+            'trigger_reason': (incident.get('trigger_event') or {}).get('reason'),
+            'degraded': (incident.get('trigger_event') or {}).get('degraded')}
+
+
 def explain_trace_or_catalogue(args: ExplainArgs) -> dict[str, Any]:
     loaded = load_catalogues(VOTING_APP_CATALOGUE_DIR, research_mode=True)
     if args.hypothesis_id is None:
         if _last_investigation is not None:
             return _explain_trace(_last_investigation)
-        return {'source': 'catalogue', 'note': 'No investigation has run in this session.',
+        daemon_trace = _latest_daemon_explanation()
+        if daemon_trace is not None:
+            return daemon_trace
+        return {'source': 'catalogue', 'note': 'No investigation has run in this session or daemon log.',
                 'hypotheses': [{'id': h.identifier, 'description': h.description,
                                 'prior': loaded.initial_prior[h.identifier]} for h in loaded.hypotheses]}
     identifier = args.hypothesis_id

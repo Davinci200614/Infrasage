@@ -5,6 +5,7 @@ from unittest.mock import MagicMock, Mock
 import pytest
 
 from backend.core.models import Decision
+from backend.daemon.incidents import append_incident
 from backend.tools import registry
 from backend.tools.schemas import PROBE_SERVICES
 from lab.voting_app_diagnostics import CollectorManager, OPERATIONS
@@ -23,6 +24,15 @@ def walk(node):
     elif isinstance(node, list):
         for value in node:
             yield from walk(value)
+
+
+@pytest.fixture(autouse=True)
+def isolated_incidents(tmp_path, monkeypatch):
+    """Never read the real daemon incident log from tests."""
+    path = tmp_path / 'daemon' / 'incidents.jsonl'
+    monkeypatch.setattr(registry, 'INCIDENTS_PATH', path)
+    monkeypatch.setattr(registry, '_last_investigation', None)
+    return path
 
 
 @pytest.fixture
@@ -196,6 +206,44 @@ def test_explain_without_trace_lists_catalogue(lab_env):
     result = registry.dispatch('explain_trace_or_catalogue', {})
     assert result.ok and result.data['source'] == 'catalogue'
     assert len(result.data['hypotheses']) == 15
+
+
+DAEMON_TRACE = {'source': 'last_investigation', 'decision': 'DIAGNOSED', 'reason': 'confidence threshold reached',
+                'diagnosed_hypothesis': 'worker_redis_network_failure', 'stopping': {}, 'steps': [
+                    {'test_id': TCP, 'status': 'completed', 'outcome': 'network_unreachable',
+                     'leader_after': {'hypothesis': 'worker_redis_network_failure', 'posterior': .81}}],
+                'skipped_checks': [], 'failed_checks': []}
+
+
+def test_explain_falls_back_to_latest_daemon_incident(isolated_incidents):
+    append_incident({'timestamp': 'older', 'trace': {**DAEMON_TRACE, 'decision': 'ABSTAIN'}}, isolated_incidents)
+    append_incident({'timestamp': '2026-12-08T14:00:00+00:00', 'trace': DAEMON_TRACE,
+                     'trigger_event': {'reason': 'docker_event', 'degraded': {'worker': ['detached=redis-tier']}}},
+                    isolated_incidents)
+    with isolated_incidents.open('a') as handle:
+        handle.write('{"timestamp": "truncated by a cra')
+    result = registry.dispatch('explain_trace_or_catalogue', {})
+    assert result.ok
+    assert result.data['source'] == 'daemon_incident'
+    assert result.data['incident_at'] == '2026-12-08T14:00:00+00:00'
+    assert result.data['trigger_reason'] == 'docker_event'
+    assert result.data['decision'] == 'DIAGNOSED'
+    assert result.data['steps'][0]['outcome'] == 'network_unreachable'
+
+
+def test_in_memory_trace_takes_priority_over_daemon_incident(lab_env, outcomes, isolated_incidents):
+    append_incident({'timestamp': 't', 'trace': DAEMON_TRACE}, isolated_incidents)
+    assert registry.dispatch('run_investigation', {}).ok
+    result = registry.dispatch('explain_trace_or_catalogue', {})
+    assert result.data['source'] == 'last_investigation'
+    assert registry.last_investigation_explanation()['source'] == 'last_investigation'
+
+
+def test_incident_without_trace_falls_back_to_catalogue(isolated_incidents):
+    append_incident({'timestamp': 't', 'trace': None}, isolated_incidents)
+    result = registry.dispatch('explain_trace_or_catalogue', {})
+    assert result.ok and result.data['source'] == 'catalogue'
+    assert registry.last_investigation_explanation() is None
 
 
 def test_explain_known_and_unknown_hypothesis(lab_env):

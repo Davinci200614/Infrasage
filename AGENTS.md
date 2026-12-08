@@ -49,12 +49,23 @@ with a Docker Voting App lab adapter. The supported launcher is
 - `lab/voting-app-manifest.json` holds machine-local resource identities.
   Confirm manifest ownership before operations that change lab state.
 
+### Tools and watchdog
+
+- `backend/tools/` exposes Pydantic-validated LLM tools that wrap the lab
+  and Core V1; `dispatch()` returns failures as data.
+- `backend/daemon/` is the read-only V2 watchdog. It verifies manifest
+  ownership, watches owned containers and network detaches through filtered
+  Docker events plus a fallback poll, and calls `run_investigation`. It never
+  injects faults, restores, starts or restarts lab services. Incidents are
+  appended to `experiments/data/daemon/incidents.jsonl`.
+
 ### CLI entry points
 
 - `scripts/launch_voting_app.py` resolves the owned targets for the launcher.
 - `scripts/demo_live_investigation.py` runs a bound live investigation.
 - `scripts/demo_real_observation.py` demonstrates a Netdata observation.
 - `scripts/run_voting_app_experiments.py` runs the experiment harness.
+- `scripts/watch_voting_app.py` runs the watchdog (`./infrasage.sh watch`).
 - `scripts/validate_catalogues.py` validates the bundled or alternate model.
 
 ## Version scope
@@ -67,6 +78,8 @@ with a Docker Voting App lab adapter. The supported launcher is
 
 Keep V3 energy features out of current work. V1 uses estimated costs.
 Treat V2 and V3 placeholders as reserved until that work is explicitly scoped.
+The V2 continuous daemon is scoped as the read-only `backend/daemon/`
+watchdog; the twin, FastAPI and React UI remain reserved.
 
 - Freeze the current 15-hypothesis catalogue and 4 probes during V1 prototype
   and chatbot development; do not add uncalibrated probes or hypotheses.

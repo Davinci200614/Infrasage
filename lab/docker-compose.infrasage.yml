@@ -1,6 +1,6 @@
 # InfraSage lab override. Layered over the unmodified upstream compose:
 #   docker compose -p infrasage-lab \
-#     -f lab/compose.yaml -f lab/docker-compose.infrasage.yml up -d
+#     -f lab/compose.twin.yaml -f lab/docker-compose.infrasage.yml up -d
 #
 # The base file publishes vote/result on 0.0.0.0 and pins no image tags, so this
 # file uses `!override` to replace those lists instead of appending to them.

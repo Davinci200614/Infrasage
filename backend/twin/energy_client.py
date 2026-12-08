@@ -1,13 +1,14 @@
 """Energy measurement client for InfraSage digital twin (Phase 12).
 
 Communicates with the energy measurement server to record per-test energy.
-Falls back to CPU-based estimation when RAPL is unavailable (no root).
+Reports not_measured when RAPL is unavailable. Rough CPU estimates require
+explicit allow_estimates=True and are never reported as measured.
 """
 
 from __future__ import annotations
 
-import math
 import os
+import math
 import platform
 import time
 from dataclasses import dataclass, field
@@ -46,6 +47,8 @@ class EnergyClient:
         self.base_url = base_url.rstrip("/")
         self.allow_estimates = allow_estimates
         self._hardware_context = self._collect_hardware_context()
+        self._measurement_started = None
+        self._server_started = False
 
     def _collect_hardware_context(self) -> dict[str, Any]:
         """Collect static hardware/OS context for energy reporting."""
@@ -84,56 +87,25 @@ class EnergyClient:
         return {"status": "error", "rapl_available": False}
 
     def measure_baseline(self, duration_seconds: float = 10.0) -> BaselineEnergy:
-        """Measure host baseline energy without lab running.
-        
-        Uses energy server for RAPL measurement (requires root).
-        Returns not_measured if server unavailable — no fake estimates.
-        """
-        health = self.health_check()
-        rapl_available = health.get("rapl_available", False)
-
-        if rapl_available:
-            # Use energy server start/stop for RAPL measurement
-            try:
-                if requests.post(f"{self.base_url}/measure/start", timeout=3).status_code == 200:
-                    import time
-                    time.sleep(duration_seconds)
-                    resp = requests.post(f"{self.base_url}/measure/stop", timeout=5)
-                    if resp.status_code == 200:
-                        data = resp.json()
-                        return BaselineEnergy(
-                            energy_joules=data.get("energy_microjoules", 0) / 1_000_000,
-                            energy_method="measured",
-                            duration_seconds=data.get("elapsed_seconds", duration_seconds),
-                            hardware_context=self._hardware_context,
-                        )
-            except Exception:
-                pass
-
-        # Server unavailable — honest "not measured"
-        return BaselineEnergy(
-            energy_joules=None,
-            energy_method="not_measured",
-            duration_seconds=duration_seconds,
-            hardware_context=self._hardware_context,
-        )
+        """Measure host baseline energy without lab running."""
+        reading = self.measure_interval(duration_seconds)
+        return BaselineEnergy(reading.energy_joules, reading.energy_method,
+                              reading.elapsed_seconds, reading.hardware_context)
 
     def start_measurement(self) -> bool:
         """Start an energy measurement interval. Returns True if started."""
         self._measurement_started = time.monotonic()
         self._server_started = False
         try:
-            resp = requests.post(f"{self.base_url}/measure/start", timeout=3)
-            if resp.status_code == 200:
-                self._server_started = True
-                return True
-            return False
+            resp = requests.post(f"{self.base_url}/measure/start", timeout=1)
+            self._server_started = resp.status_code == 200
         except Exception:
-            return False
+            pass
+        return self._server_started
 
     def stop_measurement(self) -> EnergyReading:
         """Return optional hardware energy or a clearly labeled host CPU estimate."""
-        if not hasattr(self, '_measurement_started') or self._measurement_started is None:
+        if self._measurement_started is None:
             return EnergyReading(None, "not_measured", 0.0, ["no_active_interval"], self._hardware_context)
         started, self._measurement_started = self._measurement_started, None
         elapsed = max(0.0, time.monotonic() - started)
@@ -168,21 +140,9 @@ class EnergyClient:
             return EnergyReading(None, "not_measured", elapsed, methods + [str(error)], self._hardware_context)
 
     def measure_interval(self, duration_seconds: float) -> EnergyReading:
-        """Convenience: measure energy over a fixed interval (start + sleep + stop)."""
-        start = time.monotonic()
-        if self.start_measurement():
-            time.sleep(duration_seconds)
-            return self.stop_measurement()
-        else:
-            # Server not available — honest "not measured"
-            elapsed = time.monotonic() - start
-            return EnergyReading(
-                energy_joules=None,
-                energy_method="not_measured",
-                elapsed_seconds=elapsed,
-                methods_attempted=["server_unavailable"],
-                hardware_context=self._hardware_context,
-            )
+        self.start_measurement()
+        time.sleep(duration_seconds)
+        return self.stop_measurement()
 
 
 def get_energy_client() -> EnergyClient:

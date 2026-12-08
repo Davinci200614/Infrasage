@@ -1,3 +1,26 @@
+# Integration status — 15 November 2026
+
+The historical phase tracker below is retained from the twin branch. Its live
+host results have not been rerun for the merged prototype. The current integration
+uses `lab/compose.twin.yaml` for the twin and `lab/compose.yaml` for the demo lab.
+Native test outcomes are preserved by the public API; helpers resolve locally;
+worker runtime checks and optional energy accounting use the shared pipeline.
+The combined unit tests and regression checks are recorded in
+`docs/PROTOTYPE_INTEGRATION.md`. Runtime symptom-coupling and network/log isolation
+checks remain explicitly unverified. No new accuracy or energy-saving claim follows
+from this merge.
+
+**Merge state — 2026-12-08 (working tree):** the branch was reconciled onto
+`main`. `backend/api/investigate.py`, `core/orchestrator.py`,
+`backend/twin/runner/*`, `backend/twin/scoring/aggregate.py`,
+`backend/twin/validation.py`, the lab compose files, `infrasage.sh`,
+`pytest.ini` and `tests/test_live_investigation.py` now match `main`. The branch
+keeps the 2 live tests in `tests.yaml` and the trimmed `requirements.txt`.
+`pytest` passes locally (441 tests, Docker stub, no daemon). The live lab was
+not rerun, so the 2 live tests still have no live record.
+
+---
+
 # Digital twin status
 
 Phase tracker for `backend/twin/DIGITAL_TWIN_DEVELOPMENT_GUIDE.md` §18. Update

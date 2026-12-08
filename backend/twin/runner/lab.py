@@ -16,7 +16,7 @@ COMPOSE = (
     "-p",
     LAB_PROJECT,
     "-f",
-    str(LAB / "compose.yaml"),
+    str(LAB / "compose.twin.yaml"),
     "-f",
     str(LAB / "docker-compose.infrasage.yml"),
 )

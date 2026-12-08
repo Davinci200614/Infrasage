@@ -16,7 +16,7 @@ tests:
       mode: snapshot_or_function
       logical_operation: container_process_state
       live_binding: null
-      binding_status: verified
+      binding_status: assumed_unverified
       requires_configuration: true
     outcomes:
     - running
@@ -48,7 +48,7 @@ tests:
       mode: periodic_metric
       logical_operation: redis_health_status
       live_binding: null
-      binding_status: verified
+      binding_status: assumed_unverified
       requires_configuration: true
     outcomes:
     - healthy
@@ -119,7 +119,7 @@ tests:
       mode: snapshot_or_function
       logical_operation: container_process_state
       live_binding: null
-      binding_status: verified
+      binding_status: assumed_unverified
       requires_configuration: true
     outcomes:
     - running
@@ -151,7 +151,7 @@ tests:
       mode: periodic_metric
       logical_operation: postgres_health_status
       live_binding: null
-      binding_status: verified
+      binding_status: assumed_unverified
       requires_configuration: true
     outcomes:
     - healthy
@@ -227,7 +227,7 @@ tests:
       mode: on_demand_probe
       logical_operation: worker_to_postgres_tcp
       live_binding: null
-      binding_status: verified
+      binding_status: assumed_unverified
       requires_configuration: true
     outcomes:
     - connected
@@ -259,7 +259,7 @@ tests:
       mode: on_demand_probe
       logical_operation: inspect_worker_redis_endpoint
       live_binding: null
-      binding_status: verified
+      binding_status: assumed_unverified
       requires_configuration: true
     outcomes:
     - correct
@@ -290,7 +290,7 @@ tests:
       mode: on_demand_probe
       logical_operation: inspect_worker_db_endpoint
       live_binding: null
-      binding_status: verified
+      binding_status: assumed_unverified
       requires_configuration: true
     outcomes:
     - correct
@@ -321,7 +321,7 @@ tests:
       mode: stored_metric
       logical_operation: host_cpu_utilization
       live_binding: null
-      binding_status: verified
+      binding_status: assumed_unverified
       requires_configuration: true
     outcomes:
     - normal
@@ -371,7 +371,7 @@ tests:
       mode: stored_metric
       logical_operation: host_memory_pressure
       live_binding: null
-      binding_status: verified
+      binding_status: assumed_unverified
       requires_configuration: true
     outcomes:
     - normal
@@ -403,7 +403,7 @@ tests:
       mode: stored_metric
       logical_operation: host_disk_usage_io
       live_binding: null
-      binding_status: verified
+      binding_status: assumed_unverified
       requires_configuration: true
     outcomes:
     - normal
@@ -435,7 +435,7 @@ tests:
       mode: periodic_metric
       logical_operation: vote_http_health
       live_binding: null
-      binding_status: verified
+      binding_status: assumed_unverified
       requires_configuration: true
     outcomes:
     - healthy
@@ -467,7 +467,7 @@ tests:
       mode: periodic_metric
       logical_operation: result_http_health
       live_binding: null
-      binding_status: verified
+      binding_status: assumed_unverified
       requires_configuration: true
     outcomes:
     - healthy
@@ -499,7 +499,7 @@ tests:
       mode: on_demand_probe
       logical_operation: vote_to_redis_tcp
       live_binding: null
-      binding_status: verified
+      binding_status: assumed_unverified
       requires_configuration: true
     outcomes:
     - connected
@@ -531,7 +531,7 @@ tests:
       mode: on_demand_probe
       logical_operation: result_to_postgres_tcp
       live_binding: null
-      binding_status: verified
+      binding_status: assumed_unverified
       requires_configuration: true
     outcomes:
     - connected
@@ -563,7 +563,7 @@ tests:
       mode: stored_metric
       logical_operation: container_restart_history
       live_binding: null
-      binding_status: verified
+      binding_status: assumed_unverified
       requires_configuration: true
     outcomes:
     - none
@@ -595,7 +595,7 @@ tests:
       mode: on_demand_probe
       logical_operation: read_bounded_worker_logs
       live_binding: null
-      binding_status: verified
+      binding_status: assumed_unverified
       requires_configuration: true
     outcomes:
     - none
@@ -628,7 +628,7 @@ tests:
       mode: periodic_metric
       logical_operation: postgres_connections
       live_binding: null
-      binding_status: verified
+      binding_status: assumed_unverified
       requires_configuration: true
     outcomes:
     - normal
@@ -660,7 +660,7 @@ tests:
       mode: on_demand_probe
       logical_operation: synthetic_vote_roundtrip
       live_binding: null
-      binding_status: verified
+      binding_status: assumed_unverified
       requires_configuration: true
     outcomes:
     - consistent

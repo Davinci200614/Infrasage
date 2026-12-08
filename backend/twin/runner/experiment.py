@@ -45,10 +45,6 @@ def _start_energy_server() -> EnergyClient:
     global _ENERGY_SERVER_PROC
     
     server_script = Path(__file__).resolve().parents[2] / "energy" / "meter.py"
-    if not server_script.exists():
-        # Fallback to the twin's energy_server.py if energy/meter.py not found
-        server_script = Path(__file__).resolve().parents[1] / "energy_server.py"
-    
     _ENERGY_SERVER_PROC = subprocess.Popen(
         [_PYTHON_EXE, str(server_script)],
         stdout=subprocess.DEVNULL,
@@ -134,7 +130,7 @@ def run(
         "injection": {"method": fault["injection"]["method"], "status": "pending", "injected_at": None},
         "workload": {
             "rate_per_second": float(WORKLOAD["rate_per_second"]),
-            "warmup_seconds": float(WORKLOAD["warmup_seconds"]),
+            "warmup_seconds": float(WORKLOAD["warmup_seconds"]) if warmup_seconds is None else warmup_seconds,
             "votes_submitted": 0,
         },
         "diagnosis": {
@@ -155,6 +151,7 @@ def run(
         # Start energy server and measure baseline BEFORE lab up (guide §13)
         if measure_energy:
             energy_client = _start_energy_server()
+            lab.down()  # Baseline must exclude an existing twin stack.
             baseline = energy_client.measure_baseline(duration_seconds=10.0)
             record["baseline_energy"] = {
                 "energy_joules": baseline.energy_joules,
@@ -168,11 +165,11 @@ def run(
             raise _RunError("invalid_baseline")  # 3
         votes = run_workload(
             seconds=float(WORKLOAD["warmup_seconds"]) if warmup_seconds is None else warmup_seconds,
-            target=str(WORKLOAD["target"]),
+            target=target or str(WORKLOAD["target"]),
             rate=float(WORKLOAD["rate_per_second"]),
             seed=seed,
         )
-        record["workload"]["votes_submitted"] = len(votes)
+        record["workload"]["votes_submitted"] = sum(bool(v.get("ok")) for v in votes)
         injection = injector.apply(fault_name)  # 5
         record["injection"] = dict(injection)
         injected = injection
@@ -198,11 +195,15 @@ def run(
     finally:
         if injected is not None and injected.get("status") == "verified":
             try:
-                injector.revert(fault_name)
+                reverted = injector.revert(fault_name)
+                if reverted.get("status") != "verified":
+                    record["lab_status"] = "dirty"
             except Exception:
                 record["lab_status"] = "dirty"
         try:
             lab.down()  # teardown
+            if any(lab.residue().values()):
+                record["lab_status"] = "dirty"
         except Exception:
             record["lab_status"] = "dirty"
         # Always attempt to stop energy server (idempotent)
@@ -233,6 +234,7 @@ def _test_result(test: TestResult) -> dict:
         "energy_joules": test.energy_joules,
         "energy_method": test.energy_method,
         "raw_reference": test.raw_reference,
+        "target_identifier": test.target_identifier,
     }
 
 

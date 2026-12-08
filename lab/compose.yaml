@@ -1,96 +1,67 @@
-# version is now using "compose spec"
-# v2 and v3 are now combined!
-# docker-compose v1.27+ required
-
+# Isolated single-replica adaptation of dockersamples/example-voting-app/docker-stack.yml.
+# Images and ownership token must be supplied explicitly by setup_voting_app_lab.py.
+x-labels: &owned
+  org.infrasage.lab: voting-app-phase2c
+  org.infrasage.lab.token: ${INFRASAGE_LAB_TOKEN:?Run the lab setup script}
 services:
-  vote:
-    build: 
-      context: ./vote
-      target: dev
-    depends_on:
-      redis:
-        condition: service_healthy
-    healthcheck: 
-      test: ["CMD", "curl", "-f", "http://localhost"]
-      interval: 15s
-      timeout: 5s
-      retries: 3
-      start_period: 10s
-    volumes:
-     - ./vote:/usr/local/app
-    ports:
-      - "8080:80"
-    networks:
-      - front-tier
-      - back-tier
-
-  result:
-    build: ./result
-    # use nodemon rather than node for local dev
-    entrypoint: nodemon --inspect=0.0.0.0 server.js
-    depends_on:
-      db:
-        condition: service_healthy 
-    volumes:
-      - ./result:/usr/local/app
-    ports:
-      - "8081:80"
-      - "127.0.0.1:9229:9229"
-    networks:
-      - front-tier
-      - back-tier
-
-  worker:
-    build:
-      context: ./worker
-    depends_on:
-      redis:
-        condition: service_healthy 
-      db:
-        condition: service_healthy 
-    networks:
-      - back-tier
-
   redis:
-    image: redis:alpine
-    volumes:
-      - "./healthchecks:/healthchecks"
+    image: ${REDIS_IMAGE:?Pinned Redis image required}
+    command: [redis-server, --save, "", --appendonly, "no", --unixsocket, /tmp/redis.sock, --unixsocketperm, "700"]
+    labels: *owned
+    networks: [redis-tier]
+    mem_limit: 128m
     healthcheck:
-      test: /healthchecks/redis.sh
-      interval: "5s"
-    networks:
-      - back-tier
-
+      test: [CMD, redis-cli, -s, /tmp/redis.sock, ping]
+      interval: 2s
+      timeout: 2s
+      retries: 30
   db:
-    image: postgres:15-alpine
+    image: ${DB_IMAGE:?Pinned PostgreSQL image required}
     environment:
-      POSTGRES_USER: "postgres"
-      POSTGRES_PASSWORD: "postgres"
-    volumes:
-      - "db-data:/var/lib/postgresql/data"
-      - "./healthchecks:/healthchecks"
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    labels: *owned
+    networks: [db-tier]
+    volumes: [db-data:/var/lib/postgresql/data]
+    mem_limit: 256m
     healthcheck:
-      test: /healthchecks/postgres.sh
-      interval: "5s"
-    networks:
-      - back-tier
-
-  # this service runs once to seed the database with votes
-  # it won't run unless you specify the "seed" profile
-  # docker compose --profile seed up -d
-  seed:
-    build: ./seed-data
-    profiles: ["seed"]
+      test: [CMD-SHELL, pg_isready -U postgres]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+  worker:
+    image: ${WORKER_IMAGE:?Official sample worker image required}
+    labels: *owned
+    networks: [redis-tier, db-tier]
     depends_on:
-      vote:
-        condition: service_healthy 
-    networks:
-      - front-tier
-    restart: "no"
-
+      redis: {condition: service_healthy}
+      db: {condition: service_healthy}
+    mem_limit: 256m
+  vote:
+    image: ${VOTE_IMAGE:?Official sample vote image required}
+    labels: *owned
+    networks: [redis-tier, ui-tier]
+    ports: ["127.0.0.1::80"]
+    depends_on:
+      redis: {condition: service_healthy}
+    mem_limit: 128m
+  result:
+    image: ${RESULT_IMAGE:?Official sample result image required}
+    labels: *owned
+    networks: [db-tier, ui-tier]
+    ports: ["127.0.0.1::80"]
+    depends_on:
+      db: {condition: service_healthy}
+    mem_limit: 128m
+networks:
+  ui-tier:
+    labels: *owned
+  redis-tier:
+    internal: true
+    labels: *owned
+  db-tier:
+    internal: true
+    labels: *owned
 volumes:
   db-data:
-
-networks:
-  front-tier:
-  back-tier:
+    labels: *owned

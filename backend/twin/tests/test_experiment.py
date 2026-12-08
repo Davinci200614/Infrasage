@@ -94,3 +94,17 @@ def test_run_record_validates_against_schema(lab_env, run_env):
     record = experiment.run("redis_process_stopped", seed=420, run_id=RUN_ID, target=lab_env.target, investigate=experiment.stub_investigate, warmup_seconds=0.0)
     schema = json.loads(SCHEMA_PATH.read_text())
     jsonschema.validate(record, schema)
+
+
+def test_default_seed_is_resolved_at_call_time(lab_env, run_env, monkeypatch):
+    from unittest.mock import MagicMock
+    monkeypatch.setitem(experiment.WORKLOAD, 'seed', 777)
+    workload = MagicMock(return_value=[])
+    monkeypatch.setattr(experiment, 'run_workload', workload)
+    record = experiment.run('redis_process_stopped', run_id=RUN_ID,
+                            target=lab_env.target, warmup_seconds=0.0,
+                            investigate=experiment.stub_investigate)
+    assert record['lab_status'] == 'valid'
+    assert record['seed'] == 777
+    assert record['split'] == 'evaluation'
+    assert workload.call_args.kwargs['seed'] == 777

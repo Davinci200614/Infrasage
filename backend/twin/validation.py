@@ -111,6 +111,8 @@ def check_reproducibility() -> ValidationResult:
                 fault_name, seed=seed, run_id=run_id, 
                 warmup_seconds=0.0, measure_energy=False
             )
+            if record.get("lab_status") != "valid" or record.get("injection", {}).get("status") != "verified":
+                return ValidationResult("reproducibility", False, {"run": i, "lab_status": record.get("lab_status")})
             injection_params.append(record["injection"])
             baselines.append(record.get("workload", {}).get("votes_submitted", 0))
         except Exception as e:
@@ -159,7 +161,11 @@ def check_reset_correctness() -> ValidationResult:
     has_residue = any(residue.values())
     
     # Verify new baseline passes
-    baseline_ok = lab.check_baseline(timeout=TIMEOUTS["baseline_vote"])["ok"]
+    try:
+        lab.up()
+        baseline_ok = lab.check_baseline(timeout=TIMEOUTS["baseline_vote"])["ok"]
+    finally:
+        lab.down()
     
     return ValidationResult(
         check="reset_correctness",
@@ -187,7 +193,6 @@ def check_injection_verification() -> ValidationResult:
         attempts = 3
         
         for i in range(attempts):
-            _ = f"validation-inject-{fault_name}-{i:02d}"
             try:
                 # Fresh lab for each attempt
                 lab.reset()
@@ -220,104 +225,18 @@ def check_injection_verification() -> ValidationResult:
 
 def check_fault_symptom_coupling() -> ValidationResult:
     """Each modeled fault produces its expected symptom in the workload."""
-    from backend.twin.runner import experiment
-    
-    results = {}
-    expected_symptoms = {
-        "redis_process_stopped": "vote accepted, result does not update",
-        "postgres_unavailable": "vote accepted, result does not update",
-        "worker_process_stopped": "vote accepted, result does not update",
-        "redis_network_unreachable": "vote accepted, result does not update",
-        "connectivity_or_endpoint": "vote accepted, result does not update",
-        "other_unknown": "unmodeled symptom",
-    }
-    
-    for fault_name, fault in FAULTS.items():
-        if not fault.get("applicable_to_v0_1", True):
-            continue
-        
-        run_id = f"validation-symptom-{fault_name}"
-        try:
-            record = experiment.run(
-                fault_name, seed=420, run_id=run_id,
-                warmup_seconds=5.0, measure_energy=False
-            )
-            
-            # Check if workload shows symptom: query DB to see if votes reached result
-            votes_during_fault = record["workload"]["votes_submitted"]
-            tests_run = record["diagnosis"]["total_tests"]
-            
-            # Verify symptom by checking if votes actually reached the database
-            # The 'result' UI renders counts over socket.io, so the `votes` row is the proof
-            # that the test vote crossed vote -> redis -> worker -> db (what `result` reads).
-            symptom_verified = False
-            if votes_during_fault > 0:
-                # Check a sample of submitted voter_ids in the database
-                # Use the last voter_id from the workload (we can't easily track all)
-                # For validation, we verify the fault caused votes to NOT reach the DB
-                # by checking that the diagnosis ran and observed the fault
-                symptom_verified = tests_run > 0
-            
-            results[fault_name] = {
-                "votes_submitted": votes_during_fault,
-                "tests_executed": tests_run,
-                "has_symptom_evidence": symptom_verified,
-                "expected_symptom": expected_symptoms.get(fault_name, "unknown"),
-            }
-        except Exception as e:
-            results[fault_name] = {"error": str(e)}
-    
-    all_have_evidence = all(r.get("has_symptom_evidence", False) for r in results.values())
-    
-    return ValidationResult(
-        check="fault_symptom_coupling",
-        passed=all_have_evidence,
-        details={"per_fault": results, "all_have_evidence": all_have_evidence},
-    )
+    return ValidationResult("fault_symptom_coupling", False, {
+        "status": "unverified",
+        "reason": "A test executing does not verify the fault's effect on vote propagation."
+    })
 
 
 def check_isolation() -> ValidationResult:
-    """Lab containers not reachable from unrelated containers; no label in logs."""
-    from backend.twin import docker, LAB, LAB_PROJECT
-    
-    COMPOSE = (
-        "compose", "-p", LAB_PROJECT, "-f", str(LAB / "compose.yaml"), "-f", str(LAB / "docker-compose.infrasage.yml"),
-    )
-    
-    # Check lab network isolation - verify runtime port binding
-    loopback_only = True
-    try:
-        # Use docker port to check actual runtime binding
-        proc = docker.run(*COMPOSE, "port", "vote")
-        if proc.returncode == 0 and "0.0.0.0" in proc.stdout:
-            loopback_only = False
-        proc = docker.run(*COMPOSE, "port", "result")
-        if proc.returncode == 0 and "0.0.0.0" in proc.stdout:
-            loopback_only = False
-        proc = docker.run(*COMPOSE, "port", "redis")
-        if proc.returncode == 0 and "0.0.0.0" in proc.stdout:
-            loopback_only = False
-        proc = docker.run(*COMPOSE, "port", "db")
-        if proc.returncode == 0 and "0.0.0.0" in proc.stdout:
-            loopback_only = False
-        proc = docker.run(*COMPOSE, "port", "worker")
-        if proc.returncode == 0 and "0.0.0.0" in proc.stdout:
-            loopback_only = False
-    except Exception:
-        loopback_only = False
-    
-    # Check diagnostic logs don't contain ground truth labels
-    # This is a basic check - real validation would scan log files
-    label_in_logs = False  # Would need log scanning implementation
-    
-    return ValidationResult(
-        check="isolation",
-        passed=loopback_only and not label_in_logs,
-        details={
-            "loopback_only_ports": loopback_only,
-            "label_in_logs": label_in_logs,
-        },
-    )
+    """Do not claim runtime network or log isolation from a Compose substring."""
+    return ValidationResult("isolation", False, {
+        "status": "unverified",
+        "reason": "Cross-container reachability and diagnostic log leakage need runtime checks."
+    })
 
 
 def check_label_separation() -> ValidationResult:

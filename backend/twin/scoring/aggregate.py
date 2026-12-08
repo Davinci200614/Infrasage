@@ -6,13 +6,8 @@ import json
 from collections import defaultdict
 from pathlib import Path
 
-from backend.diagnosis.catalogue_loader import load_catalogues
-
 RUNS_DIR = Path("experiments/runs")
 AGGREGATES_DIR = Path("experiments/aggregates")
-
-# Load catalogue once for full outcome space
-_CATALOGUE = load_catalogues(research_mode=True)
 
 
 def load_runs(split: str | None = None) -> list[dict]:
@@ -21,7 +16,6 @@ def load_runs(split: str | None = None) -> list[dict]:
     for path in RUNS_DIR.glob("*.json"):
         with open(path) as f:
             record = json.load(f)
-        # Skip validation runs (contaminate calibration)
         if "validation" in record.get("run_id", ""):
             continue
         if split is None or record.get("split") == split:
@@ -74,38 +68,32 @@ def aggregate_by_fault(runs: list[dict]) -> dict:
 
 def compute_likelihood_tables(runs: list[dict]) -> dict:
     """Compute P(outcome | cause, test) from calibration runs (guide §14)."""
-    # Count N[cause, test, outcome]
+    from backend.diagnosis.catalogue_loader import load_catalogues
+    catalogue = load_catalogues(research_mode=True)
     counts = defaultdict(lambda: defaultdict(lambda: defaultdict(int)))
-    totals = defaultdict(lambda: defaultdict(int))
-
     for run in runs:
-        if run.get("split") != "calibration" or run.get("lab_status") != "valid":
-            continue
-        diag = run.get("diagnosis", {})
-        # Skip abstained runs - they have no meaningful test outcomes
-        if diag.get("abstained") or not diag.get("tests"):
+        if (run.get("split") != "calibration" or run.get("lab_status") != "valid"
+                or run.get("injection", {}).get("status") != "verified"):
             continue
         label = run.get("ground_truth_label")
-        if not label:
+        if not label or label == "other_unknown":
             continue
         for test in run.get("diagnosis", {}).get("tests", []):
-            test_id = test.get("test_id", "unknown")
-            outcome = test.get("outcome", "unknown")
-            counts[label][test_id][outcome] += 1
-            totals[label][test_id] += 1
-
-    # Apply Laplace smoothing (alpha=1)
+            tid, outcome = test.get("test_id"), test.get("outcome")
+            if (test.get("execution_status") != "completed" or tid not in catalogue.tests
+                    or outcome not in catalogue.tests[tid].outcomes):
+                continue
+            counts[label][tid][outcome] += 1
     alpha = 1.0
     likelihoods = {}
     for cause, tests in counts.items():
         likelihoods[cause] = {}
-        for test_id, outcomes in tests.items():
-            total = totals[cause][test_id]
-            # Use full outcome space from catalogue, not just observed outcomes
-            K = len(_CATALOGUE.tests.get(test_id, {}).outcomes) if test_id in _CATALOGUE.tests else (len(outcomes) if outcomes else 3)
-            likelihoods[cause][test_id] = {}
-            for outcome, count in outcomes.items():
-                likelihoods[cause][test_id][outcome] = (count + alpha) / (total + K * alpha)
+        for tid, outcomes in tests.items():
+            vocabulary = catalogue.tests[tid].outcomes
+            total = sum(outcomes.values())
+            likelihoods[cause][tid] = {
+                outcome: (outcomes[outcome] + alpha) / (total + len(vocabulary) * alpha)
+                for outcome in vocabulary}
 
     return likelihoods
 

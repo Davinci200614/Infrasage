@@ -118,6 +118,7 @@ class LiveInvestigationConfig:
     probe_config: dict | None = None
     maximum_duration_seconds: float = 30.0
     runtime_deadline_seconds: float = 3.0
+    include_worker_runtime: bool = False
 
     def __post_init__(self):
         for name in ('maximum_duration_seconds', 'runtime_deadline_seconds'):
@@ -143,25 +144,11 @@ def run_live_investigation(catalogues, manager, configuration: LiveInvestigation
                            stopping: StoppingConfig | None = None,
                            initial_evidence: Sequence = (),
                            energy_measure=None) -> LiveInvestigationResult:
-    """Plan, execute and admit each supported diagnostic at most once.
+    """Execute each supported diagnostic once, with optional energy accounting.
 
-    Capability checks are pure configuration checks. Selected binding verification
-    is the ONE charged diagnostic action and supplies its evidence: no subsequent
-    execute_test call duplicates it. Initial records must carry raw Phase 2A/2B.1
-    provenance and are revalidated; accepted unique records consume an attempt and
-    their estimated cost. Rejected initial records do not consume new work.
-
-    If ``energy_measure`` is provided, it is called as ``energy_measure(tid, func)``
-    where ``func`` executes the test and returns raw evidence. The callback should
-    measure energy and return (raw_evidence, energy_joules, energy_method).
-    """
-    """Plan, execute and admit each supported diagnostic at most once.
-
-    Capability checks are pure configuration checks. Selected binding verification
-    is the ONE charged diagnostic action and supplies its evidence: no subsequent
-    execute_test call duplicates it. Initial records must carry raw Phase 2A/2B.1
-    provenance and are revalidated; accepted unique records consume an attempt and
-    their estimated cost. Rejected initial records do not consume new work.
+    The measurement callback executes the supplied action exactly once and returns
+    (raw_evidence, energy_joules, energy_method). Evidence still goes through the
+    same provenance and freshness checks as unmeasured actions.
     """
     from dataclasses import replace
     import time
@@ -177,7 +164,9 @@ def run_live_investigation(catalogues, manager, configuration: LiveInvestigation
         raise TypeError('configuration must be LiveInvestigationConfig')
     config = stopping or StoppingConfig()
     selection_policy = policy or DiagnosticPolicy('ratio')
-    supported = ('redis_runtime_state', 'worker_redis_connectivity', 'worker_runtime_state')
+    supported = ('redis_runtime_state', 'worker_redis_connectivity')
+    if configuration.include_worker_runtime:
+        supported += ('worker_runtime_state',)
     tests = {tid: catalogues.tests[tid] for tid in supported if tid in catalogues.tests}
     beliefs = dict(catalogues.initial_prior)
     validate_distribution(beliefs)
@@ -205,7 +194,7 @@ def run_live_investigation(catalogues, manager, configuration: LiveInvestigation
         return configuration.worker_target
 
     def action_deadline(tid):
-        if tid == 'redis_runtime_state':
+        if tid in ('redis_runtime_state', 'worker_runtime_state'):
             return configuration.runtime_deadline_seconds
         probe = configuration.probe_config
         return probe.get('execution_deadline') if isinstance(probe, dict) else None

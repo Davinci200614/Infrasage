@@ -1,29 +1,28 @@
-"""Public investigation entry point for the twin (guide §10, open question §21.3).
+"""Public diagnostic entry point shared with the offline twin.
 
-The twin calls this and nothing else from the diagnostic system. Keep the shape
-stable; the implementation behind it is free to change. This module must never
-import ``backend.twin`` or the ground-truth store.
-
-The target descriptor names the stack by Compose project and service labels. It
-must not carry the fault name, label, or any hint about what was injected.
+Only target identities enter this API. Ground truth and fault injection remain
+in the caller; diagnostic packages never import the twin.
 """
-
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import math
+import time
 from typing import Literal
 
+import docker
 
-# API contract types (twin imports these from backend.api.investigate)
-Outcome = Literal["connected", "refused", "timeout", "error", "unknown"]
-ExecutionStatus = Literal["completed", "error"]
-EnergyMethod = Literal["measured", "estimated", "not_measured"]
+from backend.collectors.tcp_probe import helper_source_sha
+
+Outcome = str  # Native catalogue vocabulary: runtime state is not TCP status.
+ExecutionStatus = Literal['completed', 'error']
+EnergyMethod = Literal['measured', 'estimated', 'not_measured']
 
 
 @dataclass(frozen=True)
 class LabTarget:
-    compose_project: str = "infrasage-lab"
-    services: tuple[str, ...] = ("vote", "redis", "worker", "db", "result")
+    compose_project: str = 'infrasage-lab'
+    services: tuple[str, ...] = ('vote', 'redis', 'worker', 'db', 'result')
 
 
 @dataclass(frozen=True)
@@ -35,13 +34,14 @@ class TestResult:
     observed_at: str | None = None
     collector_version: str | None = None
     energy_joules: float | None = None
-    energy_method: EnergyMethod = "not_measured"
+    energy_method: EnergyMethod = 'not_measured'
     raw_reference: str | None = None
+    target_identifier: str | None = None
 
 
 @dataclass(frozen=True)
 class InvestigationResult:
-    decision: str  # cause label, or "abstain"
+    decision: str
     abstained: bool
     posterior: dict[str, float] = field(default_factory=dict)
     tests: list[TestResult] = field(default_factory=list)
@@ -49,176 +49,104 @@ class InvestigationResult:
     elapsed_seconds: float = 0.0
 
 
+def _resolve_container(client, project, service):
+    matches = client.containers.list(all=True, filters={'label': [
+        f'com.docker.compose.project={project}', f'com.docker.compose.service={service}']})
+    if len(matches) != 1:
+        raise ValueError(f'Expected one {service} container in project {project}; found {len(matches)}')
+    container = matches[0]
+    container.reload()
+    labels = container.attrs.get('Config', {}).get('Labels') or {}
+    if (labels.get('com.docker.compose.project') != project
+            or labels.get('com.docker.compose.service') != service):
+        raise ValueError('Container labels changed during resolution')
+    return container
+
+
+def _probe_config(client, redis):
+    # No endpoint means runtime-only. Missing/outdated helpers must not prevent
+    # reading container state. No image pulls occur during an investigation.
+    networks = redis.attrs.get('NetworkSettings', {}).get('Networks') or {}
+    if not any(n.get('IPAddress') for n in networks.values()):
+        return None
+    try:
+        helper = client.images.get('infrasage-tcp-probe:phase2b1')
+    except docker.errors.ImageNotFound:
+        return None
+    labels = helper.attrs.get('Config', {}).get('Labels') or {}
+    if (labels.get('org.infrasage.tcp-probe') != 'v1'
+            or labels.get('org.infrasage.tcp-probe.sha256') != helper_source_sha()):
+        return None
+    # Resolve the same service name the worker uses, in its network namespace.
+    return dict(redis_host='redis', redis_port=6379, connection_timeout=1.0,
+                execution_deadline=8.0, helper_image=helper.id)
+
+
+def _measure_action(energy_client, test_func):
+    """Telemetry is optional: never lose or repeat an executed diagnostic."""
+    start_failed = False
+    try:
+        energy_client.start_measurement()
+    except Exception:
+        start_failed = True
+    reading = None
+    try:
+        raw = test_func()
+    finally:
+        try:
+            reading = energy_client.stop_measurement()
+        except Exception:
+            pass
+    if reading is not None and not start_failed:
+        value, method = reading.energy_joules, reading.energy_method
+        if (method in ('measured', 'estimated') and isinstance(value, (int, float))
+                and not isinstance(value, bool) and math.isfinite(value) and value >= 0):
+            return raw, value, method
+    return raw, None, 'not_measured'
+
+
 def investigate(target: LabTarget, energy_client=None) -> InvestigationResult:
-    """Run one investigation against ``target`` and freeze the result.
-
-    Wires the diagnostic backend (catalogues, collectors, Bayesian engine, planner)
-    into the twin's expected API contract.
-
-    If ``energy_client`` is provided (from the twin), per-test energy is measured.
-    """
-    import time
-
+    """Investigate one project through the existing verified evidence pipeline."""
     from backend.core.orchestrator import run_live_investigation, LiveInvestigationConfig, StoppingConfig
     from backend.core.collector_manager import CollectorManager
-    from backend.core.collection_orchestrator import CollectionOrchestrator
     from backend.diagnosis.catalogue_loader import load_catalogues
     from backend.optimization.planner import DiagnosticPolicy
 
-    # Load catalogues in research mode (required by Phase 1 loader)
+    started = time.monotonic()
     catalogues = load_catalogues(research_mode=True)
-
-    # Create collector manager with collection orchestrator
-    collection_orchestrator = CollectionOrchestrator()
-    manager = CollectorManager(catalogue=catalogues, collection_orchestrator=collection_orchestrator)
-
-    # Resolve container IDs from Compose project
-    # The lab uses project name "infrasage-lab" with services: redis, worker
-    redis_container_id = _resolve_container_id(target.compose_project, "redis")
-    worker_container_id = _resolve_container_id(target.compose_project, "worker")
-
-    if not redis_container_id or not worker_container_id:
-        return InvestigationResult(
-            decision="abstain",
-            abstained=True,
-            posterior={},
-            tests=[],
-            total_tests=0,
-            elapsed_seconds=0.0,
-        )
-
-    # Build live investigation config
-    config = LiveInvestigationConfig(
-        redis_target={"container_id": redis_container_id},
-        worker_target={"container_id": worker_container_id},
-        probe_config={
-            "redis_host": "redis",
-            "redis_port": 6379,
-            "connection_timeout": 1.0,
-            "execution_deadline": 8.0,
-            "helper_image": "sha256:a8a1f17f0e9f472225879441e0b0d265ca3cd3f14fdb5642909a3deb006667a9",
-        },
-        maximum_duration_seconds=30.0,
-        runtime_deadline_seconds=10.0,
-    )
-
-    # Energy measurement callback
-    def energy_measure(tid, test_func):
-        energy_client.start_measurement()
-        raw = test_func()
-        reading = energy_client.stop_measurement()
-        return raw, reading.energy_joules, reading.energy_method
-
-    # Run the live investigation
-    start = time.monotonic()
-    live_result = run_live_investigation(
-        catalogues=catalogues,
-        manager=manager,
-        configuration=config,
-        policy=DiagnosticPolicy("ratio"),
-        stopping=StoppingConfig(),
-        energy_measure=energy_measure,
-    )
-    elapsed = time.monotonic() - start
-
-    # Convert to API contract
-    tests = []
-    for obs in live_result.result.observations:
-        outcome = _map_outcome(obs.observed_outcome)
-        exec_status = _map_execution_status(obs.execution_status)
-        tests.append(TestResult(
-            test_id=obs.test_identifier,
-            outcome=outcome,
-            execution_status=exec_status,
-            latency_ms=int(obs.duration_seconds * 1000),
-            observed_at=obs.timestamp.isoformat() if obs.timestamp else None,
-            collector_version="docker-collector-v1",
-            energy_joules=obs.measured_energy_joules,
-            energy_method=obs.energy_method,
-            raw_reference=obs.target_identifier,
-        ))
-
-    # Map decision
-    decision = live_result.result.decision.value.lower() if hasattr(live_result.result.decision, 'value') else str(live_result.result.decision).lower()
-    if decision == "diagnosed":
-        decision = live_result.result.diagnosed_hypothesis or "abstain"
-    elif decision == "abstain":
-        decision = "abstain"
-
-    return InvestigationResult(
-        decision=decision,
-        abstained=(decision == "abstain"),
-        posterior=dict(live_result.result.final_beliefs),
-        tests=tests,
-        total_tests=len(tests),
-        elapsed_seconds=elapsed,
-    )
-
-
-def _resolve_container_id(compose_project: str, service: str) -> str | None:
-    """Resolve a Compose service to its full 64-character container ID (running or stopped)."""
-    import subprocess
+    client = None
+    manager = None
     try:
-        # Get all containers (including stopped) for this service
-        result = subprocess.run(
-            ["docker", "ps", "-a", "--filter", f"label=com.docker.compose.project={compose_project}",
-             "--filter", f"label=com.docker.compose.service={service}",
-             "--format", "{{.ID}}"],
-            capture_output=True, text=True, timeout=5
-        )
-        if result.returncode != 0 or not result.stdout.strip():
-            return None
-        short_id = result.stdout.strip().splitlines()[0]
-        # Get full ID via inspect
-        result = subprocess.run(
-            ["docker", "inspect", "-f", "{{.Id}}", short_id],
-            capture_output=True, text=True, timeout=5
-        )
-        if result.returncode == 0 and result.stdout.strip():
-            return result.stdout.strip()
-    except Exception:
-        pass
-    return None
+        client = docker.from_env(timeout=3)
+        redis = _resolve_container(client, target.compose_project, 'redis')
+        worker = _resolve_container(client, target.compose_project, 'worker')
+        config = LiveInvestigationConfig(
+            redis_target={'container_id': redis.id}, worker_target={'container_id': worker.id},
+            probe_config=_probe_config(client, redis), include_worker_runtime=True)
+        manager = CollectorManager(catalogue=catalogues)
+        callback = (lambda tid, action: _measure_action(energy_client, action)) if energy_client else None
+        live = run_live_investigation(catalogues, manager, config, DiagnosticPolicy('ratio'),
+                                      StoppingConfig(max_tests=3), energy_measure=callback)
+        tests = [TestResult(
+            test_id=obs.test_identifier, outcome=_map_outcome(obs.observed_outcome),
+            execution_status=_map_execution_status(obs.execution_status),
+            latency_ms=int(obs.duration_seconds * 1000), observed_at=obs.timestamp.isoformat(),
+            collector_version='docker-collector-v1', energy_joules=obs.measured_energy_joules,
+            energy_method=obs.energy_method, target_identifier=obs.target_identifier,
+        ) for obs in live.result.observations]
+        decision = live.result.diagnosed_hypothesis or 'abstain'
+        return InvestigationResult(decision, decision == 'abstain', dict(live.result.final_beliefs),
+                                   tests, len(tests), time.monotonic() - started)
+    finally:
+        if manager is not None:
+            manager.close()
+        if client is not None:
+            client.close()
 
 
 def _map_outcome(outcome: str | None) -> str:
-    """Map internal outcome to API outcome vocabulary."""
-    if outcome is None:
-        return "unknown"
-    mapping = {
-        "running": "connected",
-        "stopped": "refused",
-        "restarting": "timeout",
-        "connected": "connected",
-        "refused": "refused",
-        "timeout": "timeout",
-        "healthy": "connected",
-        "unreachable": "refused",
-        "degraded": "timeout",
-        "none": "connected",
-        "recent": "timeout",
-        "repeated": "timeout",
-        "correct": "connected",
-        "incorrect": "refused",
-        "normal": "connected",
-        "high": "timeout",
-        "critical": "refused",
-        "exhausted": "refused",
-        "consistent": "connected",
-        "delayed": "timeout",
-        "inconsistent": "refused",
-        "redis_error": "error",
-        "postgres_error": "error",
-        "other_error": "error",
-    }
-    return mapping.get(outcome, "unknown")
+    return outcome if outcome is not None else 'unknown'
 
 
 def _map_execution_status(status) -> str:
-    """Map internal ExecutionStatus to API ExecutionStatus."""
-    mapping = {
-        "completed": "completed",
-        "failed": "error",
-        "unavailable": "error",
-    }
-    return mapping.get(str(status).lower(), "error")
+    return 'completed' if str(status).lower() == 'completed' else 'error'

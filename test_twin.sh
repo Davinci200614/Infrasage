@@ -6,7 +6,7 @@
 set -euo pipefail
 
 PROJECT="infrasage-lab"
-COMPOSE_FILES=("-f" "lab/compose.yaml" "-f" "lab/docker-compose.infrasage.yml")
+COMPOSE_FILES=("-f" "lab/compose.twin.yaml" "-f" "lab/docker-compose.infrasage.yml")
 VENV_PY=".venv/bin/python"
 
 # ── trap: clean up on exit (normal or interrupt) ──────────────────────────
@@ -40,7 +40,7 @@ ok "All tools present"
 # ── 1. Unit tests (fake Docker) ────────────────────────────────────────────
 step "Running unit tests (backend/twin/tests)"
 $VENV_PY -m pytest backend/twin/tests -q
-ok "32 tests passed"
+ok "Twin unit tests passed"
 
 # ── 2. Start lab stack ─────────────────────────────────────────────────────
 step "Starting lab stack ($PROJECT)"

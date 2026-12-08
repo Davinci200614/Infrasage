@@ -7,7 +7,7 @@ InfraSage collectors observe it.
 ## Vendor decision
 
 Vendored, not cloned at run time. The upstream repo publishes no tags, so the
-pin is a commit hash (`target.lock`). `compose.yaml` is a byte-identical copy of
+pin is a commit hash (`target.lock`). `compose.twin.yaml` is a byte-identical copy of
 the upstream `docker-compose.yml` at that commit; the service sources it builds
 (`vote/`, `result/`, `worker/`, `seed-data/`) and `healthchecks/` are copied
 alongside it so the relative build contexts keep working. Upstream is not
@@ -17,10 +17,10 @@ modified — all changes live in `docker-compose.infrasage.yml`.
 
 ```sh
 # once, then Docker layer cache makes later ups fast
-docker compose -p infrasage-lab -f compose.yaml -f docker-compose.infrasage.yml build
+docker compose -p infrasage-lab -f compose.twin.yaml -f docker-compose.infrasage.yml build
 
-docker compose -p infrasage-lab -f compose.yaml -f docker-compose.infrasage.yml up -d
-docker compose -p infrasage-lab -f compose.yaml -f docker-compose.infrasage.yml down -v
+docker compose -p infrasage-lab -f compose.twin.yaml -f docker-compose.infrasage.yml up -d
+docker compose -p infrasage-lab -f compose.twin.yaml -f docker-compose.infrasage.yml down -v
 ```
 
 Always pass `-p infrasage-lab` (the fault injector and teardown checks rely on
@@ -47,7 +47,7 @@ that project label) and always tear down with `-v`.
   5. Format: `sudo mkfs.ext4 /var/lib/docker.img`
   6. Mount: `sudo mount /var/lib/docker.img /var/lib/docker`
   7. Restart: `sudo systemctl start containerd docker`
-  8. Rebuild lab images: `sg docker -c 'docker compose -p infrasage-lab -f lab/compose.yaml -f lab/docker-compose.infrasage.yml build'`
+  8. Rebuild lab images: `sg docker -c 'docker compose -p infrasage-lab -f lab/compose.twin.yaml -f lab/docker-compose.infrasage.yml build'`
 
 ## Ports (loopback only)
 

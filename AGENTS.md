@@ -4,9 +4,9 @@
 
 InfraSage: a Bayesian troubleshooting system that diagnoses Linux/Docker
 infrastructure incidents and abstains when it cannot tell. The diagnostic
-backend is implemented; the digital twin (`backend/twin/`, `lab/`) is complete
-through step 13 of its build order — `backend/twin/STATUS.md` records the last
-build-order step that passed. Check a file before assuming code exists, and
+backend and digital twin are integrated for prototype testing. Historical phase
+completion claims do not validate this merged version; see
+`docs/PROTOTYPE_INTEGRATION.md` and `backend/twin/STATUS.md`. Check a file before assuming code exists, and
 build tooling rather than "fixing" something that looks broken.
 
 ## Read this first
@@ -78,12 +78,12 @@ is deferred; confirm it adds discriminating evidence before building it.
 psutil, pyJoules, docker, requests, jsonschema). The shared test command is:
 
 ```sh
-.venv/bin/python -m pytest backend/twin/tests -q
+.venv/bin/python -m pytest -q tests backend/twin/tests
 ```
 
 (`python3 -m venv .venv && .venv/bin/pip install -r requirements.txt` to
-create it. `.venv/` is git-ignored.) There is still no linter, CI workflow,
-lockfile, or dev server — add a dependency to `requirements.txt` and record the
+create it. `.venv/` is git-ignored.) There is a combined unit-test CI workflow but no linter, dependency
+lockfile, or implemented dashboard dev server — add a dependency to `requirements.txt` and record the
 new command here if you introduce one.
 
 Docker commands need the `docker` group. If your shell started before
@@ -114,18 +114,19 @@ run script.
 - Don't modify `frontend/` or the Voting App source for twin work; overrides go
   in `lab/docker-compose.infrasage.yml`.
 
-## Live Tests (Phase 7)
+## Live Tests
 
-Only 2 tests have `live: true` in `tests.yaml` (both Docker-backed, verified in twin lab):
+Only 2 tests have `live: true` in `tests.yaml`:
 - `worker_runtime_state` — Docker `container_process_state`
-- `worker_redis_connectivity` — Docker `worker_to_redis_tcp` (TCP probe from worker namespace)
+- `worker_redis_connectivity` — Docker `worker_to_redis_tcp` (TCP probe from the worker namespace)
 
-All 11 Netdata tests and 6 precision tests remain `live: false` — no Netdata agent runs in the twin lab, and precision probes lack verified bindings.
+Both need a real lab run before you trust their results. All other tests stay
+`live: false` until a live record exists.
 
-## Calibration Policy (Phase 8)
+## Calibration Policy
 
-- Old calibration data (pre-merge schema) tagged `schema_version: "pre-merge"` and moved to `experiments/archive/` (no such data exists in current repo).
-- `other_unknown` hypothesis documented in `probabilities.json` with `usage_policy.live_diagnosis: false` — it is an uninformative placeholder; live diagnosis abstains on unknown.
+- Old calibration data (pre-merge schema) gets `schema_version: "pre-merge"` and moves to `experiments/archive/`.
+- `other_unknown` is documented in `probabilities.json` with `usage_policy.live_diagnosis: false`. Live diagnosis abstains on unknown.
 
 ## Safety
 

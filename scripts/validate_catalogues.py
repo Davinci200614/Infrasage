@@ -3,7 +3,6 @@
 from pathlib import Path
 import json
 import math
-import sys
 import yaml
 
 BASE = Path(__file__).resolve().parents[1] / 'backend' / 'diagnosis' / 'catalogues'

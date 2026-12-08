@@ -1,193 +1,129 @@
-# InfraSage Merge Plan: main + feat/twin-phase-2 → integration/consolidated
+# InfraSage Merge Plan — remaining work
 
-**Decision: Netdata = Primary Observer** (Option A)
-- Netdata handles metrics collection (CPU, memory, network, disk)
-- Docker complements with container state, health, ports, restarts, precision probes
-- 11 netdata tests in tests.yaml need bindings + live flags
+Branch: `integration/consolidated`. Keep the merge and the follow-up commits on
+this branch. Do not create another branch.
+
+The merge with `main` is already applied in the working tree. What was pulled,
+what was kept and what was verified is recorded at the top of
+`backend/twin/STATUS.md`. Do not re-run the old merge phases.
+
+Already verified on 2026-12-08:
+- `pytest -q` -> 441 passed (Docker stub, no daemon).
+- `pytest backend/twin/tests -q` -> 34 passed.
+- `pyflakes backend scripts tests lab` -> clean.
+- `scripts/validate_catalogues.py` -> PASS.
+- `bash -n infrasage.sh test_twin.sh` -> clean.
 
 ---
 
-## Phase 0: Setup
-```bash
-cd /home/divinesword/INDIA/Infrasage
-git checkout feat/twin-phase-2
-git checkout -b integration/consolidated
+## 1. Rebuild the venv
+
+The current `.venv` has no `pip`, `pytest`, `docker` or `yaml`. Remove it and
+create it again.
+
+```sh
+rm -rf .venv
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+.venv/bin/python -m pytest -q
 ```
 
----
+## 2. Fix the remaining code (small)
 
-## Phase 1: Delete Unnecessary Files/Folders (from feat/twin-phase-2)
+Do these after the venv works and before the lab run. They change how evidence
+is admitted and how the probe resolves a host.
 
-### Docs to archive (then delete)
-- `docs/PHASE*.md` → `docs/archive/`
-- `docs/PIPELINE_READINESS.md` → `docs/archive/`
-- `docs/PROTOTYPE_INTEGRATION.md` → `docs/archive/`
-- Any audit reports in `docs/` → `docs/archive/`
+1. **Freshness comes from config**
+   - Files: `backend/core/orchestrator.py:247`, `backend/core/collector_manager.py:343,499`.
+   - Problem: the 15 second limit is hard-coded in three places.
+   - Fix: add one constant or config field and use it in all three.
+2. **Probe host allowlist**
+   - File: `backend/collectors/tcp_probe.py:25-47`.
+   - Problem: `valid_probe_config` checks the host format but accepts any
+     resolvable name.
+   - Fix: allow only loopback and private ranges. Reject public addresses.
+3. **Redact the Docker endpoint (optional)**
+   - File: `backend/collectors/tcp_probe.py`.
+   - Problem: `docker_endpoint` is copied into probe results.
+   - Fix: drop the field or replace it with `docker`.
+4. **Skip the rest**
+   - `DockerCollector.collect()` is not on the live path. Leave it.
+   - CRLF and French comments are cosmetic. Leave them.
 
-### Files already deleted in feat/twin-phase-2 (keep deleted)
-- `netdata_charts.json` (38k lines, no refs)
+After the edits:
 
-### Duplicate/conflicting lab files
-- Keep `lab/compose.yaml` (demo) + `lab/compose.twin.yaml` (twin) - **restore compose.twin.yaml from main**
-- Delete any merged compose attempt
-
----
-
-## Phase 2: Restore Diagnostic Core from main
-
-### Directories to copy wholesale
-```bash
-# From main branch
-git show main:backend/collectors/ > restore collectors
-git show main:backend/core/ > restore core
-git show main:backend/diagnosis/ > restore diagnosis
-git show main:backend/processing/ > restore processing
-git show main:backend/optimization/ > restore optimization
-git show main:backend/energy/ > restore energy
-git show main:backend/api/ > restore api
-git show main:backend/main.py > restore main.py
-git show main:tests/ > restore tests
-git show main:pytest.ini > restore pytest.ini
-```
-
-### Key files that must come from main (hardened/security-sensitive)
-- `backend/collectors/tcp_probe.py` + `tcp_probe_helper.py`
-- `scripts/build_tcp_probe_image.py`
-- `backend/collectors/docker.py` (but fix bugs per Phase 5)
-
----
-
-## Phase 3: Apply Twin Fixes from main
-
-### Specific files to copy from main
-```bash
-git show main:backend/twin/energy_client.py > backend/twin/energy_client.py
-git show main:backend/twin/runner/experiment.py > backend/twin/runner/experiment.py
-git show main:backend/twin/runner/lab.py > backend/twin/runner/lab.py
-git show main:backend/twin/validation.py > backend/twin/validation.py
-git show main:backend/twin/scoring/aggregate.py > backend/twin/scoring/aggregate.py
-git show main:lab/compose.twin.yaml > lab/compose.twin.yaml
-```
-
----
-
-## Phase 4: Restore Lab Assets from main
-
-```bash
-# Lab directories
-git show main:lab/voting_app.py > lab/voting_app.py
-git show main:lab/vote/ > lab/vote/
-git show main:lab/worker/ > lab/worker/
-git show main:lab/result/ > lab/result/
-git show main:lab/seed-data/ > lab/seed-data/
-git show main:lab/healthchecks/ > lab/healthchecks/
-git show main:lab/tcp-probe/ > lab/tcp-probe/
-
-# Entry points
-git show main:infrasage.sh > infrasage.sh
-git show main:scripts/build_tcp_probe_image.py > scripts/build_tcp_probe_image.py
-git show main:scripts/manual_checks/ > scripts/manual_checks/  # label optional
-```
-
----
-
-## Phase 5: Fix 8 Bugs
-
-| # | File | Fix |
-|---|------|-----|
-| 1 | `backend/twin/tests/conftest.py:117-126` | `head` → `args[0]`, remove/fix `_service_from_cid` |
-| 2 | `backend/collectors/docker.py` collect() | Catch per-container, parallelize stats calls |
-| 3 | `backend/core/orchestrator.py` validate_evidence() | Move 15s literal → `LiveInvestigationConfig.freshness_window_seconds` |
-| 4 | `backend/collectors/tcp_probe.py` valid_probe_config | Add host allowlist (127.0.0.0/8, 172.18.0.0/16, 10.0.0.0/8) |
-| 5 | `backend/collectors/tcp_probe.py` result payload | Redact `docker_endpoint` |
-| 6 | Unused imports (~25) | `pyflakes` → remove |
-| 7 | `backend/twin/runner/experiment.py` | Remove unused `_ENERGY_SERVER_THREAD` global |
-| 8 | `backend/collectors/docker.py` | CRLF→LF, French→English comments |
-
----
-
-## Phase 6: Netdata Primary - Update Bindings (Decision 1)
-
-### tests.yaml - 11 netdata tests need:
-- `binding_status: verified` (if they work)
-- `live: true` (if passing live run exists)
-- Provider: `netdata` with proper operation bindings
-
-### AGENTS.md - confirm:
-- "Netdata is primary observer" statement
-- Docker = "complements with container state, health, ports, restarts, precision probes"
-
----
-
-## Phase 7: Live Test Decisions (Decision 2)
-
-For each of 20 `binding_status: verified` tests:
-- Run live in twin lab
-- Set `live: true` only if passing live record exists
-- Link record in `STATUS.md`
-
----
-
-## Phase 8: Calibration Policy (Decisions 4, 5)
-
-### Decision 4: Old calibration data
-- Tag `experiments/data/phase2c/`, `readiness-2026-11-15/` with `schema_version: "pre-merge"`
-- Move to `experiments/archive/`
-- `aggregate.py` filters on `schema_version == "merged"`
-
-### Decision 5: other_unknown class
-- Document in `probabilities.json`: `usage_policy.live_diagnosis: false`
-- Keep uninformative placeholder in catalogue
-- Note: live path uses same priors but abstains on unknown
-
----
-
-## Phase 9: Archive Old Records
-
-```bash
-mkdir -p docs/archive experiments/archive
-mv docs/PHASE*.md docs/PIPELINE_READINESS.md docs/PROTOTYPE_INTEGRATION.md docs/archive/ 2>/dev/null || true
-mv experiments/data/phase2c experiments/data/readiness-2026-11-15 experiments/archive/ 2>/dev/null || true
-mv experiments/validation_results.json experiments/validation/seed_determinism.json experiments/archive/ 2>/dev/null || true
-```
-
----
-
-## Phase 10: Update AGENTS.md
-
-Align architecture section with:
-- Netdata primary, Docker complementary
-- Live test flags from Phase 7
-- Calibration policy from Phase 8
-- Lab uses `compose.twin.yaml` (not `compose.yaml`)
-
----
-
-## Phase 11: Verify Acceptance Criteria
-
-```bash
-# 1. Full test suite ≥ 441 tests
-.venv/bin/python -m pytest -q tests backend/twin/tests
-
-# 2. pyflakes clean
+```sh
 .venv/bin/pip install pyflakes
-.venv/bin/python -m pyflakes backend/ tests/
-
-# 3. Live tests have records in STATUS.md
-# 4. AGENTS.md, README.md, STATUS.md consistent
-# 5. Twin validation = "unverified" in STATUS.md
-# 6. No mixed schema versions in calibration
-# 7. infrasage.sh start && investigate work
-# 8. TCP probe builds: scripts/build_tcp_probe_image.py
+.venv/bin/python -m pyflakes backend/ tests/ scripts/
+.venv/bin/python -m pytest -q
 ```
+
+## 3. Commit the merge on this branch
+
+```sh
+git switch integration/consolidated   # already the current branch
+git status --short
+git diff --check
+git add -A
+git commit -m "merge: reconcile integration/consolidated with main"
+```
+
+Two commits are fine: one for the merge, one for the step 2 fixes. Do not push
+until the lab check in step 4 passes.
+
+## 4. Verify the 2 live tests in the real lab
+
+The catalogue marks only two tests live:
+- `worker_runtime_state`
+- `worker_redis_connectivity`
+
+Both still need a real lab record. Use the twin lab (`infrasage-lab`,
+`compose.twin.yaml`), not `./infrasage.sh`. That script starts the phase2c demo
+lab, which is a different project.
+
+```sh
+# Build the pinned app images and the TCP probe image once.
+sg docker -c 'docker compose -p infrasage-lab -f lab/compose.twin.yaml -f lab/docker-compose.infrasage.yml build'
+.venv/bin/python scripts/build_tcp_probe_image.py
+
+# Full twin sequence: reset, baseline, inject, investigate, revert, teardown.
+./test_twin.sh
+```
+
+The run record is written to `experiments/runs/<run_id>.json`. Read its
+`diagnosis.tests` list.
+
+Pass criteria:
+- Five services running in project `infrasage-lab`.
+- The synthetic vote reaches PostgreSQL.
+- `worker_runtime_state` returns `completed`.
+- `worker_redis_connectivity` returns `completed` with `connected`, `refused`
+  or `timeout`.
+- No test is reported as `completed` with a missing binding.
+
+## 5. Record the result and close
+
+1. Add the live run IDs and outcomes to `backend/twin/STATUS.md`.
+2. Decide the old validation file:
+   - Keep `experiments/validation/seed_determinism.json`, or
+   - Move it to `experiments/archive/`.
+3. If the live run fails, fix the probe or binding before you push. Do not mark
+   a test live without a passing record.
 
 ---
 
-## Rollback Plan
+## Deferred (do not implement now)
 
-If merge breaks:
-```bash
-git checkout main
-git branch -D integration/consolidated
-# Or cherry-pick specific fixes back to feat/twin-phase-2
-```
+- **Netdata live tests.** The lab has no Netdata agent. Keep all Netdata and
+  precision tests `live: false`. Netdata stays the primary observer by design,
+  but it has no live binding yet.
+- **Calibration tables.** `experiments/aggregates/likelihoods.json` stays `{}`
+  until valid calibration runs exist. Do not load an empty table.
+- **Twin self-validation.** The reset, symptom-coupling and log-isolation checks
+  need a lab run. Leave them unverified until then.
+- **Frontend.** Out of scope.
+
+## Out of scope
+
+- The old "20 verified tests" premise was false. Only 2 tests are live.
+- `scripts/test_twin.sh` was deleted. `test_twin.sh` is the only lab script.

@@ -62,11 +62,15 @@ def test_ownership_failure_prevents_diagnostics(environment):
     client.close.assert_called_once()
 
 
-def test_stale_helper_requires_rebuild(environment):
+def test_stale_helper_still_runs_runtime_diagnostic(environment, capsys):
     client, lab, execute = environment
     client.images.get.return_value.attrs = {'Config': {'Labels': {}}}
-    assert launcher.main(['investigate']) == 1
-    execute.assert_not_called()
+    assert launcher.main(['investigate']) == 0
+    reason = 'TCP probe image is outdated. Run ./infrasage.sh setup to rebuild it.'
+    execute.assert_called_once_with([
+        '--redis-id', 'redis-id', '--worker-id', 'worker-id',
+        '--runtime-only', '--tcp-skip-reason', reason])
+    assert reason in capsys.readouterr().out
 
 
 def test_start_verifies_vote_before_investigation(environment):
@@ -97,14 +101,30 @@ def test_docker_connection_failure_is_readable(environment, monkeypatch, capsys)
     assert 'Launcher failed: Docker unavailable' in capsys.readouterr().err
 
 
-@pytest.mark.parametrize('attachments', [{}, {'owned': {'NetworkID': 'network-id', 'IPAddress': ''}}])
-def test_missing_redis_endpoint_still_runs_runtime_diagnostic(environment, attachments):
+def test_missing_redis_endpoint_still_runs_runtime_diagnostic(environment, capsys):
     client, lab, execute = environment
-    lab.owned_container('redis').attrs['NetworkSettings']['Networks'] = attachments
+    lab.owned_container('redis').attrs['NetworkSettings']['Networks'] = {}
     assert launcher.main(['investigate']) == 0
-    assert execute.call_args.args[0] == [
-        '--redis-id', 'redis-id', '--worker-id', 'worker-id', '--runtime-only']
+    reason = 'Redis has no current IP on its owned network.'
+    execute.assert_called_once_with([
+        '--redis-id', 'redis-id', '--worker-id', 'worker-id',
+        '--runtime-only', '--tcp-skip-reason', reason])
+    assert reason in capsys.readouterr().out
+    client.images.get.assert_not_called()
     lab.verify_baseline.assert_not_called()
+    client.close.assert_called_once()
+
+
+def test_missing_helper_still_runs_runtime_diagnostic(environment, capsys):
+    client, lab, execute = environment
+    client.images.get.side_effect = launcher.docker.errors.ImageNotFound('missing')
+    assert launcher.main(['investigate']) == 0
+    reason = 'TCP probe image is missing. Run ./infrasage.sh setup to build it.'
+    execute.assert_called_once_with([
+        '--redis-id', 'redis-id', '--worker-id', 'worker-id',
+        '--runtime-only', '--tcp-skip-reason', reason])
+    assert reason in capsys.readouterr().out
+    client.images.get.assert_called_once_with('infrasage-tcp-probe:phase2b1')
     client.close.assert_called_once()
 
 
@@ -115,3 +135,4 @@ def test_ambiguous_network_identity_is_rejected(environment):
         for name, ip in [('first', '172.20.0.2'), ('second', '172.20.0.3')]}
     assert launcher.main(['investigate']) == 1
     execute.assert_not_called()
+    client.images.get.assert_not_called()

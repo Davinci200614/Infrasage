@@ -8,14 +8,10 @@ Validation date: 2026-11-14 UTC. Starting HEAD: `8adbd4a`. No changes were made 
 
 The validation exposed important diagnostic limits. All four investigations abstained. Only the healthy case obtained both completed observations. Stopping Redis caused the sample worker to exit, making worker-context connectivity unavailable. The port-disabled and worker-network-interruption cases hit the probe's execution deadline instead of producing reliable socket outcomes. These errors were preserved and did not update beliefs. No calibrated accuracy or measured-energy claim follows from these runs.
 
-The application remains running and healthy for developer inspection:
-
-- Vote UI: <http://127.0.0.1:32769/>
-- Result UI: <http://127.0.0.1:32768/>
-- Project: `infrasage-voting-phase2c-4db572e8bb`
-- Last complete vote-path verification: `2026-11-14T23:27:38.179570+00:00`.
-
-Ports are discovered dynamically; use your generated manifest and actual Docker bindings rather than assuming these numbers on another deployment.
+At the recorded vote-path verification on 14 November 2026 at 23:27:38 UTC,
+project `infrasage-voting-phase2c-4db572e8bb` was running and passed the vote
+check. Its Vote UI was at <http://127.0.0.1:32769/> and its Result UI was at
+<http://127.0.0.1:32768/>. Ports are assigned dynamically on each deployment.
 
 ## Initial inspection and provenance
 
@@ -176,6 +172,10 @@ All posterior sums were 1.0. Every run charged .55 catalogue-estimated J and .37
 The stopped-Redis scenario illustrates a real application-specific cascade: the worker log records a StackExchange.Redis SocketClosed exception and .NET process exit after Redis stops. A TCP helper cannot reliably enter a stopped worker's network context. The resulting UNAVAILABLE observation is correct execution semantics, not a modeled connection-refused result.
 
 For port-disabled and network-disconnected scenarios, the actual recorded acquisition error was an SDK wait read timeout within the existing probe budget. Helpers were removed successfully. These cases do not establish socket refusal or socket timeout outcomes and do not prove why the helper failed to return under the five-service workload. The pipeline correctly refrained from updating beliefs using them. Replacing these errors with favorable modeled outcomes or increasing confidence thresholds would invalidate the experiment.
+
+The later [public-launcher readiness run](PIPELINE_READINESS.md#what-was-tested)
+recorded a completed TCP refusal for the disabled-listener scenario and still
+returned `ABSTAIN`.
 
 ### Posterior progression
 

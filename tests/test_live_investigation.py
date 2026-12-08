@@ -1,6 +1,7 @@
 from copy import deepcopy
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
+import json
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -13,6 +14,7 @@ from backend.core.orchestrator import (LiveInvestigationConfig, StoppingConfig,
                                        run_live_investigation, run_investigation)
 from backend.diagnosis.catalogue_loader import load_catalogues
 from backend.optimization.planner import DiagnosticPolicy
+from scripts import demo_live_investigation
 
 RID='a'*64
 WID='b'*64
@@ -119,20 +121,44 @@ def test_failures_charge_attempts_without_updating(loaded,manager,config,status,
     updater.assert_not_called()
 
 
-def test_dispatch_exception_does_not_retry(loaded,manager,config):
+def test_dispatch_exception_does_not_retry(loaded, manager, monkeypatch, capsys):
     manager.execute_investigation_test.side_effect=RuntimeError('provider crashed')
-    r=run(loaded,manager,config)
-    assert len(r.result.observations)==2
-    assert all(o.execution_status==ExecutionStatus.FAILED for o in r.result.observations)
-    assert r.result.final_beliefs==loaded.initial_prior
+    monkeypatch.setattr(demo_live_investigation, 'load_catalogues', lambda **kwargs: loaded)
+    monkeypatch.setattr(demo_live_investigation, 'CollectorManager', lambda catalogue: manager)
+    assert demo_live_investigation.main([
+        '--redis-id', RID, '--worker-id', WID, '--redis-host', 'redis',
+        '--redis-port', '6379', '--helper-image', HELPER,
+    ]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    result = payload['investigation']['result']
+    assert len(result['observations']) == manager.execute_investigation_test.call_count == 2
+    assert all(o['execution_status'] == ExecutionStatus.FAILED for o in result['observations'])
+    assert result['final_beliefs'] == loaded.initial_prior
+    assert payload['decision'] == Decision.ABSTAIN
+    assert payload['verified_observations'] == payload['skipped_checks'] == []
+    assert payload['failed_checks'] == [
+        {'test_id': test, 'status': 'failed', 'reason': 'provider_execution_unsuccessful', 'error': 'provider crashed'}
+        for test in (RUNTIME, TCP)
+    ]
 
 
 @pytest.mark.parametrize('budget,reason',[(0,'maximum test count reached'),(1,'maximum test count reached')])
-def test_attempt_budget(loaded,manager,config,budget,reason):
-    r=run(loaded,manager,config,stopping=StoppingConfig(max_tests=budget))
-    assert len(r.result.observations)==budget
-    assert manager.execute_investigation_test.call_count==budget
-    assert r.result.reason==reason
+def test_attempt_budget(loaded, manager, budget, reason, monkeypatch, capsys):
+    monkeypatch.setattr(demo_live_investigation, 'load_catalogues', lambda **kwargs: loaded)
+    monkeypatch.setattr(demo_live_investigation, 'CollectorManager', lambda catalogue: manager)
+    assert demo_live_investigation.main([
+        '--redis-id', RID, '--worker-id', WID, '--runtime-only',
+        '--tcp-skip-reason', 'TCP helper is missing', '--max-tests', str(budget),
+    ]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    result = payload['investigation']['result']
+    assert len(result['observations']) == manager.execute_investigation_test.call_count == budget
+    assert payload['reason'] == result['reason'] == reason
+    assert payload['verified_observations'] == result['observations']
+    assert payload['failed_checks'] == []
+    assert {check['test_id']: check['reason'] for check in payload['skipped_checks']} == {
+        **({RUNTIME: reason} if budget == 0 else {}), TCP: 'TCP helper is missing',
+    }
 
 
 def test_energy_budget_prevents_unaffordable_diagnostics(loaded,manager,config):

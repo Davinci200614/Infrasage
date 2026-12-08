@@ -27,9 +27,11 @@ not accuracy estimates or evidence of reliability across environments.
 ## Fixes made during this assessment
 
 - The public launcher previously exited with `Cannot resolve the owned Redis-tier
-  endpoint` during the Redis stop scenario. It now requests runtime-only
-  investigation when no current endpoint is available. It does not guess an IP,
-  restart Redis, or turn a missing endpoint into completed TCP evidence.
+  endpoint` during the Redis stop scenario. The launcher resolves the endpoint
+  before looking up the TCP helper. If Redis has no current IP or the helper
+  image is missing or outdated, the launcher runs the Redis runtime diagnostic
+  alone and reports the TCP skip reason. TCP execution still requires a current
+  source-verified helper image.
 - The experiment runner now resolves a helper image tag to its immutable local
   image ID and verifies its build labels before injecting a fault. Previously a tag
   silently made TCP probing ineligible. Restoration remains available without the
@@ -79,6 +81,8 @@ not accuracy estimates or evidence of reliability across environments.
 ## Readiness gates
 
 - A stopped Redis container is reported clearly even with no IP or TCP helper.
+  Unit tests cover both fallbacks. The readiness gate is open until a live
+  public-launcher run verifies the result with the helper image absent.
 - Healthy operation produces a scoped health summary without implying that every
   untested component is healthy.
 - Stopped Redis, disabled listener, wrong endpoint, and worker network loss have

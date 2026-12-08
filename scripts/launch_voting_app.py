@@ -41,14 +41,6 @@ def main(argv=None):
                 except IsolationError as error:
                     print(f'{service} URL unavailable: {error}')
             return 0
-        try:
-            helper = client.images.get('infrasage-tcp-probe:phase2b1')
-        except docker.errors.ImageNotFound:
-            raise RuntimeError('TCP probe image missing. Run ./infrasage.sh setup.') from None
-        labels = helper.attrs.get('Config', {}).get('Labels') or {}
-        if (labels.get('org.infrasage.tcp-probe') != 'v1'
-                or labels.get('org.infrasage.tcp-probe.sha256') != helper_source_sha()):
-            raise RuntimeError('TCP probe image is outdated. Run ./infrasage.sh setup.')
         if args.action == 'start':
             print('Verifying a synthetic vote reaches PostgreSQL...', flush=True)
             lab.verify_baseline()
@@ -61,10 +53,24 @@ def main(argv=None):
         if len(endpoints) > 1:
             raise RuntimeError('Ambiguous owned Redis-tier endpoint.')
         endpoint = endpoints[0].get('IPAddress') if endpoints else None
-        probe_args = ['--redis-host', endpoint, '--redis-port', '6379',
-                      '--helper-image', helper.id] if endpoint else ['--runtime-only']
-        if not endpoint:
-            print('Redis has no current IP on its owned network; checking runtime state only.', flush=True)
+        skip_reason = None
+        if endpoint:
+            try:
+                helper = client.images.get('infrasage-tcp-probe:phase2b1')
+            except docker.errors.ImageNotFound:
+                skip_reason = 'TCP probe image is missing. Run ./infrasage.sh setup to build it.'
+            else:
+                labels = helper.attrs.get('Config', {}).get('Labels') or {}
+                if (labels.get('org.infrasage.tcp-probe') != 'v1'
+                        or labels.get('org.infrasage.tcp-probe.sha256') != helper_source_sha()):
+                    skip_reason = 'TCP probe image is outdated. Run ./infrasage.sh setup to rebuild it.'
+                else:
+                    probe_args = ['--redis-host', endpoint, '--redis-port', '6379', '--helper-image', helper.id]
+        else:
+            skip_reason = 'Redis has no current IP on its owned network.'
+        if skip_reason:
+            probe_args = ['--runtime-only', '--tcp-skip-reason', skip_reason]
+            print(f'Skipping worker-to-Redis TCP check. {skip_reason}', flush=True)
         print('Starting one research investigation; ABSTAIN means insufficient evidence.', flush=True)
         return investigate([
             '--redis-id', redis.id, '--worker-id', lab.owned_container('worker').id,

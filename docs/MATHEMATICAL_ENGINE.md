@@ -95,8 +95,8 @@ policies do not establish globally minimum total investigation energy.
 
 ## Collector integration contract
 
-A collector adapter should implement this Python interface (no shared collector
-file needs modifying for the engine):
+For a future provider-independent integration, `ObservationCollector` is a
+proposed Python interface:
 
 ```python
 from typing import Protocol
@@ -119,13 +119,20 @@ Map `test.identifier` to collector-specific commands **outside** the engine. Ret
 Use `apply_observation(beliefs, test, observation)` to validate the test identity
 and update only completed evidence. Failed/unavailable observations return a copy
 of the unchanged prior. Validate target identity at the integration boundary, as
-predefined runner mode does. Live orchestration should preserve the same attempt
-tracking, affordability and stopping checks as the runner; the current runner is
-intentionally simulation-only. For exact recorded scenarios, pass a mapping
+predefined runner mode does. `run_investigation` handles simulation and replay.
+For exact recorded scenarios, pass a mapping
 `predefined_observations={test_id: observation}` to `run_investigation`, with the
 matching `target_identifier`. Supply every test the policy may select. No ground
 truth is required in predefined mode. Use `belief_history`, `observations`, and
 `selections` for future dashboard explanations.
+
+The separate [live runner](../backend/core/orchestrator.py#L141) uses
+[CollectorManager](../backend/core/collector_manager.py#L507) for eligibility
+and selected-action execution, and
+[DiagnosticAdapter](../backend/core/diagnostic_adapter.py#L219) for outcome
+normalization and provenance. The live CLI returns the verdict, verified
+observations, skipped checks, and failed checks alongside the full investigation
+trace.
 
 ## Calibration and future work
 
@@ -138,7 +145,7 @@ estimated scalar energy/latency with calibrated predictions from the future ener
 module; distinguish predictions from measurements in exported results.
 
 Current limitations include finite discrete outcomes, a fixed model, no measurement
-uncertainty, no automated retries, no correlation model, no live execution loop,
+uncertainty, no automated retries, no correlation model,
 and heuristic stopping. Future work includes dependent observation models, Bayesian
 networks, learned likelihoods with parameter uncertainty, calibration under drift,
 explicit abstention losses and decision-theoretic stopping, and long-horizon belief

@@ -36,10 +36,14 @@ The original Docker `collect()` and CPU calculation APIs remain unchanged. No ca
 
 ## Updated files
 
+The manager and adapter introduced in this phase now live in
+[`lab.voting_app_diagnostics`](../lab/voting_app_diagnostics.py). Import
+`CollectorManager` and `DiagnosticAdapter` directly from that module.
+
 | File | Change |
 |---|---|
-| `backend/core/collector_manager.py` | Teammate manager integrated; loader compatibility, lazy provider creation, one scoped verified runtime binding, strict routing/identity checks and targeted execution |
-| `backend/core/diagnostic_adapter.py` | Teammate adapter integrated; result test/target identity, provider/binding/timestamp validation, explicit runtime mappings, preserved provenance and error handling |
+| `lab/voting_app_diagnostics.py` (`CollectorManager`) | Teammate manager integrated; loader compatibility, lazy provider creation, one scoped verified runtime binding, strict routing/identity checks and targeted execution |
+| `lab/voting_app_diagnostics.py` (`DiagnosticAdapter`) | Teammate adapter integrated; result test/target identity, provider/binding/timestamp validation, explicit runtime mappings, preserved provenance and error handling |
 | `backend/collectors/docker.py` | Added exact identity validators and targeted `inspect_runtime()`; existing methods preserved |
 | `scripts/demo_live_diagnostic.py` | Explicit-target, read-only verification/execution/normalization CLI |
 | `tests/test_collector_manager.py` | Routing, policy/binding gates, identity, provider errors, target replacement, stale verification and mocked CLI checks |

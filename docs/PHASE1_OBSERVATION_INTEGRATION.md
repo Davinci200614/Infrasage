@@ -28,7 +28,7 @@ This is one observation and one Bayesian update, with no planner dispatch or new
 | `tests/test_real_observation_integration.py` | Real-format mocked HTTP through the actual collector and Bayesian engine; CLI success/failure tests |
 | `docs/PHASE1_OBSERVATION_INTEGRATION.md` | Interfaces, reproducible commands, results and limitations |
 
-No changes were made to `core/models.py`, `diagnosis/bayesian.py`, `optimization/planner.py`, or `core/orchestrator.py`. SHA256 checks also confirmed `collectors/base.py`, `collectors/netdata.py`, `collectors/docker.py`, and `core/collection_orchestrator.py` are byte-for-byte unchanged from task start. Existing tests were not modified. No frontend, twin, API, energy meter or CollectorManager was implemented. No commits or branch operations were performed.
+No changes were made to `core/models.py`, `diagnosis/bayesian.py`, `optimization/planner.py`, or `core/orchestrator.py`. SHA256 checks also confirmed that the base, Netdata and Docker collectors and the collection orchestrator were byte-for-byte unchanged during Phase 1. Existing tests were not modified. No frontend, twin, API, energy meter or CollectorManager was implemented. No commits or branch operations were performed.
 
 The starting worktree already had a whitespace-only modification on line 1 of `collectors/netdata.py`; it is preserved. Consequently a whole-worktree `git diff --check` reports that pre-existing trailing whitespace. Do not attribute it to this integration.
 
@@ -217,7 +217,7 @@ This proves the real observation-to-Bayesian boundary only. A single CPU observa
 
 Next, connect the existing planner's selected test to the collection layer without adding a second decision owner:
 
-1. Review `core/collection_orchestrator.py::CollectionOrchestrator`: it already provides `collect_initial`, backwards-compatible `collect_all`, and supplementary `collect_on_demand`. Reuse its collection/routing work when introducing the team's lightweight CollectorManager contract; do not build a duplicate collection system.
+1. Reuse [CollectionOrchestrator](../backend/collectors/collection_orchestrator.py) for batch collection and supplementary on-demand routing. It currently exposes `collect_initial` and `collect_on_demand`.
 2. Define selected-test execution as `(DiagnosticTest, target, companion execution metadata) → normalized Observation plus provenance`. Bind only a small verified operation set, with explicit capabilities, timeouts and failure/unavailable statuses. A provider name/logical operation alone is insufficient authorization.
 3. Filter candidate tests using live binding/capability, target, freshness, evidence groups and consumed observations before calling the unchanged `DiagnosticPolicy.select`. Retain budget/stopping ownership in the single investigation layer.
 4. Have the approved integration boundary route `selection.test.identifier` through that registry, normalize its actual result, and call existing `apply_observation`. Do not change simulation/replay behavior or the protected lifecycle without a separate authorization for the next phase.

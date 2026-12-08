@@ -9,7 +9,7 @@ from typing import Sequence
 
 from backend.collectors.docker import DockerCollector, valid_container_id, valid_container_name
 from backend.collectors.tcp_probe import CONFIG_KEYS, valid_probe_config
-from backend.core.collection_orchestrator import CollectionOrchestrator
+from backend.collectors.collection_orchestrator import CollectionOrchestrator
 from backend.core.models import (
     CandidateBinding, Capability, DiagnosticTest, Evidence, ExecutionStatus,
     InvestigationRequest, LiveInvestigationResult, Observation, validate_cost,

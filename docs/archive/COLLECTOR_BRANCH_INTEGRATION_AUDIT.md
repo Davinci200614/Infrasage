@@ -2,6 +2,12 @@
 
 Audit date: 2026-11-14. Source inspection was read-only; this document was subsequently saved at the user's request. No application changes, branch switches, merges, commits or dependency installations were performed.
 
+The paths and commands below refer to the branch at the time of the audit.
+For current code, import `CollectorManager` and `DiagnosticAdapter` from
+[`lab.voting_app_diagnostics`](../../lab/voting_app_diagnostics.py).
+For batch collection, import `CollectionOrchestrator` from
+[`backend.collectors.collection_orchestrator`](../../backend/collectors/collection_orchestrator.py).
+
 ## Contents
 
 1. [Executive summary](#1-executive-summary)

@@ -28,7 +28,7 @@ Real Docker investigations demonstrated two autonomous selections and posterior 
 | File | Change |
 |---|---|
 | `backend/core/orchestrator.py` | Additive live configuration/result records and `run_live_investigation()` in the existing lifecycle module |
-| `backend/core/collector_manager.py` | Pure capability checks, single-action investigation dispatch, bounded runtime verification, and propagation of an absolute deadline to the existing TCP probe path |
+| [`lab.voting_app_diagnostics.CollectorManager`](../lab/voting_app_diagnostics.py) | Current location of capability checks, single-action dispatch, bounded runtime verification, and absolute deadline propagation to the TCP probe |
 | `scripts/demo_live_investigation.py` | Explicit-target CLI exposing the existing planner and live lifecycle trace |
 | `tests/test_live_investigation.py` | 37 focused live-loop, budget, evidence and compatibility cases |
 | `docs/PHASE2B2_AUTONOMOUS_INVESTIGATION.md` | This execution contract and verification report |

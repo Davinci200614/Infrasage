@@ -20,8 +20,8 @@ Real isolated-lab checks produced connected, refused and timeout observations fr
 | `backend/collectors/docker.py` | Additive worker TCP probe method and optional initialization timeout; existing APIs/default behavior retained |
 | `backend/collectors/tcp_probe.py` | Parameter validation, controlled image verification, bounded helper lifecycle, result validation and cleanup |
 | `backend/collectors/tcp_probe_helper.py` | Fixed Python DNS/TCP implementation executed inside the helper |
-| `backend/core/collector_manager.py` | Additive verification/routing for one worker/endpoint/image-specific binding |
-| `backend/core/diagnostic_adapter.py` | Connectivity mappings and additional endpoint/network-namespace checks using existing strict observation validation |
+| [`lab.voting_app_diagnostics.CollectorManager`](../lab/voting_app_diagnostics.py) | Current location of verification/routing for a worker/endpoint/image-specific binding |
+| [`lab.voting_app_diagnostics.DiagnosticAdapter`](../lab/voting_app_diagnostics.py) | Current location of connectivity mappings and endpoint/network-namespace checks |
 | `lab/tcp-probe/Dockerfile` | Controlled local helper image definition |
 | `scripts/build_tcp_probe_image.py` | Build helper from a two-file archive context; repository secrets and other files are not sent to Docker |
 | `scripts/archive/demo_worker_redis_connectivity.py` | Explicit worker/endpoint CLI without planning or investigation orchestration |

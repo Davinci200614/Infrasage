@@ -205,7 +205,7 @@ tests:
     availability:
       simulation: true
       live: true
-      reason: TCP probe from worker namespace verified
+      reason: TCP probe from worker namespace verified; skipped when Redis has no network endpoint, as when it is stopped
     freshness_max_seconds: 15
     synthetic_cost_for_planner_simulation:
       energy_j: 0.45

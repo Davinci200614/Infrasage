@@ -103,9 +103,11 @@ def check_reproducibility() -> ValidationResult:
     seed = 42
     injection_params = []
     baselines = []
+    # Ground truth is write-once per run_id, so every attempt needs a fresh ID.
+    tag = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
     
     for i in range(5):
-        run_id = f"validation-repro-{fault_name}-{i:02d}"
+        run_id = f"validation-repro-{fault_name}-{i:02d}-{tag}"
         try:
             record = experiment.run(
                 fault_name, seed=seed, run_id=run_id, 
@@ -150,9 +152,10 @@ def check_reset_correctness() -> ValidationResult:
     from backend.twin.runner import lab, experiment
     
     # Run a couple of experiments to generate residue
+    tag = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
     for i in range(3):
         experiment.run(
-            "redis_process_stopped", seed=420 + i, run_id=f"validation-reset-{i:02d}",
+            "redis_process_stopped", seed=420 + i, run_id=f"validation-reset-{i:02d}-{tag}",
             warmup_seconds=0.0, measure_energy=False
         )
     

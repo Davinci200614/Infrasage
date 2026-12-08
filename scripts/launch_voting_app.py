@@ -3,6 +3,7 @@
 import argparse
 import json
 from pathlib import Path
+import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -13,11 +14,12 @@ import docker
 from backend.collectors.tcp_probe import helper_source_sha
 from lab.voting_app import IsolationError, VotingAppLab
 from scripts.demo_live_investigation import main as investigate
+from scripts.setup_voting_app_lab import compose_environment
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=('start', 'status', 'investigate'))
+    parser.add_argument('action', choices=('start', 'status', 'investigate', 'stop'))
     args = parser.parse_args(argv)
     manifest_path = ROOT / 'lab/voting-app-manifest.json'
     if not manifest_path.exists():
@@ -28,6 +30,15 @@ def main(argv=None):
         lab = VotingAppLab(client, json.loads(manifest_path.read_text()), '',
                            ROOT / 'experiments/data/phase2c')
         lab.validate_resources()
+        if args.action == 'stop':
+            manifest = json.loads(manifest_path.read_text())
+            subprocess.run(
+                ['docker', 'compose', '-p', manifest['project'],
+                 '-f', str(ROOT / 'lab' / 'compose.yaml'), 'down', '-v', '--remove-orphans'],
+                env=compose_environment(manifest), check=True, timeout=180)
+            manifest_path.unlink()
+            print('Voting App lab removed: containers, networks and volumes.')
+            return 0
         if args.action == 'status':
             for service in sorted(lab.manifest['services']):
                 container = lab.owned_container(service)

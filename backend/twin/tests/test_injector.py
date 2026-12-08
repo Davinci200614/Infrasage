@@ -36,6 +36,21 @@ def test_unverified_target_is_refused(lab_env):
         raise AssertionError("injector must refuse a container without the lab label")
 
 
+def test_chaos_injection_verifies_the_stopped_process(lab_env):
+    result = injector.apply("other_unknown")
+    assert result["method"] == "chaos"
+    assert result["status"] == "verified"
+    assert lab_env.process_stopped is True
+
+
+def test_chaos_revert_resumes_the_process(lab_env):
+    injector.apply("other_unknown")
+    result = injector.revert("other_unknown")
+    assert result["method"] == "chaos_revert"
+    assert result["status"] == "verified"
+    assert lab_env.process_stopped is False
+
+
 def test_unknown_fault_is_refused():
     try:
         injector.apply("not_in_the_catalogue")

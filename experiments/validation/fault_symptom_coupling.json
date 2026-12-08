@@ -1,0 +1,9 @@
+{
+  "check": "fault_symptom_coupling",
+  "passed": false,
+  "details": {
+    "status": "unverified",
+    "reason": "A test executing does not verify the fault's effect on vote propagation."
+  },
+  "timestamp": "2026-12-08T16:28:59.945056+00:00"
+}

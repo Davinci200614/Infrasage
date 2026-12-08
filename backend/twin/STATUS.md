@@ -41,6 +41,28 @@ records only the two runtime tests. Docker DNS may also fail to resolve a
 stopped service. Resolve this before the connectivity test is trusted to detect
 a stopped Redis.
 
+**Product path — 2026-12-08:** `./infrasage.sh setup` and `start` created the
+demo lab from the pinned official images. The synthetic vote reached PostgreSQL,
+and the investigation ran the three live checks: Redis `running`, worker
+`running`, worker-to-Redis `connected`. The decision was `ABSTAIN` with reason
+"maximum test count reached", which the README documents. A second `start`
+(manifest refresh) and `status` exited 0. With Redis stopped by hand,
+`investigate` recorded Redis and worker `stopped`, skipped the TCP check, and
+abstained with "no remaining usable tests". `start` restored the vote path.
+`stop` removed the demo lab, its volumes and the manifest.
+
+**Twin self-validation — 2026-12-08:** 5 of 7 checks pass.
+- Pass: reproducibility (5 runs), reset correctness, injection verification
+  (6 faults × 3 attempts), label separation, seed determinism.
+- Fail by design: fault-symptom coupling and isolation. No runtime check exists,
+  so the suite records "unverified" instead of a guess.
+
+The first suite run failed reproducibility because fixed validation run IDs hit
+the write-once ground-truth store. Run IDs now carry a timestamp. It also failed
+`other_unknown` because the chaos check started a new `docker exec` process
+instead of reading the stopped PID 1. Both are fixed. Results are in
+`experiments/validation/`.
+
 ---
 
 # Digital twin status

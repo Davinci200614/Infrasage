@@ -1,0 +1,40 @@
+{
+  "check": "injection_verification",
+  "passed": true,
+  "details": {
+    "per_fault": {
+      "redis_process_stopped": {
+        "verified": 3,
+        "attempts": 3,
+        "rate": 1.0
+      },
+      "postgres_unavailable": {
+        "verified": 3,
+        "attempts": 3,
+        "rate": 1.0
+      },
+      "worker_process_stopped": {
+        "verified": 3,
+        "attempts": 3,
+        "rate": 1.0
+      },
+      "redis_network_unreachable": {
+        "verified": 3,
+        "attempts": 3,
+        "rate": 1.0
+      },
+      "connectivity_or_endpoint": {
+        "verified": 3,
+        "attempts": 3,
+        "rate": 1.0
+      },
+      "other_unknown": {
+        "verified": 3,
+        "attempts": 3,
+        "rate": 1.0
+      }
+    },
+    "all_100_percent": true
+  },
+  "timestamp": "2026-12-08T17:01:41.446317+00:00"
+}

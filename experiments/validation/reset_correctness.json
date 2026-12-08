@@ -1,0 +1,14 @@
+{
+  "check": "reset_correctness",
+  "passed": true,
+  "details": {
+    "residue": {
+      "containers": [],
+      "volumes": [],
+      "networks": []
+    },
+    "has_residue": false,
+    "baseline_passes": true
+  },
+  "timestamp": "2026-12-08T16:09:29.876976+00:00"
+}

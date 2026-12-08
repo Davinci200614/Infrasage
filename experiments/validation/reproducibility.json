@@ -1,0 +1,17 @@
+{
+  "check": "reproducibility",
+  "passed": true,
+  "details": {
+    "identical_injection_params": true,
+    "baseline_votes_range": 0,
+    "baselines": [
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "comparable_baselines": true
+  },
+  "timestamp": "2026-12-08T16:40:01.156070+00:00"
+}

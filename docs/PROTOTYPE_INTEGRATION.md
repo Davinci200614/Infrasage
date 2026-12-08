@@ -18,7 +18,7 @@ beliefs and abstains. It is not validated automatic root-cause diagnosis.
   launcher, restoration harness and recorded readiness evidence.
 - Preserve the twin's vendored base as `lab/compose.twin.yaml`; update its runner,
   override, target lock and instructions. Its fixed `infrasage-lab` lifecycle is
-  distinct from the demo lab. Netdata is an optional `monitoring` profile.
+  distinct from the demo lab. The twin override starts Netdata with the stack.
 - Retain the twin runner, ground truth store, repair validation, split assignment,
   run schema, scoring, and optional energy accounting.
 - Use one live diagnostic pipeline with Redis runtime, worker runtime and

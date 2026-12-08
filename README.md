@@ -43,6 +43,7 @@ You can also call the script by its full path from another directory.
 ```bash
 ./infrasage.sh status       # Container states and current application URLs
 ./infrasage.sh investigate  # Run another investigation against the current app
+./infrasage.sh stop         # Remove the app containers, networks and volumes
 ./infrasage.sh help         # Command reference
 ```
 
@@ -111,8 +112,8 @@ additional discriminating evidence and a validated model are required for diagno
   baseline. Controlled fault testing and explicit restoration are documented below.
 
 The generated manifest contains machine-specific resource identities and is not
-committed. Preserve it while its lab exists. This launcher does not remove lab
-containers, networks or database volumes.
+committed. Preserve it while its lab exists. `./infrasage.sh stop` removes the lab
+containers, networks and database volumes, then deletes the manifest.
 
 ## Development and detailed documentation
 
@@ -131,7 +132,7 @@ Run the combined diagnostic and twin automated tests:
 `pytest.ini` also makes `.venv/bin/python -m pytest -q` discover the same suite.
 Automated tests live in `tests/` and `backend/twin/tests/`. Manual live collector
 checks live in [scripts/manual_checks/](scripts/manual_checks/README.md) and are
-run explicitly. The full live twin lifecycle script is `scripts/test_twin.sh`;
+run explicitly. The full live twin lifecycle script is `test_twin.sh`;
 it starts, faults and tears down the dedicated twin lab.
 
 
@@ -154,7 +155,7 @@ manifest. The disposable twin uses `lab/compose.twin.yaml` plus
 `lab/docker-compose.infrasage.yml`, vendored service sources and the fixed
 `infrasage-lab` project. Use the instructions in [lab/README.md](lab/README.md)
 for the twin. The two labs have separate lifecycles; never apply the twin override
-to the demo Compose file. Optional Netdata starts only with `--profile monitoring`.
+to the demo Compose file. The twin override starts Netdata with the stack.
 
 The twin retains its experiment runner, repair catalogue and validator, ground
 truth store, split assignment, schema, aggregation and optional energy path.

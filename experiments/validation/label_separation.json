@@ -1,0 +1,10 @@
+{
+  "check": "label_separation",
+  "passed": true,
+  "details": {
+    "test_isolation_passed": true,
+    "stdout": "..                                                                       [100%]\n2 passed in 0.04s\n",
+    "stderr": ""
+  },
+  "timestamp": "2026-12-08T16:29:00.211138+00:00"
+}

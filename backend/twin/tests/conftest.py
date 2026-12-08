@@ -32,6 +32,7 @@ class FakeDocker:
         self.votes: dict[str, str] = {}
         self.leftovers = {"containers": [], "volumes": [], "networks": []}
         self.stop_takes_effect = True
+        self.process_stopped = False
         self.ps_format = "ndjson"
         self.psql_sees_votes = True
 
@@ -63,6 +64,12 @@ class FakeDocker:
             if self.stop_takes_effect:
                 self.running[service] = False
             return "", 0
+        if head == "kill":
+            self.process_stopped = "--signal=STOP" in args
+            return "", 0
+        if head == "exec" and "cat" in args:
+            state = "T (stopped)" if self.process_stopped else "S (sleeping)"
+            return f"State:\t{state}\n", 0
         if head == "start":
             self.running[_service_from_cid(args[1])] = True
             return "", 0

@@ -88,6 +88,22 @@ def test_status_does_not_require_helper_or_run_investigation(environment):
     client.close.assert_called_once()
 
 
+def test_stop_removes_the_owned_lab_and_manifest(environment, monkeypatch):
+    client, lab, execute = environment
+    manifest_path = launcher.ROOT / 'lab' / 'voting-app-manifest.json'
+    manifest_path.write_text(json.dumps({'project': 'p', 'token': 't', 'images': {}}))
+    calls = []
+    monkeypatch.setattr(launcher.subprocess, 'run',
+                        lambda command, **kwargs: calls.append(command) or MagicMock(returncode=0))
+    assert launcher.main(['stop']) == 0
+    lab.validate_resources.assert_called_once()
+    assert calls[0][-3:] == ['down', '-v', '--remove-orphans']
+    assert not manifest_path.exists()
+    client.images.get.assert_not_called()
+    execute.assert_not_called()
+    client.close.assert_called_once()
+
+
 def test_docker_connection_failure_is_readable(environment, monkeypatch, capsys):
     def unavailable(**kwargs):
         raise launcher.docker.errors.DockerException('Docker unavailable')

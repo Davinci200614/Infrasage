@@ -54,6 +54,16 @@ def _running(cid: str) -> bool:
     return proc.returncode == 0 and proc.stdout.strip() == "true"
 
 
+def _process_state(cid: str) -> str:
+    """PID 1 state from /proc. A new `docker exec` process is not stopped by SIGSTOP."""
+    proc = _check(docker.run("exec", cid, "cat", "/proc/1/status", timeout=_timeout()),
+                  "read worker process state")
+    for line in proc.stdout.splitlines():
+        if line.startswith("State:"):
+            return line.split(":", 1)[1].strip()
+    raise RuntimeError("worker /proc/1/status has no State line")
+
+
 def _apply_network_partition(fault: dict, project: str) -> tuple[str, str]:
     """Disconnect worker from back-tier network to partition from redis."""
     worker_cid = container("worker", project)
@@ -130,16 +140,11 @@ def _apply_chaos(fault: dict, project: str) -> tuple[str, str]:
     worker_cid = container("worker", project)
     injected_at = _now()
     _check(docker.run("kill", "--signal=STOP", worker_cid, timeout=_timeout()), "docker kill --signal=STOP worker")
-    # Verify: worker process should be stopped (not running)
-    # Check if container is still running but process is stopped
-    # We can check by trying to exec a command - it should hang or fail
     import time
     time.sleep(0.5)  # Give signal time to take effect
-    proc = docker.run("exec", worker_cid, "true", timeout=1)
-    # If exec fails or times out, process is stopped
-    if proc.returncode != 0:
-        return injected_at, worker_cid
-    raise RuntimeError("Chaos injection verification failed: worker process still responding")
+    if not _process_state(worker_cid).startswith("T"):
+        raise RuntimeError("Chaos injection verification failed: worker process is not stopped")
+    return injected_at, worker_cid
 
 
 def _revert_chaos(fault: dict, project: str) -> tuple[str, str]:
@@ -147,13 +152,11 @@ def _revert_chaos(fault: dict, project: str) -> tuple[str, str]:
     worker_cid = container("worker", project)
     reverted_at = _now()
     _check(docker.run("kill", "--signal=CONT", worker_cid, timeout=_timeout()), "docker kill --signal=CONT worker")
-    # Verify: worker should respond again
     import time
     time.sleep(0.5)
-    proc = docker.run("exec", worker_cid, "true", timeout=2)
-    if proc.returncode == 0:
-        return reverted_at, worker_cid
-    raise RuntimeError("Chaos revert verification failed: worker process not responding")
+    if _process_state(worker_cid).startswith("T"):
+        raise RuntimeError("Chaos revert verification failed: worker process is still stopped")
+    return reverted_at, worker_cid
 
 
 def apply(name: str, project: str = LAB_PROJECT) -> dict:

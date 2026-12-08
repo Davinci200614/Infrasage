@@ -1,0 +1,9 @@
+{
+  "check": "isolation",
+  "passed": false,
+  "details": {
+    "status": "unverified",
+    "reason": "Cross-container reachability and diagnostic log leakage need runtime checks."
+  },
+  "timestamp": "2026-12-08T16:28:59.945157+00:00"
+}

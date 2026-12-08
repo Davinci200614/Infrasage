@@ -190,7 +190,8 @@ def run(
         record["scored"] = {"correct": result.decision == str(fault["label_cause"]), "abstained": result.abstained}  # 9
     except _RunError as err:
         record["lab_status"] = err.status
-    except Exception:
+    except Exception as error:
+        print(f"experiment {rid} failed: {type(error).__name__}: {error}", file=sys.stderr)
         record["lab_status"] = "error"
     finally:
         if injected is not None and injected.get("status") == "verified":

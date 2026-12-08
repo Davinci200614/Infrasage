@@ -5,11 +5,12 @@ ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 cd "$ROOT"
 usage() {
     cat <<'HELP'
-Usage: ./infrasage.sh [setup|start|investigate|status|help]
+Usage: ./infrasage.sh [setup|start|investigate|status|stop|help]
   setup        Install Python dependencies and build the Docker TCP probe image.
   start        Create/start the owned Voting App, verify a vote, then investigate.
   investigate  Run one investigation against the existing app, without restarting it.
   status       Show owned container states and Voting App URLs.
+  stop         Remove the owned Voting App containers, networks and volumes.
   help         Show this help.
 Default: start. Requires Python 3.12+, Docker Engine and Docker Compose v2.
 HELP
@@ -18,7 +19,7 @@ if (( $# > 1 )); then usage >&2; exit 2; fi
 ACTION="${1:-start}"
 case "$ACTION" in
     help|-h|--help) usage; exit 0 ;;
-    setup|start|investigate|status) ;;
+    setup|start|investigate|status|stop) ;;
     *) usage >&2; exit 2 ;;
 esac
 command -v docker >/dev/null || { echo 'Install Docker Engine and Docker Compose v2 first.' >&2; exit 1; }

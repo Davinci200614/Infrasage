@@ -3,7 +3,6 @@ from copy import deepcopy
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 import math
-from pathlib import Path
 import time
 from typing import Sequence
 
@@ -16,10 +15,10 @@ from backend.core.models import (
     InvestigationRequest, LiveInvestigationResult, Observation, validate_cost,
 )
 from backend.core.orchestrator import StoppingConfig, run_live_investigation
-from backend.diagnosis.catalogue_loader import LoadedCatalogues
+from backend.diagnosis.catalogue_loader import DEFAULT_CATALOGUE_DIR, LoadedCatalogues
 from backend.optimization.planner import DiagnosticPolicy
 
-VOTING_APP_CATALOGUE_DIR = Path(__file__).resolve().parents[1] / 'backend' / 'diagnosis' / 'catalogues'
+VOTING_APP_CATALOGUE_DIR = DEFAULT_CATALOGUE_DIR
 RUNTIME_OUTCOMES = {'running': 'running', 'exited': 'stopped', 'restarting': 'restarting'}
 REDIS_PING_ENDPOINT = ('127.0.0.1', 6379)
 REDIS_PING_OPERATION = 'redis_tcp_ping'

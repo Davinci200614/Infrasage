@@ -1,5 +1,9 @@
 # Phase 2B.2 — First autonomous research investigation
 
+This phase report records its original probe behavior and test scope. See the
+[current readiness assessment](PIPELINE_READINESS.md#december-8-calibration-dataset)
+for the expanded outcomes and offline evaluation.
+
 Implemented on the existing Phase 1/2A/2B.1 codebase, starting from HEAD `ba9cf80`. No branch switch, commit, push, merge, reset or remediation was performed.
 
 ## Outcome

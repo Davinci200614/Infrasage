@@ -1,5 +1,9 @@
 # Phase 2B.1 — Worker-to-Redis TCP connectivity
 
+This phase report records its original probe behavior and test scope. See the
+[current readiness assessment](PIPELINE_READINESS.md#december-8-calibration-dataset)
+for the expanded outcomes and offline evaluation.
+
 Implemented on the existing Phase 2A codebase, starting from HEAD `b7fe181` on 2026-11-14. No branch switch, commit, merge, push or dependency installation was performed.
 
 ## Result and scope

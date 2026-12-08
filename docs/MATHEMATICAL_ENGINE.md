@@ -137,15 +137,40 @@ The live CLI returns the verdict, verified
 observations, skipped checks, and failed checks alongside the full investigation
 trace.
 
-## Calibration and future work
+## Offline likelihood calibration
 
-Replace each hypothetical likelihood row with outcome frequencies estimated from
-labeled incidents or controlled isolated experiments. Define outcome categories
-before collecting data, retain unknown examples, smooth sparse counts, validate on
-held-out incidents, and version the model and calibration dataset. Assess posterior
-calibration and stopping thresholds separately from classification accuracy. Replace
-estimated scalar energy/latency with calibrated predictions from the future energy
-module; distinguish predictions from measurements in exported results.
+Run the estimator in the project virtual environment:
+
+```bash
+python3 -m backend.diagnosis.probability_estimator --input experiments/data/p2-calibration-2026-12-08
+```
+
+The [estimator](../backend/diagnosis/probability_estimator.py) uses the experiment's
+recorded ground-truth hypothesis and admitted observations. Unavailable attempts
+stay outside the outcome counts. Healthy controls with a null hypothesis and
+catalogue hypotheses in the `open_world` category are excluded from fitting.
+Observed fault/test rows use symmetric Dirichlet smoothing with
+`P(o|h,t) = (count(o) + alpha) / (samples + alpha × outcomes)`.
+Priors and unmeasured rows are copied unchanged. The artifact records row counts,
+the source dataset fingerprint, `alpha`, and the split configuration.
+
+The default is `--alpha 1.0 --folds 3 --seed 42`, plus a one-third
+scenario-stratified holdout. Use `--leave-one-out` in place of `--folds` for
+leave-one-out evaluation. Each model receives the same recorded admitted evidence.
+The benchmark measures posterior ranking and calibration on modeled labels and
+applies the Core terminal diagnosis rule at 95% over all runs. Multiclass Brier
+is the sum of squared class errors averaged over runs. Log-loss uses natural
+logarithms and floors true-class probabilities at `1e-15`. Healthy controls without
+a modeled label contribute to diagnosis and false-positive rates. The generated
+file fits the full dataset after evaluation and remains offline. Use
+`scripts/validate_catalogues.py --probabilities PATH` to validate it against the
+same knowledge and test definitions as the bundled model.
+
+## Future work
+
+Assess calibration on independent environments and preserve the distinction
+between estimated and measured costs. The digital twin, energy meter, continuous
+daemon, API and dashboard remain unimplemented.
 
 Current limitations include finite discrete outcomes, a fixed model, no measurement
 uncertainty, no automated retries, no correlation model,

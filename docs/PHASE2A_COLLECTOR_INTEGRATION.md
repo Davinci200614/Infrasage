@@ -1,5 +1,9 @@
 # Phase 2A — Hardened CollectorManager and real Docker runtime observation
 
+This phase report records its original probe behavior and test scope. See the
+[current readiness assessment](PIPELINE_READINESS.md#december-8-calibration-dataset)
+for the expanded outcomes and offline evaluation.
+
 Implemented 2026-11-14 on `feature/catalogue-observation-integration`, starting from HEAD `8c597ae`. Teammate source: `origin/feature/docker-collector`, commit `838ab100a64d3e173844739e21fffe771d9a03f5`.
 
 ## Outcome

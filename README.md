@@ -77,13 +77,11 @@ owned Redis endpoint. To investigate a suspected wrong endpoint, supply that
 endpoint explicitly to `scripts/demo_live_investigation.py`.
 
 The planner chooses the checks automatically once an investigation starts.
-The launcher runs one investigation and then exits. **Continuous monitoring,
-automatic incident detection and automatic repairs are not implemented.**
-The web dashboard is not started by this launcher; the investigation output is
-printed in the terminal.
-The API and InfraSage dashboard are currently empty placeholders; you do not need
-Node.js or a separate web server to run this pipeline. The Vote and Result pages
-are provided by the Voting App containers.
+The [Core V1 loop](backend/core/orchestrator.py) accepts typed bindings and
+observations. The [Voting App adapter](lab/voting_app_diagnostics.py) owns
+Docker identities, probe execution and provenance. The launcher runs one
+investigation and prints its JSON to the terminal. The Voting App containers
+provide the Vote and Result pages.
 
 ## Reading the result
 
@@ -92,11 +90,32 @@ and the final stopping reason. **ABSTAIN means there is insufficient evidence to
 name a cause confidently.** A successful command exit means the investigation
 finished; check the trace for failed or unavailable probes.
 
-Priors, likelihoods and energy costs are provisional research values. They are not
-calibrated confidence scores or measured energy consumption. All four recorded
-real Voting App validation scenarios abstained, and some fault probes failed or
-timed out. This is a working investigation pipeline, not validated production
-root-cause diagnosis.
+The live launcher uses the provisional research catalogue. In the December 8 lab
+dataset, all 24 runs abstained at the 95% threshold. The offline likelihood fit
+is a separate research artifact, and the planner's energy costs remain estimates.
+
+## Offline likelihood calibration
+
+With the virtual environment active and the local traces present, run:
+
+```bash
+python3 -m backend.diagnosis.probability_estimator --input experiments/data/p2-calibration-2026-12-08
+python3 scripts/validate_catalogues.py --probabilities backend/diagnosis/generated/probabilities.calibrated.json
+```
+
+The command writes an ignored artifact under `backend/diagnosis/generated/`
+and leaves the baseline catalogue intact. It prints results for a stratified
+holdout and three-fold cross-validation. See the [evaluation method and options](docs/MATHEMATICAL_ENGINE.md#offline-likelihood-calibration)
+and the [live trace findings](docs/PIPELINE_READINESS.md#december-8-calibration-dataset).
+
+## Future layers
+
+1. **Digital Twin.** `backend/twin/manager.py` is reserved for twin-based scenario execution.
+2. **Energy Meter.** `backend/energy/meter.py` is reserved for measured energy costs.
+3. **Continuous Daemon.** Monitoring, incident detection and automatic repair are unimplemented.
+4. **API and Dashboard.** `backend/main.py`, `backend/api/routes.py` and
+   `frontend/src/App.tsx` are empty placeholders. The frontend package manifest
+   lists intended dependencies. There is no runnable InfraSage API or dashboard.
 
 ## Troubleshooting
 
@@ -122,10 +141,12 @@ Run the mathematical example without Docker:
 .venv/bin/python -m backend.diagnosis.example
 ```
 
-Run the automated tests:
+Run either command from the repository root with the virtual environment active.
+Both select the same suite through `pytest.ini`.
 
 ```bash
-.venv/bin/python -m pytest -q tests
+pytest
+python3 -m pytest
 ```
 
 - [Mathematical engine, assumptions and simulation commands](docs/MATHEMATICAL_ENGINE.md)

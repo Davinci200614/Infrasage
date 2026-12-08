@@ -10,8 +10,8 @@ if __package__ in (None, ''):
 from backend.diagnosis.catalogue_loader import CatalogueError, DEFAULT_CATALOGUE_DIR, load_catalogues
 
 
-def validate(base=DEFAULT_CATALOGUE_DIR):
-    catalogue = load_catalogues(base, research_mode=True)
+def validate(base=DEFAULT_CATALOGUE_DIR, *, probabilities_path=None):
+    catalogue = load_catalogues(base, research_mode=True, probabilities_path=probabilities_path)
     knowledge = catalogue.metadata['knowledge']
     tests = catalogue.metadata['tests']
     model = catalogue.metadata['model']
@@ -25,9 +25,10 @@ def validate(base=DEFAULT_CATALOGUE_DIR):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('directory', nargs='?', type=Path, default=DEFAULT_CATALOGUE_DIR)
+    parser.add_argument('--probabilities', type=Path, help='Validate an alternate model against the selected directory')
     args = parser.parse_args(argv)
     try:
-        validate(args.directory)
+        validate(args.directory, probabilities_path=args.probabilities)
     except (CatalogueError, PermissionError) as error:
         print(f'ERROR: {error}', file=sys.stderr)
         return 1

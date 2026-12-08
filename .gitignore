@@ -11,3 +11,7 @@ __pycache__/
 
 # Local cleanup audit inventory.
 /CLEANUP_MANIFEST.md
+
+# Local calibration traces and generated model.
+/experiments/data/p2-calibration-2026-12-08/
+/backend/diagnosis/generated/probabilities.calibrated.json

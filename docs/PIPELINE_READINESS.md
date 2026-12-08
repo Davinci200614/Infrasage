@@ -1,4 +1,7 @@
-# Pipeline readiness assessment — 15 November 2026
+# Pipeline readiness assessment
+
+The original assessment below records the 15 November 2026 launcher runs.
+The December 8 follow-up used the direct-engine experiment harness.
 
 The pipeline starts and collects real evidence, but it is **not ready for reliable
 automatic root-cause diagnosis**. These tests distinguish successful execution,
@@ -63,12 +66,10 @@ not accuracy estimates or evidence of reliability across environments.
    and handle cascading failures: Redis loss can also stop the worker. Preserve
    uncertainty about the initiating cause rather than assuming every symptom is
    an independent single failure.
-5. **Calibrate with repeated labeled experiments.** Collect repeated fault and
-   healthy runs with varied startup timing, failure duration, and environment.
-   Estimate and version likelihoods; evaluate on held-out runs. Measure false
-   alarms, correct diagnoses, abstentions, probe failures, and time to detection.
-   Do not lower the 95% threshold merely to make these examples produce a label.
-   The current probabilities and energy estimates are provisional.
+5. **Expand independent calibration coverage.** Offline likelihood estimation
+   and held-out replay are implemented. Collect unknown and wrong-endpoint
+   controls and repeat across deployments, images, startup timing and fault
+   duration. The live catalogue and energy estimates remain provisional.
 6. **Add an operational lifecycle.** Continuous checks, incident triggers,
    timestamped persisted investigation traces, bounded retry policy, service
    shutdown, and usable status summaries are needed for ongoing operation. Keep
@@ -89,6 +90,33 @@ not accuracy estimates or evidence of reliability across environments.
   as successful negative evidence.
 - Repeated held-out experiments meet agreed diagnosis/false-alarm/latency targets;
   no such production targets or validation currently exist.
+
+## December 8 calibration dataset
+
+The local dataset has six runs per scenario, all from one project and image
+set. All 24 investigations abstained and all restorations succeeded.
+
+| Scenario | Verified outcomes across six runs | Unavailable attempts | Recorded leader |
+| --- | --- | ---: | --- |
+| Healthy | Redis and worker running, PING healthy, TCP connected | 0 | `postgres_process_stopped`, 17.46% |
+| Redis stopped | Redis stopped ×6, worker stopped ×3 and running ×3, TCP timeout ×3 | 9 | `redis_process_stopped`, 64.95–73.50% |
+| Redis port unavailable | Redis and worker running, PING unreachable, TCP refused | 0 | `redis_service_degraded`, 91.54% |
+| Worker network interruption | Redis and worker running, PING healthy, TCP network unreachable | 0 | `worker_redis_network_failure`, 80.89% |
+
+The nine unavailable attempts were six Redis PINGs when Redis was stopped and
+three TCP probes when the worker was stopped. The other 87 attempts supplied
+admitted evidence. The harness recorded no skipped or failed attempts and no DNS
+errors. These direct-engine exports use `investigation.evidence_records` and
+`investigation.rejected_evidence`; launcher summary fields are absent.
+
+Three-fold replay ranked all 18 fault traces correctly with both catalogues.
+The provisional/fitted multiclass Brier scores were 0.059391/0.133061 and the
+log-loss values were 0.223429/0.385197. Both models abstained on all runs.
+There were no false-positive diagnoses on the six healthy controls. The dataset
+contains no unknown or wrong-endpoint runs. The fitted artifact updates 11 of
+300 likelihood distributions and remains offline. Repeated signatures within the
+same deployment limit what the held-out replay can establish.
+See the [estimator options](MATHEMATICAL_ENGINE.md#offline-likelihood-calibration).
 
 ## Reproduce
 

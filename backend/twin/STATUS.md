@@ -10,14 +10,36 @@ The combined unit tests and regression checks are recorded in
 checks remain explicitly unverified. No new accuracy or energy-saving claim follows
 from this merge.
 
-**Merge state — 2026-12-08 (working tree):** the branch was reconciled onto
-`main`. `backend/api/investigate.py`, `core/orchestrator.py`,
-`backend/twin/runner/*`, `backend/twin/scoring/aggregate.py`,
-`backend/twin/validation.py`, the lab compose files, `infrasage.sh`,
-`pytest.ini` and `tests/test_live_investigation.py` now match `main`. The branch
-keeps the 2 live tests in `tests.yaml` and the trimmed `requirements.txt`.
-`pytest` passes locally (441 tests, Docker stub, no daemon). The live lab was
-not rerun, so the 2 live tests still have no live record.
+**Merge state — 2026-12-08 (done):** the branch was reconciled onto `main`.
+`backend/api/investigate.py`, `core/orchestrator.py`, `backend/twin/runner/*`,
+`backend/twin/scoring/aggregate.py`, `backend/twin/validation.py`, the lab
+compose files, `infrasage.sh`, `pytest.ini` and `tests/test_live_investigation.py`
+match `main`. The branch keeps the 2 live tests in `tests.yaml` and the trimmed
+`requirements.txt`. `pytest -q` passes (449 tests).
+
+**Live lab record — 2026-12-08:** the stack ran from `lab/compose.twin.yaml` and
+`lab/docker-compose.infrasage.yml` as project `infrasage-lab`. `./test_twin.sh`
+passed: the baseline vote landed, `redis_process_stopped` was injected and
+reverted, run `redis_process_stopped-10000` has `lab_status: valid`, and the
+stack tore down with no residue. `investigate(LabTarget())` on the healthy
+stack returned:
+
+| Test | Outcome | Status | Latency |
+|---|---|---|---|
+| `redis_runtime_state` | `running` | `completed` | 0 ms |
+| `worker_runtime_state` | `running` | `completed` | 0 ms |
+| `worker_redis_connectivity` | `connected` | `completed` | 1024 ms |
+
+Both live tests now have a real lab record. The decision is `abstain` because
+`experiments/aggregates/likelihoods.json` is `{}` in this merge. The Phase 6 row
+below describes the pre-merge branch, not this state.
+
+Known limit: `_probe_config` in `backend/api/investigate.py` returns `None` when
+the Redis container has no network IP. A stopped Redis therefore removes
+`worker_redis_connectivity` from the investigation, and the fault run above
+records only the two runtime tests. Docker DNS may also fail to resolve a
+stopped service. Resolve this before the connectivity test is trusted to detect
+a stopped Redis.
 
 ---
 

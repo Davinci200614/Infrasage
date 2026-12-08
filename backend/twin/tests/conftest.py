@@ -35,6 +35,9 @@ class FakeDocker:
         self.process_stopped = False
         self.ps_format = "ndjson"
         self.psql_sees_votes = True
+        # Docker picks the subnet, so it is deliberately not the 172.18 default.
+        self.lab_ip = "192.168.240.2"
+        self.hosts_override = False
 
     def run(self, *args: str, timeout: float = 30):
         self.calls.append(args)
@@ -67,6 +70,16 @@ class FakeDocker:
         if head == "kill":
             self.process_stopped = "--signal=STOP" in args
             return "", 0
+        if head == "exec" and "getent" in args:
+            ip = "10.255.255.1" if self.hosts_override else self.lab_ip
+            return f"{ip} redis\n", 0
+        if head == "exec" and "cp" in args:
+            if args[-2].endswith(".bak"):
+                self.hosts_override = False
+            return "", 0
+        if head == "exec" and "sh" in args:
+            self.hosts_override = True
+            return "", 0
         if head == "exec" and "cat" in args:
             state = "T (stopped)" if self.process_stopped else "S (sleeping)"
             return f"State:\t{state}\n", 0
@@ -82,7 +95,7 @@ class FakeDocker:
                 return ("true" if self.running.get(service) else "false") + "\n", 0
             if len(args) >= 3 and args[1] == "-f" and "{{json" in args[2]:
                 # Return fake network config for network_connected verification
-                return json.dumps({"infrasage-lab_back-tier": {"IPAddress": "172.18.0.2"}}) + "\n", 0
+                return json.dumps({"infrasage-lab_back-tier": {"IPAddress": self.lab_ip}}) + "\n", 0
             service = _service_from_cid(args[-1])
             return ("true" if self.running.get(service) else "false") + "\n", 0
         if head == "compose":

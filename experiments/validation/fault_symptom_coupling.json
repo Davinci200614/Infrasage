@@ -2,8 +2,43 @@
   "check": "fault_symptom_coupling",
   "passed": false,
   "details": {
-    "status": "unverified",
-    "reason": "A test executing does not verify the fault's effect on vote propagation."
+    "expected_symptom": "votes stop reaching PostgreSQL",
+    "absence_seconds": 10.0,
+    "per_fault": {
+      "redis_process_stopped": {
+        "symptom": "vote stopped",
+        "recovered": true,
+        "injected_verified": true
+      },
+      "postgres_unavailable": {
+        "symptom": "vote stopped",
+        "recovered": true,
+        "injected_verified": true
+      },
+      "worker_process_stopped": {
+        "symptom": "vote stopped",
+        "recovered": true,
+        "injected_verified": true
+      },
+      "redis_network_unreachable": {
+        "symptom": "vote stopped",
+        "recovered": true,
+        "injected_verified": true
+      },
+      "connectivity_or_endpoint": {
+        "symptom": "vote still reached the database",
+        "recovered": true,
+        "injected_verified": true
+      },
+      "other_unknown": {
+        "symptom": "vote stopped",
+        "recovered": true,
+        "injected_verified": true
+      }
+    },
+    "misses": [
+      "connectivity_or_endpoint"
+    ]
   },
-  "timestamp": "2026-12-08T16:28:59.945056+00:00"
+  "timestamp": "2026-12-08T17:39:45.080867+00:00"
 }

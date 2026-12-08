@@ -33,6 +33,8 @@ After startup:
 1. Open the printed **Vote** URL and choose an option.
 2. Open the printed **Result** URL to see the votes.
 3. Read the investigation JSON in the terminal for the checks, evidence and result.
+   The launcher also saves each run under `experiments/data/phase2c/`, and its
+   `artifact_path` gives the file.
 4. Run `./infrasage.sh investigate` whenever you want another diagnostic run.
 
 Running `./infrasage.sh` with no arguments is the same as `./infrasage.sh start`.

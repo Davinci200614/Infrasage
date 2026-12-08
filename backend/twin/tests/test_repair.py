@@ -60,3 +60,18 @@ def test_validator_import_works():
     from backend.twin.repair.validator import validate_repair, RepairError
     assert validate_repair is not None
     assert RepairError is not None
+
+
+def test_dns_correct_accepts_the_actual_subnet(lab_env):
+    """Docker picks the subnet, so the check must not assume the 172.18 range."""
+    result = validator.run_verification(
+        "dns_correct", {"worker_cid": "cid-worker", "redis_cid": "cid-redis"})
+    assert result["ok"] is True
+
+
+def test_dns_correct_rejects_the_overridden_address(lab_env):
+    lab_env.hosts_override = True
+    result = validator.run_verification(
+        "dns_correct", {"worker_cid": "cid-worker", "redis_cid": "cid-redis"})
+    assert result["ok"] is False
+    assert "10.255.255.1" in result["reason"]

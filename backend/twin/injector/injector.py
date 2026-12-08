@@ -105,6 +105,23 @@ def _revert_network_partition(fault: dict, project: str) -> tuple[str, str]:
     raise RuntimeError("Network partition revert verification failed: worker not reconnected to back-tier")
 
 
+def _lab_network_ip(service: str, project: str) -> str:
+    """The service's address on its own Compose network, whatever subnet Docker chose."""
+    import json
+
+    cid = container(service, project)
+    proc = _check(docker.run("inspect", "-f", "{{json .NetworkSettings.Networks}}", cid),
+                  f"inspect {service} networks")
+    try:
+        networks = json.loads(proc.stdout)
+    except ValueError:
+        raise RuntimeError(f"could not read {service} networks") from None
+    for name, settings in networks.items():
+        if name.startswith(f"{project}_") and (settings or {}).get("IPAddress"):
+            return settings["IPAddress"]
+    raise RuntimeError(f"{service} has no address on the lab network")
+
+
 def _apply_dns_override(fault: dict, project: str) -> tuple[str, str]:
     """Override /etc/hosts in worker to point redis to wrong IP."""
     worker_cid = container("worker", project)
@@ -128,9 +145,10 @@ def _revert_dns_override(fault: dict, project: str) -> tuple[str, str]:
     reverted_at = _now()
     _check(docker.run("exec", worker_cid, "cp", "/etc/hosts.infrasage.bak", "/etc/hosts", timeout=_timeout()),
            "restore /etc/hosts")
-    # Verify: redis should resolve to correct IP again
+    # Verify: redis should resolve to its real lab address again.
+    expected_ip = _lab_network_ip("redis", project)
     proc = docker.run("exec", worker_cid, "getent", "hosts", "redis", timeout=_timeout())
-    if proc.returncode == 0 and "172.18." in proc.stdout:  # Compose internal IP range
+    if proc.returncode == 0 and expected_ip in proc.stdout.split():
         return reverted_at, worker_cid
     raise RuntimeError("DNS override revert verification failed: redis not restored to correct IP")
 

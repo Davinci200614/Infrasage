@@ -1,9 +1,11 @@
 {
   "check": "isolation",
-  "passed": false,
+  "passed": true,
   "details": {
-    "status": "unverified",
-    "reason": "Cross-container reachability and diagnostic log leakage need runtime checks."
+    "non_loopback_bindings": [],
+    "foreign_containers_on_lab_networks": [],
+    "ground_truth_fields_in_diagnosis": [],
+    "decision": "abstain"
   },
-  "timestamp": "2026-12-08T16:28:59.945157+00:00"
+  "timestamp": "2026-12-08T17:23:59.131661+00:00"
 }

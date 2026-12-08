@@ -51,6 +51,14 @@ def test_chaos_revert_resumes_the_process(lab_env):
     assert lab_env.process_stopped is False
 
 
+def test_dns_revert_uses_the_actual_redis_address(lab_env):
+    """Docker picks the subnet, so revert must not assume the 172.18 range."""
+    assert injector.apply("connectivity_or_endpoint")["status"] == "verified"
+    result = injector.revert("connectivity_or_endpoint")
+    assert result["status"] == "verified"
+    assert lab_env.hosts_override is False
+
+
 def test_unknown_fault_is_refused():
     try:
         injector.apply("not_in_the_catalogue")

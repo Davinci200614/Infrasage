@@ -66,6 +66,23 @@ def run_repair_action(action: dict, context: dict) -> dict:
     return {"method": method, "status": "completed", "verification": verification, "verified": True}
 
 
+def _redis_lab_ip(redis_cid: str) -> str | None:
+    """Redis's address on its own Compose network, whatever subnet Docker chose."""
+    import json
+
+    proc = docker.run("inspect", "-f", "{{json .NetworkSettings.Networks}}", redis_cid)
+    if proc.returncode != 0:
+        return None
+    try:
+        networks = json.loads(proc.stdout)
+    except json.JSONDecodeError:
+        return None
+    for name, settings in networks.items():
+        if name.startswith(f"{LAB_PROJECT}_") and (settings or {}).get("IPAddress"):
+            return settings["IPAddress"]
+    return None
+
+
 def run_verification(verification: str, context: dict) -> dict:
     """Run a verification check."""
     if verification == "service_running":
@@ -94,14 +111,18 @@ def run_verification(verification: str, context: dict) -> dict:
 
     elif verification == "dns_correct":
         worker_cid = context.get("worker_cid")
-        if not worker_cid:
-            return {"ok": False, "reason": "no worker_cid for dns_correct"}
+        redis_cid = context.get("redis_cid")
+        if not worker_cid or not redis_cid:
+            return {"ok": False, "reason": "no worker_cid/redis_cid for dns_correct"}
+        expected_ip = _redis_lab_ip(redis_cid)
+        if expected_ip is None:
+            return {"ok": False, "reason": "could not read the redis lab address"}
         proc = docker.run("exec", worker_cid, "getent", "hosts", "redis")
         if proc.returncode != 0:
             return {"ok": False, "reason": "getent hosts redis failed"}
-        # Check that redis resolves to correct IP (not the overridden one)
-        return {"ok": "172.18.0.3" in proc.stdout or "172.18.0." in proc.stdout,
-                "reason": f"redis DNS not correct: {proc.stdout}"}
+        okay = expected_ip in proc.stdout.split()
+        return {"ok": okay,
+                "reason": None if okay else f"redis DNS not correct: {proc.stdout.strip()}"}
 
     else:
         return {"ok": False, "reason": f"unknown verification: {verification}"}

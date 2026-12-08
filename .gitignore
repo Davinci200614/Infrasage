@@ -7,6 +7,7 @@
 experiments/runs/
 experiments/aggregates/
 experiments/ground_truth/
+experiments/data/
 
 # Python
 .venv/

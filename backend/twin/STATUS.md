@@ -51,17 +51,26 @@ and the investigation ran the three live checks: Redis `running`, worker
 abstained with "no remaining usable tests". `start` restored the vote path.
 `stop` removed the demo lab, its volumes and the manifest.
 
-**Twin self-validation — 2026-12-08:** 5 of 7 checks pass.
+**Twin self-validation — 2026-12-08:** 6 of 7 checks pass.
 - Pass: reproducibility (5 runs), reset correctness, injection verification
-  (6 faults × 3 attempts), label separation, seed determinism.
-- Fail by design: fault-symptom coupling and isolation. No runtime check exists,
-  so the suite records "unverified" instead of a guess.
+  (6 faults × 3 attempts), isolation, label separation, seed determinism.
+- Fail with a recorded miss: fault-symptom coupling. Five faults stop votes
+  reaching PostgreSQL and recover after the revert. `connectivity_or_endpoint`
+  does not: the worker opens one Redis connection at startup and only re-resolves
+  when that connection drops, so a DNS override cannot break an open connection.
+  The check reports the miss and does not weaken its criterion. Fixing the fault
+  needs a worker restart or a different injection, which is a catalogue change.
+
+Isolation is now a runtime check. It inspects every published port (loopback
+only), every container on a lab network (project-owned only), and one live
+diagnosis (no ground-truth field).
 
 The first suite run failed reproducibility because fixed validation run IDs hit
 the write-once ground-truth store. Run IDs now carry a timestamp. It also failed
 `other_unknown` because the chaos check started a new `docker exec` process
-instead of reading the stopped PID 1. Both are fixed. Results are in
-`experiments/validation/`.
+instead of reading the stopped PID 1. Both are fixed. The DNS revert and the
+repair `dns_correct` check assumed the `172.18.` subnet; they now compare with
+Redis's real lab address. Results are in `experiments/validation/`.
 
 ---
 

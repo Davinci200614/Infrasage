@@ -2,6 +2,7 @@
 """Research-only live investigation using the existing lifecycle and planner."""
 import argparse
 from dataclasses import asdict
+from datetime import datetime, timezone
 import json
 from pathlib import Path
 import sys
@@ -13,6 +14,9 @@ from backend.core.collector_manager import CollectorManager
 from backend.core.orchestrator import LiveInvestigationConfig, StoppingConfig, run_live_investigation
 from backend.diagnosis.catalogue_loader import load_catalogues
 from backend.optimization.planner import DiagnosticPolicy
+
+
+OUTPUT_DIR = Path(__file__).resolve().parents[1] / 'experiments' / 'data' / 'phase2c'
 
 
 def main(argv=None):
@@ -52,9 +56,15 @@ def main(argv=None):
         result = run_live_investigation(loaded, manager, config, policy,
                                        StoppingConfig(confidence_threshold=args.confidence,
                                                       max_tests=args.max_tests, max_energy_joules=args.max_energy))
-        print(json.dumps({'mode': 'research/bootstrap; uncalibrated probabilities and illustrative estimated costs',
-                          'model': {k: loaded.metadata['model'][k] for k in ('model_id', 'version', 'status')},
-                          'investigation': asdict(result)}, default=str, indent=2, allow_nan=False))
+        payload = {'mode': 'research/bootstrap; uncalibrated probabilities and illustrative estimated costs',
+                   'model': {k: loaded.metadata['model'][k] for k in ('model_id', 'version', 'status')},
+                   'investigation': asdict(result)}
+        OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+        path = OUTPUT_DIR / f"investigation-{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')}.json"
+        payload['artifact_path'] = str(path)
+        text = json.dumps(payload, default=str, indent=2, allow_nan=False)
+        path.write_text(text + '\n')
+        print(text)
         # ABSTAIN is a valid lifecycle result; operational failures remain in trace.
         return 0
     except Exception as error:

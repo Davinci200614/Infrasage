@@ -76,6 +76,28 @@ def residue() -> dict[str, list[str]]:
     return found
 
 
+def submit_and_confirm(vote: str, voter: str, target: str | None = None,
+                       timeout: float | None = None) -> tuple[bool, str | None]:
+    """Submit one vote and report whether its row reaches PostgreSQL."""
+    target = target or WORKLOAD["target"]
+    try:
+        submit(vote, voter, target)
+    except OSError as exc:
+        return False, f"vote submission failed: {exc}"
+
+    deadline = time.monotonic() + (timeout or TIMEOUTS["baseline_vote"])
+    sql = f"select vote from votes where id = '{voter}'"
+    while time.monotonic() < deadline:
+        row = docker.run(
+            *COMPOSE, "exec", "-T", "db", "psql", "-U", "postgres", "-d", "postgres", "-tAc", sql,
+            timeout=TIMEOUTS["injection_verify"],
+        )
+        if row.returncode == 0 and row.stdout.strip() == vote:
+            return True, None
+        time.sleep(0.5)
+    return False, f"vote {voter} never reached the database"
+
+
 def check_baseline(target: str | None = None, timeout: float | None = None) -> dict:
     """Steady state before injection (guide §5.3). Returns ``{"ok", "reason", ...}``."""
     states = service_states()
@@ -93,22 +115,8 @@ def check_baseline(target: str | None = None, timeout: float | None = None) -> d
 
     # The result UI renders counts over socket.io, so the `votes` row is the proof
     # that the test vote crossed vote -> redis -> worker -> db (what `result` reads).
-    vote = "a"
     voter = f"baseline-{uuid4().hex}"
-    target = target or WORKLOAD["target"]
-    try:
-        submit(vote, voter, target)
-    except OSError as exc:
-        return {"ok": False, "reason": f"vote submission failed: {exc}"}
-
-    deadline = time.monotonic() + (timeout or TIMEOUTS["baseline_vote"])
-    sql = f"select vote from votes where id = '{voter}'"
-    while time.monotonic() < deadline:
-        row = docker.run(
-            *COMPOSE, "exec", "-T", "db", "psql", "-U", "postgres", "-d", "postgres", "-tAc", sql,
-            timeout=TIMEOUTS["injection_verify"],
-        )
-        if row.returncode == 0 and row.stdout.strip() == vote:
-            return {"ok": True, "reason": None, "voter_id": voter}
-        time.sleep(0.5)
-    return {"ok": False, "reason": f"vote {voter} never reached the database"}
+    ok, reason = submit_and_confirm("a", voter, target, timeout)
+    if ok:
+        return {"ok": True, "reason": None, "voter_id": voter}
+    return {"ok": False, "reason": reason}

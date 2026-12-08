@@ -1,4 +1,5 @@
-"""Offline checks for the LLM tool registry: schemas, validation and wrapper wiring."""
+"""Offline checks for the LLM tool registry: schemas, validation and inference-tool wiring."""
+from concurrent.futures import ThreadPoolExecutor
 import json
 from unittest.mock import MagicMock, Mock
 
@@ -6,14 +7,21 @@ import pytest
 
 from backend.core.models import Decision
 from backend.daemon.incidents import append_incident
-from backend.tools import registry
+from backend.tools import diagnosis, incident_tools, lab_access, registry
 from backend.tools.schemas import PROBE_SERVICES
+from backend.tools.store import INVESTIGATIONS, InvestigationStore
 from lab.voting_app_diagnostics import CollectorManager, OPERATIONS
-from scripts import demo_live_investigation
-from tests.test_live_investigation import HELPER, PING, RID, RUNTIME, TCP, WID, WORKER, raw_result
+from lab import investigation_service
+from lab import voting_app_diagnostics as diagnostics_module
+from tests.test_live_investigation import (
+    EXTENDED_ARGS, HELPER, PING, RID, RUNTIME, TCP, WID, WORKER, extended_raw, raw_result,
+)
 
 PROBE_ARGS = ['--redis-id', RID, '--worker-id', WID, '--redis-host', 'redis',
-              '--redis-port', '6379', '--helper-image', HELPER]
+              '--redis-port', '6379', '--helper-image', HELPER, *EXTENDED_ARGS]
+TOOL_NAMES = ['list_services', 'inspect_service', 'get_logs', 'get_recent_events', 'test_connectivity',
+              'run_probe', 'run_investigation', 'get_investigation', 'list_incidents', 'get_incident',
+              'explain_hypothesis']
 
 
 def walk(node):
@@ -26,26 +34,30 @@ def walk(node):
             yield from walk(value)
 
 
+def tool_parameters(name):
+    return next(t['function']['parameters'] for t in registry.openai_tools() if t['function']['name'] == name)
+
+
 @pytest.fixture(autouse=True)
-def isolated_incidents(tmp_path, monkeypatch):
-    """Never read the real daemon incident log from tests."""
+def isolated_state(tmp_path, monkeypatch):
+    """Never read the real daemon incident log, and start with an empty investigation store."""
     path = tmp_path / 'daemon' / 'incidents.jsonl'
-    monkeypatch.setattr(registry, 'INCIDENTS_PATH', path)
-    monkeypatch.setattr(registry, '_last_investigation', None)
-    return path
+    monkeypatch.setattr(incident_tools, 'INCIDENTS_PATH', path)
+    INVESTIGATIONS.clear()
+    yield path
+    INVESTIGATIONS.clear()
 
 
 @pytest.fixture
 def lab_env(tmp_path, monkeypatch):
     manifest = tmp_path / 'manifest.json'
     manifest.write_text('{}')
-    monkeypatch.setattr(registry, 'MANIFEST_PATH', manifest)
+    monkeypatch.setattr(lab_access, 'MANIFEST_PATH', manifest)
     client = MagicMock()
-    monkeypatch.setattr(registry.docker, 'from_env', lambda **kwargs: client)
+    monkeypatch.setattr(lab_access.docker, 'from_env', lambda **kwargs: client)
     lab = MagicMock()
-    monkeypatch.setattr(registry, 'VotingAppLab', lambda *args: lab)
-    monkeypatch.setattr(registry, 'resolve_investigation_args', lambda lab, client: (list(PROBE_ARGS), None))
-    monkeypatch.setattr(registry, '_last_investigation', None)
+    monkeypatch.setattr(lab_access, 'VotingAppLab', lambda *args: lab)
+    monkeypatch.setattr(diagnosis, 'resolve_investigation_args', lambda lab, client: (list(PROBE_ARGS), None))
     return client, lab
 
 
@@ -62,48 +74,67 @@ def outcomes(monkeypatch):
             calls.append(test.identifier)
             return raw_result(test.identifier, scripted.get(test.identifier))
         manager.execute_investigation_test = Mock(side_effect=execute)
+        manager._docker = lambda **kwargs: None
         return manager
 
-    monkeypatch.setattr(registry, 'CollectorManager', scripted_manager)
-    monkeypatch.setattr(demo_live_investigation, 'CollectorManager', scripted_manager)
+    def extended(test_id, collector, context, deadline_at):
+        calls.append(test_id)
+        return extended_raw(test_id, scripted, context)
+
+    monkeypatch.setattr(diagnostics_module, 'execute_probe', extended)
+    monkeypatch.setattr(diagnosis, 'CollectorManager', scripted_manager)
+    monkeypatch.setattr(investigation_service, 'CollectorManager', scripted_manager)
     return scripted, calls
 
 
 def test_schema_export_is_openai_and_ollama_compatible():
     tools = registry.openai_tools()
-    assert [t['function']['name'] for t in tools] == [
-        'get_lab_status', 'run_probe', 'run_investigation', 'explain_trace_or_catalogue']
+    assert [t['function']['name'] for t in tools] == TOOL_NAMES
     for tool in tools:
         assert tool['type'] == 'function'
+        assert len(tool['function']['description']) > 60
         parameters = tool['function']['parameters']
         assert parameters['type'] == 'object' and parameters['additionalProperties'] is False
         assert not any(isinstance(n, dict) and ('$ref' in n or '$defs' in n) for n in walk(parameters))
-    investigation = tools[2]['function']['parameters']['properties']
+    investigation = tool_parameters('run_investigation')['properties']
     assert investigation['confidence_threshold']['default'] == 0.80
-    assert investigation['max_attempts']['default'] == 5
+    assert investigation['max_attempts']['default'] == 8
     assert investigation['policy']['default'] == 'ratio'
+    assert tool_parameters('run_probe')['required'] == ['probe_name']
+    assert {spec.layer for spec in registry.TOOL_REGISTRY.values()} == {'evidence', 'inference'}
     json.dumps(tools)
 
 
+def test_removed_tools_are_unknown():
+    for name in ('get_lab_status', 'explain_trace_or_catalogue'):
+        assert registry.dispatch(name, {}).error == f'Unknown tool: {name}'
+
+
 def test_probe_literals_match_adapter_operations():
-    assert set(PROBE_SERVICES) == set(OPERATIONS)
-    probe_enum = registry.openai_tools()[1]['function']['parameters']['properties']['probe_name']['enum']
-    assert set(probe_enum) == set(OPERATIONS)
+    from lab.voting_app_probes import EXTENDED_PROBES
+    live = set(OPERATIONS) | set(EXTENDED_PROBES)
+    assert set(PROBE_SERVICES) == live
+    assert set(tool_parameters('run_probe')['properties']['probe_name']['enum']) == live
+    assert {PROBE_SERVICES[test_id] for test_id in EXTENDED_PROBES} <= {'db', 'redis', 'result', 'vote', 'worker'}
 
 
 @pytest.mark.parametrize('name,arguments', [
-    ('run_probe', {'probe_name': 'postgres_runtime_state', 'target_service': 'redis'}),
+    ('run_probe', {'probe_name': 'postgres_connection_saturation'}),
     ('run_probe', {'probe_name': TCP, 'target_service': 'redis'}),
-    ('run_probe', {'probe_name': RUNTIME}),
+    ('run_probe', {}),
     ('run_investigation', {'confidence_threshold': 0}),
     ('run_investigation', {'confidence_threshold': 1.5}),
     ('run_investigation', {'max_attempts': -1}),
     ('run_investigation', {'max_attempts': True}),
-    ('run_investigation', {'max_attempts': 11}),
+    ('run_investigation', {'max_attempts': 21}),
     ('run_investigation', {'policy': 'random'}),
     ('run_investigation', {'unexpected': 1}),
-    ('get_lab_status', {'verbose': True}),
-    ('explain_trace_or_catalogue', {'hypothesis_id': 'Bad Id'}),
+    ('list_services', {'verbose': True}),
+    ('explain_hypothesis', {'hypothesis_id': 'Bad Id'}),
+    ('get_investigation', {'investigation_id': 'not-hex'}),
+    ('get_incident', {'incident_id': '../etc/passwd'}),
+    ('list_incidents', {'limit': 0}),
+    ('list_incidents', {'limit': 51}),
     ('run_investigation', '{not json'),
     ('run_investigation', '[1, 2]'),
 ])
@@ -120,14 +151,14 @@ def test_unknown_tool_is_reported():
 
 
 def test_missing_manifest_and_docker_failure_are_data(tmp_path, monkeypatch):
-    monkeypatch.setattr(registry, 'MANIFEST_PATH', tmp_path / 'absent.json')
-    result = registry.dispatch('get_lab_status', '{}')
+    monkeypatch.setattr(lab_access, 'MANIFEST_PATH', tmp_path / 'absent.json')
+    result = registry.dispatch('list_services', '{}')
     assert not result.ok and 'No Voting App manifest' in result.error
     (tmp_path / 'absent.json').write_text('{}')
 
     def unavailable(**kwargs):
-        raise registry.docker.errors.DockerException('Docker unavailable')
-    monkeypatch.setattr(registry.docker, 'from_env', unavailable)
+        raise lab_access.docker.errors.DockerException('Docker unavailable')
+    monkeypatch.setattr(lab_access.docker, 'from_env', unavailable)
     result = registry.dispatch('run_investigation', None)
     assert not result.ok and 'Docker unavailable' in result.error
 
@@ -135,20 +166,8 @@ def test_missing_manifest_and_docker_failure_are_data(tmp_path, monkeypatch):
 def test_ownership_failure_closes_client(lab_env):
     client, lab = lab_env
     lab.validate_resources.side_effect = ValueError('ownership mismatch')
-    result = registry.dispatch('get_lab_status', {})
+    result = registry.dispatch('list_services', {})
     assert not result.ok and 'ownership mismatch' in result.error
-    client.close.assert_called_once()
-
-
-def test_get_lab_status_reports_services_and_urls(lab_env):
-    client, lab = lab_env
-    lab.manifest = {'services': {'redis': 'r', 'vote': 'v', 'result': 'x'}}
-    states = {'redis': 'running', 'vote': 'running', 'result': 'exited'}
-    lab.owned_container.side_effect = lambda name: MagicMock(status=states[name])
-    lab.service_url.return_value = 'http://127.0.0.1:8080'
-    result = registry.dispatch('get_lab_status')
-    assert result.ok
-    assert result.data == {'services': states, 'urls': {'vote': 'http://127.0.0.1:8080', 'result': None}}
     client.close.assert_called_once()
 
 
@@ -156,38 +175,55 @@ def test_get_lab_status_reports_services_and_urls(lab_env):
 def test_run_probe_executes_exactly_one_test(probe, service, lab_env, outcomes):
     scripted, calls = outcomes
     scripted[PING] = 'healthy'
-    result = registry.dispatch('run_probe', {'probe_name': probe, 'target_service': service})
+    result = registry.dispatch('run_probe', {'probe_name': probe})
     assert result.ok, result.error
     assert calls == [probe]
+    assert result.data['target_service'] == service
     assert result.data['admitted'] is True
     assert result.data['observation']['test_identifier'] == probe
     assert 'decision' not in result.data
+    assert registry.dispatch('run_probe', {'probe_name': probe, 'target_service': service}).ok
 
 
 def test_run_probe_reports_runtime_only_tcp_skip(lab_env, monkeypatch, outcomes):
     _, calls = outcomes
     reason = 'Redis has no current IP on its owned network.'
-    monkeypatch.setattr(registry, 'resolve_investigation_args', lambda lab, client: (
+    monkeypatch.setattr(diagnosis, 'resolve_investigation_args', lambda lab, client: (
         ['--redis-id', RID, '--worker-id', WID, '--runtime-only', '--tcp-skip-reason', reason], reason))
-    result = registry.dispatch('run_probe', {'probe_name': TCP, 'target_service': 'worker'})
+    result = registry.dispatch('run_probe', {'probe_name': TCP})
     assert not result.ok and reason in result.error
     assert calls == []
 
 
 def test_run_investigation_defaults_diagnose_worker_network_fault(lab_env, outcomes):
     scripted, calls = outcomes
-    scripted.update({PING: 'healthy', TCP: 'network_unreachable'})
+    scripted.update({PING: 'healthy', TCP: 'network_unreachable', 'worker_network_attachment': 'redis_tier_detached'})
     result = registry.dispatch('run_investigation', {})
     assert result.ok, result.error
-    assert result.data['stopping'] == {'max_attempts': 5, 'confidence_threshold': 0.8, 'policy': 'ratio'}
-    assert TCP in calls
+    assert result.data['stopping'] == {'max_attempts': 8, 'confidence_threshold': 0.8, 'policy': 'ratio'}
+    assert TCP in calls or 'worker_network_attachment' in calls
     assert result.data['decision'] == Decision.DIAGNOSED
     assert result.data['diagnosed_hypothesis'] == 'worker_redis_network_failure'
+    assert result.warnings == []
+    identifier = result.data['investigation_id']
 
-    explained = registry.dispatch('explain_trace_or_catalogue', {})
-    assert explained.ok and explained.data['source'] == 'last_investigation'
-    assert [step['test_id'] for step in explained.data['steps']] == calls
-    assert explained.data['steps'][-1]['leader_after']['hypothesis'] == 'worker_redis_network_failure'
+    for arguments in ({}, {'investigation_id': identifier}):
+        explained = registry.dispatch('get_investigation', arguments)
+        assert explained.ok and explained.data['source'] == 'investigation'
+        assert explained.data['investigation_id'] == identifier
+        assert [step['test_id'] for step in explained.data['steps']] == calls
+        assert explained.data['steps'][-1]['leader_after']['hypothesis'] == 'worker_redis_network_failure'
+    assert registry.last_investigation_explanation()['investigation_id'] == identifier
+
+
+def test_run_investigation_warns_when_tcp_is_skipped(lab_env, monkeypatch, outcomes):
+    reason = 'Redis has no current IP on its owned network.'
+    monkeypatch.setattr(diagnosis, 'resolve_investigation_args', lambda lab, client: (
+        ['--redis-id', RID, '--worker-id', WID, '--runtime-only', '--tcp-skip-reason', reason], reason))
+    result = registry.dispatch('run_investigation', {})
+    assert result.ok, result.error
+    assert result.warnings == [f'worker_redis_connectivity skipped: {reason}']
+    assert '_warnings' not in result.data
 
 
 def test_run_investigation_overrides_reach_stopping(lab_env, outcomes):
@@ -202,55 +238,111 @@ def test_run_investigation_overrides_reach_stopping(lab_env, outcomes):
     assert result.data['decision'] == Decision.ABSTAIN
 
 
-def test_explain_without_trace_lists_catalogue(lab_env):
-    result = registry.dispatch('explain_trace_or_catalogue', {})
+def test_get_investigation_without_runs_or_unknown_id_is_an_error():
+    assert 'call run_investigation first' in registry.dispatch('get_investigation', {}).error
+    assert 'Unknown or expired' in registry.dispatch('get_investigation', {'investigation_id': 'a' * 12}).error
+    assert registry.last_investigation_explanation() is None
+
+
+def test_store_evicts_oldest_and_is_thread_safe():
+    store = InvestigationStore(capacity=3)
+    ids = [store.put({'n': n}) for n in range(5)]
+    assert len(store) == 3
+    assert store.get(ids[0]) is None and store.get(ids[1]) is None
+    assert store.latest() == (ids[4], {'n': 4})
+    concurrent = InvestigationStore(capacity=20)
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        identifiers = list(pool.map(lambda n: concurrent.put({'n': n}), range(200)))
+    assert len(set(identifiers)) == 200 and len(concurrent) == 20
+    with pytest.raises(ValueError):
+        InvestigationStore(capacity=0)
+
+
+def test_explain_hypothesis_lists_catalogue_with_observability():
+    result = registry.dispatch('explain_hypothesis', {})
     assert result.ok and result.data['source'] == 'catalogue'
-    assert len(result.data['hypotheses']) == 15
+    rows = {row['id']: row for row in result.data['hypotheses']}
+    assert len(rows) == 16
+    # Every hypothesis, including the healthy baseline, now has a live probe that can support it.
+    assert all(row['observable_live'] for row in rows.values())
+    assert rows['no_fault']['prior'] == pytest.approx(0.2, abs=1e-4)
 
 
-DAEMON_TRACE = {'source': 'last_investigation', 'decision': 'DIAGNOSED', 'reason': 'confidence threshold reached',
+def test_observability_threshold_flags_a_hypothesis_no_live_probe_separates(monkeypatch):
+    monkeypatch.setattr(diagnosis, 'LIVE_PROBES', ('redis_runtime_state',))
+    loaded = diagnosis._catalogue()
+    assert diagnosis._observability(loaded, 'redis_process_stopped')[1] is True
+    assert diagnosis._observability(loaded, 'host_disk_pressure')[1] is False
+    assert diagnosis._observability(loaded, 'no_fault')[1] is True
+
+
+def test_explain_known_and_unknown_hypothesis():
+    result = registry.dispatch('explain_hypothesis', {'hypothesis_id': 'worker_redis_network_failure'})
+    assert result.ok
+    assert set(result.data['likelihoods']) == set(diagnosis.LIVE_PROBES)
+    assert result.data['expected_live_signature']['worker_network_attachment']['outcome'] == 'redis_tier_detached'
+    row = diagnosis._catalogue().tests[TCP].likelihoods['worker_redis_network_failure']
+    assert result.data['likelihoods'][TCP]['network_unreachable'] == pytest.approx(row['network_unreachable'])
+    assert row['network_unreachable'] > 0.5
+    assert result.data['knowledge']['component']
+    assert result.data['expected_live_signature'][TCP]['outcome'] == 'network_unreachable'
+    assert result.data['observable_live'] is True
+    assert any(rel['test_id'] == TCP and rel['live'] for rel in result.data['relationships'])
+    missing = registry.dispatch('explain_hypothesis', {'hypothesis_id': 'not_a_hypothesis'})
+    assert not missing.ok and 'Unknown hypothesis' in missing.error
+
+
+DAEMON_TRACE = {'source': 'investigation', 'decision': 'DIAGNOSED', 'reason': 'confidence threshold reached',
                 'diagnosed_hypothesis': 'worker_redis_network_failure', 'stopping': {}, 'steps': [
                     {'test_id': TCP, 'status': 'completed', 'outcome': 'network_unreachable',
                      'leader_after': {'hypothesis': 'worker_redis_network_failure', 'posterior': .81}}],
                 'skipped_checks': [], 'failed_checks': []}
+NEW_ID = 'ab' * 16
 
 
-def test_explain_falls_back_to_latest_daemon_incident(isolated_incidents):
-    append_incident({'timestamp': 'older', 'trace': {**DAEMON_TRACE, 'decision': 'ABSTAIN'}}, isolated_incidents)
-    append_incident({'timestamp': '2026-12-08T14:00:00+00:00', 'trace': DAEMON_TRACE,
-                     'trigger_event': {'reason': 'docker_event', 'degraded': {'worker': ['detached=redis-tier']}}},
-                    isolated_incidents)
-    with isolated_incidents.open('a') as handle:
+def write_incidents(path):
+    append_incident({'timestamp': 'older', 'trace': {**DAEMON_TRACE, 'decision': 'ABSTAIN'},
+                     'investigation_result': {'ok': True, 'data': {'decision': 'ABSTAIN'}}}, path)
+    append_incident({'incident_id': NEW_ID, 'timestamp': '2026-12-08T14:00:00+00:00', 'trace': DAEMON_TRACE,
+                     'trigger_event': {'reason': 'docker_event', 'degraded': {'worker': ['detached=redis-tier']},
+                                       'events': [{'action': 'disconnect'}]},
+                     'investigation_result': {'ok': True, 'data': {
+                         'decision': 'DIAGNOSED', 'diagnosed_hypothesis': 'worker_redis_network_failure'}}}, path)
+    with path.open('a') as handle:
         handle.write('{"timestamp": "truncated by a cra')
-    result = registry.dispatch('explain_trace_or_catalogue', {})
-    assert result.ok
-    assert result.data['source'] == 'daemon_incident'
-    assert result.data['incident_at'] == '2026-12-08T14:00:00+00:00'
-    assert result.data['trigger_reason'] == 'docker_event'
-    assert result.data['decision'] == 'DIAGNOSED'
-    assert result.data['steps'][0]['outcome'] == 'network_unreachable'
 
 
-def test_in_memory_trace_takes_priority_over_daemon_incident(lab_env, outcomes, isolated_incidents):
-    append_incident({'timestamp': 't', 'trace': DAEMON_TRACE}, isolated_incidents)
-    assert registry.dispatch('run_investigation', {}).ok
-    result = registry.dispatch('explain_trace_or_catalogue', {})
-    assert result.data['source'] == 'last_investigation'
-    assert registry.last_investigation_explanation()['source'] == 'last_investigation'
+def test_list_incidents_newest_first_with_legacy_ids(isolated_state):
+    assert registry.dispatch('list_incidents', {}).data == {'total': 0, 'incidents': []}
+    write_incidents(isolated_state)
+    result = registry.dispatch('list_incidents', {})
+    assert result.ok and result.data['total'] == 2
+    assert [row['incident_id'] for row in result.data['incidents']] == [NEW_ID, 'line-1']
+    assert result.data['incidents'][0]['diagnosed_hypothesis'] == 'worker_redis_network_failure'
+    assert len(registry.dispatch('list_incidents', {'limit': 1}).data['incidents']) == 1
 
 
-def test_incident_without_trace_falls_back_to_catalogue(isolated_incidents):
-    append_incident({'timestamp': 't', 'trace': None}, isolated_incidents)
-    result = registry.dispatch('explain_trace_or_catalogue', {})
-    assert result.ok and result.data['source'] == 'catalogue'
-    assert registry.last_investigation_explanation() is None
+def test_get_incident_latest_by_id_and_errors(isolated_state):
+    assert 'No daemon incidents' in registry.dispatch('get_incident', {}).error
+    write_incidents(isolated_state)
+    latest = registry.dispatch('get_incident', {})
+    assert latest.ok
+    assert latest.data['source'] == 'daemon_incident'
+    assert latest.data['incident_id'] == NEW_ID
+    assert latest.data['incident_at'] == '2026-12-08T14:00:00+00:00'
+    assert latest.data['trigger_reason'] == 'docker_event'
+    assert latest.data['decision'] == 'DIAGNOSED'
+    assert latest.data['steps'][0]['outcome'] == 'network_unreachable'
+    assert latest.data['events'] == [{'action': 'disconnect'}]
+    legacy = registry.dispatch('get_incident', {'incident_id': 'line-1'})
+    assert legacy.ok and legacy.data['decision'] == 'ABSTAIN'
+    assert 'Unknown incident' in registry.dispatch('get_incident', {'incident_id': 'cd' * 16}).error
 
 
-def test_explain_known_and_unknown_hypothesis(lab_env):
-    result = registry.dispatch('explain_trace_or_catalogue', {'hypothesis_id': 'worker_redis_network_failure'})
-    assert result.ok
-    assert set(result.data['likelihoods']) == set(OPERATIONS)
-    assert result.data['likelihoods'][TCP]['network_unreachable'] == pytest.approx(0.6)
-    assert result.data['knowledge']['component']
-    missing = registry.dispatch('explain_trace_or_catalogue', {'hypothesis_id': 'not_a_hypothesis'})
-    assert not missing.ok and 'Unknown hypothesis' in missing.error
+def test_incident_without_trace_still_reports_summary(isolated_state):
+    append_incident({'timestamp': 't', 'trace': None,
+                     'investigation_result': {'ok': False, 'error': 'Docker unavailable'}}, isolated_state)
+    result = registry.dispatch('get_incident', {})
+    assert result.ok and result.data['investigation_ok'] is False
+    assert result.data['investigation_error'] == 'Docker unavailable'
+    assert 'steps' not in result.data

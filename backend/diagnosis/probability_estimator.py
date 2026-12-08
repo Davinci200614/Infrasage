@@ -125,10 +125,21 @@ def open_world_hypotheses(catalogue: LoadedCatalogues) -> tuple[str, ...]:
                  if definition.get('category') == 'open_world')
 
 
-def fit_model(catalogue: LoadedCatalogues, training: list[Trace], alpha: float) -> dict:
-    """Fit only measured fault/test rows, using a symmetric Dirichlet prior."""
+def fit_model(catalogue: LoadedCatalogues, training: list[Trace], alpha: float,
+              prior_strength: float = 0.0) -> dict:
+    """Fit only measured fault/test rows with a Dirichlet prior.
+
+    Each outcome gets ``alpha`` pseudo-counts plus ``prior_strength`` pseudo-runs
+    spread as the baseline (engineering-estimate) row. With ``prior_strength=0``
+    this is the symmetric Dirichlet fit; a positive strength keeps outcomes the
+    training runs never showed at a plausible share of the expert estimate,
+    instead of near zero.
+    """
     if not math.isfinite(alpha) or alpha <= 0:
         raise ValueError('alpha must be positive and finite')
+    if not math.isfinite(prior_strength) or prior_strength < 0:
+        raise ValueError('prior_strength must be finite and nonnegative')
+    baseline = catalogue.metadata['model']['likelihoods']
     model = deepcopy(catalogue.metadata['model'])
     controls = open_world_hypotheses(catalogue)
     counts = defaultdict(Counter)
@@ -143,8 +154,10 @@ def fit_model(catalogue: LoadedCatalogues, training: list[Trace], alpha: float) 
         vocabulary = catalogue.tests[test_id].outcomes
         samples = frequencies.total()
         row_counts = {outcome: frequencies[outcome] for outcome in vocabulary}
-        denominator = samples + alpha * len(vocabulary)
-        row = {outcome: (count + alpha) / denominator for outcome, count in row_counts.items()}
+        prior_row = baseline[test_id][hypothesis]
+        denominator = samples + alpha * len(vocabulary) + prior_strength
+        row = {outcome: (count + alpha + prior_strength * prior_row[outcome]) / denominator
+               for outcome, count in row_counts.items()}
         if min(row.values()) <= 0:
             raise ValueError('alpha is outside the supported floating-point range')
         model['likelihoods'][test_id][hypothesis] = row
@@ -203,10 +216,12 @@ class Prediction:
     decision: Decision
 
 
-def predict(catalogue: LoadedCatalogues, model: dict, traces: list[Trace]) -> list[Prediction]:
+def predict(catalogue: LoadedCatalogues, model: dict, traces: list[Trace],
+            confidence_threshold: float = 0.95) -> list[Prediction]:
     """Rescore the same admitted evidence for both models and apply the terminal rule."""
     tests = {tid: replace(test, likelihoods=model['likelihoods'][tid]) for tid, test in catalogue.tests.items()}
-    stopping = StoppingConfig(unknown_hypotheses=open_world_hypotheses(catalogue))
+    stopping = StoppingConfig(confidence_threshold=confidence_threshold,
+                              unknown_hypotheses=open_world_hypotheses(catalogue))
     predictions = []
     for trace in traces:
         beliefs = dict(model['priors'])
@@ -218,10 +233,20 @@ def predict(catalogue: LoadedCatalogues, model: dict, traces: list[Trace]) -> li
     return predictions
 
 
+NULL_HYPOTHESES = ('no_fault',)
+
+
+def _healthy(hypothesis):
+    # Legacy traces label healthy runs None; Phase B traces label them with the no_fault hypothesis.
+    return hypothesis is None or hypothesis in NULL_HYPOTHESES
+
+
 def summarize(predictions: list[Prediction], unknown: tuple[str, ...]) -> dict:
     labelled = [p for p in predictions if p.trace.hypothesis is not None]
     true_probabilities = [p.posterior[p.trace.hypothesis] for p in labelled]
-    healthy = [p for p in predictions if p.trace.hypothesis is None]
+    healthy = [p for p in predictions if _healthy(p.trace.hypothesis)]
+    faults = [p for p in labelled if not _healthy(p.trace.hypothesis) and p.trace.hypothesis not in unknown]
+    diagnosed = [p for p in labelled if p.decision == Decision.DIAGNOSED]
     unknown_controls = [p for p in labelled if p.trace.hypothesis in unknown]
 
     def mean(values):
@@ -240,17 +265,49 @@ def summarize(predictions: list[Prediction], unknown: tuple[str, ...]) -> dict:
         'Diagnosis rate': mean([p.decision == Decision.DIAGNOSED for p in predictions]),
         'Abstention rate': mean([p.decision == Decision.ABSTAIN for p in predictions]),
         'Healthy controls': len(healthy),
-        'Healthy control false-positive rate': mean([p.decision == Decision.DIAGNOSED for p in healthy]),
+        'Healthy control false-positive rate': mean([
+            p.decision == Decision.DIAGNOSED and not _healthy(p.top) for p in healthy]),
+        'Healthy verdict rate on healthy controls': mean([
+            p.decision == Decision.DIAGNOSED and _healthy(p.top) for p in healthy]),
+        'Fault runs': len(faults),
+        'Correct diagnosis rate on fault runs': mean([
+            p.decision == Decision.DIAGNOSED and p.top == p.trace.hypothesis for p in faults]),
+        'Wrong diagnosis rate on fault runs': mean([
+            p.decision == Decision.DIAGNOSED and p.top != p.trace.hypothesis for p in faults]),
+        'Selective accuracy (correct among diagnosed)': mean([p.top == p.trace.hypothesis for p in diagnosed]),
         'Unknown controls': len(unknown_controls),
         'Unknown control false-positive rate': mean([p.decision == Decision.DIAGNOSED for p in unknown_controls]),
     }
 
 
-def evaluate(catalogue, splits, alpha):
+def per_scenario(predictions: list[Prediction]) -> dict[str, dict]:
+    """Per-scenario counts of correct, wrong and abstained terminal decisions."""
+    table = {}
+    for p in predictions:
+        row = table.setdefault(p.trace.scenario, {'runs': 0, 'correct': 0, 'wrong': 0, 'abstain': 0})
+        row['runs'] += 1
+        if p.decision != Decision.DIAGNOSED:
+            row['abstain'] += 1
+        elif p.top == p.trace.hypothesis or (_healthy(p.trace.hypothesis) and _healthy(p.top)):
+            row['correct'] += 1
+        else:
+            row['wrong'] += 1
+    return dict(sorted(table.items()))
+
+
+def out_of_fold_predictions(catalogue, splits, alpha, confidence_threshold=0.95, prior_strength=0.0):
+    """Baseline and calibrated predictions; each held-out run is scored by a model fitted without it."""
     baseline, calibrated = [], []
     for training, held_out in splits:
-        baseline.extend(predict(catalogue, catalogue.metadata['model'], held_out))
-        calibrated.extend(predict(catalogue, fit_model(catalogue, training, alpha), held_out))
+        baseline.extend(predict(catalogue, catalogue.metadata['model'], held_out, confidence_threshold))
+        fitted = fit_model(catalogue, training, alpha, prior_strength)
+        calibrated.extend(predict(catalogue, fitted, held_out, confidence_threshold))
+    return baseline, calibrated
+
+
+def evaluate(catalogue, splits, alpha, confidence_threshold=0.95, prior_strength=0.0):
+    baseline, calibrated = out_of_fold_predictions(catalogue, splits, alpha, confidence_threshold,
+                                                   prior_strength)
     unknown = open_world_hypotheses(catalogue)
     return summarize(baseline, unknown), summarize(calibrated, unknown)
 
@@ -284,8 +341,15 @@ def main(argv=None) -> int:
     parser.add_argument('--catalogues', type=Path, default=DEFAULT_CATALOGUE_DIR)
     parser.add_argument('--output', type=Path, default=DEFAULT_OUTPUT)
     parser.add_argument('--alpha', type=float, default=1.0)
+    parser.add_argument('--prior-strength', type=float, default=0.0,
+                        help='Pseudo-runs of the baseline row added to each fitted row (0 = symmetric only)')
+    parser.add_argument('--baseline-probabilities', type=Path, default=None,
+                        help='Engineering-estimate model to fit from, e.g. catalogues/probabilities.prior.json; '
+                             'defaults to the catalogue probabilities.json')
     parser.add_argument('--test-fraction', type=float, default=1 / 3)
     parser.add_argument('--seed', type=int, default=42)
+    parser.add_argument('--confidence-threshold', type=float, default=0.80,
+                        help='Diagnosis threshold for replay; the live launcher default is 0.80')
     strategy = parser.add_mutually_exclusive_group()
     strategy.add_argument('--folds', type=int, default=3)
     strategy.add_argument('--leave-one-out', action='store_true')
@@ -297,24 +361,35 @@ def main(argv=None) -> int:
                 or any(output.is_relative_to(directory.resolve())
                        for directory in (args.catalogues, DEFAULT_CATALOGUE_DIR))):
             raise ValueError('output must be outside the input and baseline catalogue directories')
-        catalogue = load_catalogues(args.catalogues, research_mode=True)
+        catalogue = load_catalogues(args.catalogues, research_mode=True,
+                                    probabilities_path=args.baseline_probabilities)
         traces, fingerprint = load_traces(args.input, catalogue)
         training, held_out = stratified_split(traces, args.test_fraction, args.seed)
         folds = cross_validation_folds(traces, len(traces) if args.leave_one_out else args.folds, args.seed)
-        holdout_scores = evaluate(catalogue, [(training, held_out)], args.alpha)
-        cv_scores = evaluate(catalogue, [
+        if not 0 < args.confidence_threshold <= 1:
+            raise ValueError('confidence threshold must be in (0, 1]')
+        holdout_scores = evaluate(catalogue, [(training, held_out)], args.alpha, args.confidence_threshold,
+                                  args.prior_strength)
+        cv_splits = [
             ([trace for index, fold in enumerate(folds) if index != held_index for trace in fold], held_fold)
             for held_index, held_fold in enumerate(folds)
-        ], args.alpha)
-        model = fit_model(catalogue, traces, args.alpha)
+        ]
+        cv_baseline, cv_calibrated = out_of_fold_predictions(catalogue, cv_splits, args.alpha,
+                                                             args.confidence_threshold, args.prior_strength)
+        unknown = open_world_hypotheses(catalogue)
+        cv_scores = summarize(cv_baseline, unknown), summarize(cv_calibrated, unknown)
+        model = fit_model(catalogue, traces, args.alpha, args.prior_strength)
         model.update(version=f'{model["version"]}+offline', source_dataset=str(args.input),
                      calibration={
-                         'method': 'symmetric_dirichlet', 'alpha': args.alpha,
+                         'method': 'dirichlet_with_baseline_prior' if args.prior_strength else 'symmetric_dirichlet',
+                         'alpha': args.alpha, 'prior_strength': args.prior_strength,
+                         'baseline_probabilities': str(args.baseline_probabilities or 'probabilities.json'),
                          'dataset_sha256': fingerprint, 'runs': len(traces),
                          'scenario_counts': dict(sorted(Counter(trace.scenario for trace in traces).items())),
                          'baseline_model_id': catalogue.metadata['model']['model_id'],
                          'baseline_version': catalogue.metadata['model']['version'],
-                         'control_policy': 'Healthy and open-world controls excluded from fitting',
+                         'control_policy': ('Healthy runs fit the no_fault rows; unlabelled healthy and '
+                                            'open-world controls are excluded from fitting'),
                          'evaluation': {'seed': args.seed, 'test_fraction': args.test_fraction,
                                         'folds': len(folds), 'leave_one_out': args.leave_one_out},
                      })
@@ -324,10 +399,19 @@ def main(argv=None) -> int:
         return 1
 
     print(f'Loaded {len(traces)} runs from {args.input}.')
-    print('Both models replay the same admitted evidence at the 0.95 diagnosis threshold.')
+    print('Both models replay the same admitted evidence at the '
+          f'{args.confidence_threshold:.2f} diagnosis threshold.')
     _print_comparison(f'Stratified holdout ({len(training)} train / {len(held_out)} test)', *holdout_scores)
     title = 'Leave-one-out' if args.leave_one_out else f'{len(folds)}-fold stratified cross-validation'
     _print_comparison(f'{title} ({len(traces)} out-of-fold predictions)', *cv_scores)
+    print('\nPer scenario, out-of-fold (provisional -> calibrated: correct/wrong/abstain of runs)')
+    print('| Scenario | Provisional | Calibrated |')
+    print('| --- | --- | --- |')
+    calibrated_rows = per_scenario(cv_calibrated)
+    for scenario, row in per_scenario(cv_baseline).items():
+        other = calibrated_rows[scenario]
+        print(f'| {scenario} | {row["correct"]}/{row["wrong"]}/{row["abstain"]} of {row["runs"]} '
+              f'| {other["correct"]}/{other["wrong"]}/{other["abstain"]} of {other["runs"]} |')
     rows = sum(len(tests) for tests in model['training_counts'].values())
     print(f'\nWrote {model["status"]} model with {rows} fitted rows from the full dataset to {args.output}.')
     return 0

@@ -57,8 +57,28 @@ The application stays running after an investigation finishes.
 Run `./infrasage.sh serve` and open the console at `127.0.0.1:8000`. Use
 `--host` or `--port` to override the bind address. The console shows the
 latest posterior or the catalogue priors, status, and quick actions for
-read-only diagnostics. Chat supports the offline commands `status`, `probe`,
-`investigate`, and `explain`.
+read-only diagnostics. Chat supports the offline commands `status`,
+`inspect <service>`, `logs <service>`, `events`, `probe`, `investigate`,
+`trace`, `incidents`, `incident`, and `explain [hypothesis]`.
+
+The chat agent uses 11 read-only tools. None of them changes lab state.
+
+| Layer | Tool | Returns |
+| --- | --- | --- |
+| Evidence | `list_services` | Status, health, restarts, networks, ports and UI URLs per service |
+| Evidence | `inspect_service` | Exit code, OOM kill, health-check output and command (never env vars) |
+| Evidence | `get_logs` | Bounded, redacted log lines with a substring filter |
+| Evidence | `get_recent_events` | Owned container and network lifecycle events |
+| Evidence | `test_connectivity` | One TCP connect between services on a shared network |
+| Inference | `run_probe` | One catalogued Bayesian probe and its posterior |
+| Inference | `run_investigation` | Bayesian verdict (HEALTHY, DIAGNOSED or ABSTAIN) and an `investigation_id` |
+| Inference | `get_investigation` | Step-by-step trace of a stored investigation |
+| Inference | `list_incidents`, `get_incident` | Watchdog incidents and their verdicts |
+| Inference | `explain_hypothesis` | Catalogue priors, likelihoods and live observability |
+
+Evidence results never update the Bayesian posterior. To score the configured
+LLM on synthetic replay scenarios without touching the lab, run
+`python3 scripts/eval_agent.py`.
 
 Set `INFRASAGE_LLM_API_KEY` to enable LLM chat. It falls back to
 `DEEPSEEK_API_KEY` or `OPENAI_API_KEY` when unset. Configure
@@ -84,17 +104,24 @@ Start the Voting App
     → Choose a diagnostic using information gain and estimated energy cost
     → Collect evidence and update possible-cause probabilities
     → Repeat within the test/time/energy limits
-    → Return a diagnosis or ABSTAIN with a detailed JSON trace
+    → Return HEALTHY, a diagnosis, or ABSTAIN with a detailed JSON trace
 ```
 
-An investigation can select four live checks:
+An investigation can select 17 live checks across all five services and the host:
 
-- Redis container runtime state.
-- Worker container runtime state.
-- Redis PING over the canonical TCP listener inside the Redis container.
-- TCP reachability to the selected endpoint from the worker's network namespace.
-  This check reports `connected`, `refused`, `timeout`, `dns_error`, or
-  `network_unreachable` when the helper returns a verified sample.
+| Area | Checks |
+| --- | --- |
+| Runtime | Redis, worker and Postgres container state; worker exit reason (clean stop, crash, OOM kill) |
+| Service health | Redis PING; `pg_isready` inside the db container |
+| Connectivity | TCP from worker to Redis and to db, vote to Redis, and result to db, each from the source container's network namespace (`connected`, `refused`, `timeout`, `dns_error`, `network_unreachable`) |
+| Topology | Worker attachment to the owned Redis and db networks (survives a worker exit) |
+| Frontends | Vote and result HTTP on their loopback ports |
+| Logs | Worker error signature over the last 120 s (Redis, Postgres or other error) |
+| Host | CPU load, available memory and Docker-root disk usage |
+
+The catalogue includes a `no_fault` hypothesis for the healthy baseline. When it
+passes the confidence threshold, the launcher reports `HEALTHY` rather than
+naming a fault.
 
 If Redis has no current IP or the helper image is unavailable, the public
 launcher falls back to Redis runtime inspection. The public launcher probes the
@@ -111,26 +138,75 @@ provide the Vote and Result pages.
 ## Reading the result
 
 The JSON includes observations, updated beliefs, selected checks, estimated costs
-and the final stopping reason. **ABSTAIN means there is insufficient evidence to
-name a cause confidently.** A successful command exit means the investigation
-finished; check the trace for failed or unavailable probes.
+and the final stopping reason. **HEALTHY** means the `no_fault` baseline passed
+the threshold. **DIAGNOSED** names the leading fault. **ABSTAIN means there is
+insufficient evidence to name a cause confidently.** A successful command exit
+means the investigation finished; check the trace for failed or unavailable probes.
 
-The live launcher uses the provisional research catalogue. In the December 8 lab
-dataset, all 24 runs abstained at the 95% threshold. The offline likelihood fit
-is a separate research artifact, and the planner's energy costs remain estimates.
+The live launcher uses a research model calibrated on this Voting App lab
+(`0.3.0+offline`, 90 fault-injection runs over 9 scenarios). In 3-fold
+cross-validation at the 0.80 threshold, each held-out run was scored by a model
+fitted without it:
+
+| Measure | Engineering-estimate model | Calibrated model |
+| --- | ---: | ---: |
+| Fault runs correctly diagnosed | 80.0% | 100% (80/80) |
+| Wrong diagnoses | 0 | 0 |
+| Healthy runs reported HEALTHY | 100% | 100% (10/10) |
+
+Limits:
+
+- These scores replay all 17 probes; a live investigation stops after at
+  most 8.
+- The smoothing settings were chosen on the same cross-validation.
+- The calibration covers one host and the pinned images only.
+- The host-pressure, wrong-endpoint and Postgres-saturation hypotheses have no
+  scenario and keep engineering estimates.
+- Generalising to other Docker or Linux applications is future work: it needs
+  role-based hypothesis templates, topology discovery and calibration across
+  several apps.
+
+The planner's energy costs remain estimates.
 
 ## Offline likelihood calibration
 
-With the virtual environment active and the local traces present, run:
+Collect labelled runs on the manifest-owned lab. Every fault scenario injects
+a real fault and restores the lab afterwards, so this step needs an explicit
+`--allow-fault-injection`:
 
 ```bash
-python3 -m backend.diagnosis.probability_estimator --input experiments/data/p2-calibration-2026-12-08
+./infrasage.sh setup   # builds the TCP probe helper image if needed
+python3 scripts/run_voting_app_experiments.py --helper-image infrasage-tcp-probe:phase2b1 \
+    --scenario all --repeat 10 --allow-fault-injection   # writes experiments/data/phaseB/
+python3 -m backend.diagnosis.probability_estimator --input experiments/data/phaseB \
+    --alpha 0.1 --prior-strength 5 \
+    --baseline-probabilities backend/diagnosis/catalogues/probabilities.prior.json
 python3 scripts/validate_catalogues.py --probabilities backend/diagnosis/generated/probabilities.calibrated.json
 ```
 
-The command writes an ignored artifact under `backend/diagnosis/generated/`
-and leaves the baseline catalogue intact. It prints results for a stratified
-holdout and three-fold cross-validation. See the [evaluation method and options](docs/MATHEMATICAL_ENGINE.md#offline-likelihood-calibration)
+The nine scenarios are:
+
+- `healthy` (labelled `no_fault`);
+- `redis_stopped`, `redis_port_unavailable` and `worker_network_interruption`;
+- `db_stopped`, `worker_stopped`, `vote_stopped` and `result_stopped`;
+- `worker_db_network_interruption`.
+
+Experiment runs execute every bound probe, without stopping early, so each
+likelihood row gets data.
+
+The estimator fits each measured row with a Dirichlet prior. The prior is
+`alpha` pseudo-counts per outcome plus `--prior-strength` pseudo-runs shaped
+like the engineering estimate in `probabilities.prior.json`. Outcomes never
+seen in training therefore keep a share of the estimate instead of dropping to
+near zero. It writes an ignored artifact under `backend/diagnosis/generated/`
+and leaves the bundled catalogue intact; promotion is a separate, explicit
+step. It replays held-out runs at the 0.80
+launcher threshold and prints:
+
+- a stratified holdout and three-fold cross-validation;
+- top-1 and selective accuracy;
+- wrong-diagnosis and healthy false-alarm rates;
+- a per-scenario correct/wrong/abstain table. See the [evaluation method and options](docs/MATHEMATICAL_ENGINE.md#offline-likelihood-calibration)
 and the [live trace findings](docs/PIPELINE_READINESS.md#december-8-calibration-dataset).
 
 ## Future layers

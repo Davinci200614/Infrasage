@@ -25,14 +25,18 @@ def edit(directory, name, mutation):
 
 def test_load_existing_catalogues():
     result = load_catalogues(research_mode=True)
-    assert len(result.hypotheses) == 15 and len(result.tests) == 20
+    assert len(result.hypotheses) == 16 and len(result.tests) == 22
     assert all(isinstance(h, Hypothesis) for h in result.hypotheses)
     assert all(isinstance(t, DiagnosticTest) for t in result.tests.values())
     assert result.tests['host_cpu_pressure'].expected_latency_seconds == .045
     assert result.tests['host_cpu_pressure'].expected_energy_joules == .02
     assert sum(result.initial_prior.values()) == pytest.approx(1)
-    assert result.metadata['model']['status'] == 'synthetic_provisional_not_calibrated'
-    assert result.metadata['model']['source_dataset'] is None
+    assert result.metadata['model']['status'] == 'calibrated'
+    assert result.metadata['model']['calibration']['runs'] == 90
+    assert result.metadata['model']['source_dataset'] == 'experiments/data/phaseB'
+    prior = load_catalogues(research_mode=True, probabilities_path=DEFAULT_CATALOGUE_DIR / 'probabilities.prior.json')
+    assert prior.metadata['model']['status'] == 'synthetic_provisional_not_calibrated'
+    assert prior.metadata['model']['source_dataset'] is None
     assert result.metadata['knowledge']['version'] == '0.2.0'
     for metadata in result.test_metadata.values():
         assert metadata['availability']['live'] is False

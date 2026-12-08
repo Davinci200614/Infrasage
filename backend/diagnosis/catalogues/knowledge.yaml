@@ -188,6 +188,15 @@ hypotheses:
     review_status: proposed_unvalidated
     source_basis:
     - open_world_modeling_assumption
+  no_fault:
+    component: lab
+    description: No fault present; every service behaves normally (healthy baseline)
+    category: healthy_baseline
+    environments:
+    - docker_compose
+    review_status: proposed_unvalidated
+    source_basis:
+    - null_hypothesis_modeling
 relationships:
 - test_id: redis_runtime_state
   hypothesis_outcomes:
@@ -436,3 +445,26 @@ relationships:
       contradicts: consistent
   review_status: proposed_unvalidated
   basis: causal engineering assumption; verify by controlled fault injection
+- test_id: worker_network_attachment
+  hypothesis_outcomes:
+    worker_redis_network_failure:
+      supports: redis_tier_detached
+      contradicts: attached
+    worker_postgres_network_failure:
+      supports: db_tier_detached
+      contradicts: attached
+  review_status: proposed_unvalidated
+  basis: lab topology; a detached owned network persists in Docker inspect after the worker exits
+- test_id: worker_exit_reason
+  hypothesis_outcomes:
+    worker_process_stopped:
+      supports: clean_stop
+      contradicts: running
+    redis_process_stopped:
+      supports: crashed
+      contradicts: clean_stop
+    worker_redis_network_failure:
+      supports: crashed
+      contradicts: clean_stop
+  review_status: proposed_unvalidated
+  basis: the sample worker exits non-zero when it loses Redis; a requested stop exits via SIGTERM or SIGKILL

@@ -39,12 +39,17 @@ def health(request: Request):
 
 @router.get('/api/status')
 def status() -> ToolResult:
-    return dispatch('get_lab_status', {})
+    return dispatch('list_services', {})
+
+
+@router.get('/api/incidents')
+def incidents(limit: int = 10) -> ToolResult:
+    return dispatch('list_incidents', {'limit': limit})
 
 
 @router.get('/api/incidents/latest')
 def latest_incident() -> ToolResult:
-    return dispatch('explain_trace_or_catalogue', {})
+    return dispatch('get_incident', {})
 
 
 @router.post('/api/tools/{tool_name}')

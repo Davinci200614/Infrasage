@@ -1,7 +1,7 @@
 """Read-only watchdog for the manifest-owned Voting App lab.
 
 The monitor only observes: it validates ownership, reads filtered Docker events
-and container state, and calls the existing ``get_lab_status`` and
+and container state, and calls the existing ``list_services`` and
 ``run_investigation`` tools. It never injects faults, restores, starts,
 restarts or writes to lab services.
 """
@@ -14,6 +14,7 @@ from pathlib import Path
 import signal
 import time
 from typing import Any, Callable
+import uuid
 
 import docker
 
@@ -43,7 +44,7 @@ class MonitorConfig:
     max_cycles: int | None = None
     incidents_path: Path = INCIDENTS_PATH
     confidence_threshold: float = 0.80
-    max_attempts: int = 5
+    max_attempts: int = 8
     policy: str = 'ratio'
 
     def __post_init__(self):
@@ -65,6 +66,15 @@ class MonitorConfig:
                 raise ValueError(f'{name} must be a {"nonnegative" if name == "max_attempts" else "positive"} integer')
         if self.policy not in POLICIES:
             raise ValueError('Unknown policy')
+
+
+def is_owned_event(event: dict[str, Any], container_ids, network_ids) -> bool:
+    """True for a normalized event about an owned container, or an owned network and owned container."""
+    if event['type'] == 'container':
+        return event['actor_id'] in container_ids
+    if event['type'] == 'network':
+        return event['actor_id'] in network_ids and event['attributes'].get('container') in container_ids
+    return False
 
 
 def normalize_event(event: dict[str, Any]) -> dict[str, Any]:
@@ -195,12 +205,7 @@ class Monitor:
             fp['started_at'] != before[s]['started_at'] or fp['restart_count'] != before[s]['restart_count']))
 
     def _owned(self, event) -> bool:
-        if event['type'] == 'container':
-            return event['actor_id'] in self.container_ids
-        if event['type'] == 'network':
-            return (event['actor_id'] in self.network_ids
-                    and event['attributes'].get('container') in self.container_ids)
-        return False
+        return is_owned_event(event, self.container_ids, self.network_ids)
 
     def read_events(self, since: float, until: float) -> list[dict[str, Any]]:
         stream = self.client.events(since=since, until=until, decode=True, filters=EVENT_FILTERS)
@@ -241,13 +246,14 @@ class Monitor:
         return self.trigger(events, before, current, problems, restarts, reason, key, now)
 
     def trigger(self, events, before, current, problems, restarts, reason, key, now):
-        lab_status = self.dispatch('get_lab_status', {})
+        lab_status = self.dispatch('list_services', {})
         investigation = self.dispatch('run_investigation', {
             'policy': self.config.policy, 'confidence_threshold': self.config.confidence_threshold,
             'max_attempts': self.config.max_attempts})
         trace = self.explain() if investigation.ok else None
         record = {
             'schema_version': SCHEMA_VERSION,
+            'incident_id': uuid.uuid4().hex,
             'timestamp': datetime.now(timezone.utc).isoformat(),
             'trigger_event': {'reason': reason, 'events': events, 'degraded': problems, 'restarted': restarts,
                               'fingerprint_before': before, 'fingerprint_after': current,

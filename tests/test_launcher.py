@@ -21,9 +21,13 @@ def environment(tmp_path, monkeypatch):
     redis.id = 'redis-id'
     redis.attrs = {'NetworkSettings': {'Networks': {
         'actual-network': {'NetworkID': 'network-id', 'IPAddress': '172.20.0.2'}}}}
-    worker = MagicMock()
-    worker.id = 'worker-id'
-    lab.owned_container.side_effect = lambda name: redis if name == 'redis' else worker
+    containers = {'redis': redis}
+    for name in ('worker', 'db', 'vote', 'result'):
+        containers[name] = MagicMock(id=f'{name}-id', attrs={'NetworkSettings': {'Networks': {}}})
+    containers['db'].attrs = {'NetworkSettings': {'Networks': {
+        'db-network': {'NetworkID': 'network-id', 'IPAddress': '172.18.0.2'}}}}
+    lab.owned_container.side_effect = containers.__getitem__
+    lab.service_url.side_effect = lambda name: f'http://127.0.0.1:{8080 if name == "vote" else 8081}'
     client.images.get.return_value.id = 'sha256:helper'
     client.images.get.return_value.attrs = {'Config': {'Labels': {
         'org.infrasage.tcp-probe': 'v1',
@@ -31,6 +35,11 @@ def environment(tmp_path, monkeypatch):
     execute = MagicMock(return_value=0)
     monkeypatch.setattr(launcher, 'investigate', execute)
     return client, lab, execute
+
+
+EXTENDED = ['--db-id', 'db-id', '--vote-id', 'vote-id', '--result-id', 'result-id',
+            '--redis-tier-id', 'network-id', '--db-tier-id', 'network-id', '--db-host', '172.18.0.2',
+            '--vote-url', 'http://127.0.0.1:8080', '--result-url', 'http://127.0.0.1:8081']
 
 
 def test_investigate_preserves_fault_and_resolves_owned_targets(environment):
@@ -41,8 +50,18 @@ def test_investigate_preserves_fault_and_resolves_owned_targets(environment):
     assert execute.call_args.args[0] == [
         '--redis-id', 'redis-id', '--worker-id', 'worker-id',
         '--redis-host', '172.20.0.2', '--redis-port', '6379',
-        '--helper-image', 'sha256:helper']
+        '--helper-image', 'sha256:helper', *EXTENDED]
     client.close.assert_called_once()
+
+
+def test_stopped_frontend_and_db_omit_their_endpoints(environment):
+    client, lab, execute = environment
+    lab.service_url.side_effect = lambda name: (_ for _ in ()).throw(ValueError('not published'))
+    lab.owned_container('db').attrs = {'NetworkSettings': {'Networks': {}}}
+    assert launcher.main(['investigate']) == 0
+    forwarded = execute.call_args.args[0]
+    assert '--db-id' in forwarded
+    assert not {'--db-host', '--vote-url', '--result-url'} & set(forwarded)
 
 
 def test_start_requires_successful_baseline(environment):
@@ -69,7 +88,7 @@ def test_stale_helper_still_runs_runtime_diagnostic(environment, capsys):
     reason = 'TCP probe image is outdated. Run ./infrasage.sh setup to rebuild it.'
     execute.assert_called_once_with([
         '--redis-id', 'redis-id', '--worker-id', 'worker-id',
-        '--runtime-only', '--tcp-skip-reason', reason])
+        '--runtime-only', '--tcp-skip-reason', reason, *EXTENDED])
     assert reason in capsys.readouterr().out
 
 
@@ -106,11 +125,11 @@ def test_missing_redis_endpoint_still_runs_runtime_diagnostic(environment, capsy
     lab.owned_container('redis').attrs['NetworkSettings']['Networks'] = {}
     assert launcher.main(['investigate']) == 0
     reason = 'Redis has no current IP on its owned network.'
+    # The helper is still resolved: the extended TCP probes to db can run without Redis.
     execute.assert_called_once_with([
         '--redis-id', 'redis-id', '--worker-id', 'worker-id',
-        '--runtime-only', '--tcp-skip-reason', reason])
+        '--runtime-only', '--tcp-skip-reason', reason, '--helper-image', 'sha256:helper', *EXTENDED])
     assert reason in capsys.readouterr().out
-    client.images.get.assert_not_called()
     lab.verify_baseline.assert_not_called()
     client.close.assert_called_once()
 
@@ -122,7 +141,7 @@ def test_missing_helper_still_runs_runtime_diagnostic(environment, capsys):
     reason = 'TCP probe image is missing. Run ./infrasage.sh setup to build it.'
     execute.assert_called_once_with([
         '--redis-id', 'redis-id', '--worker-id', 'worker-id',
-        '--runtime-only', '--tcp-skip-reason', reason])
+        '--runtime-only', '--tcp-skip-reason', reason, *EXTENDED])
     assert reason in capsys.readouterr().out
     client.images.get.assert_called_once_with('infrasage-tcp-probe:phase2b1')
     client.close.assert_called_once()

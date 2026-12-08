@@ -15,6 +15,7 @@ from backend.core.models import (
     InvestigationRequest, LiveInvestigationResult, Observation, validate_cost,
 )
 from backend.core.orchestrator import StoppingConfig, run_live_investigation
+from lab.voting_app_probes import EXTENDED_PROBES, ProbeContext, execute_probe
 from backend.diagnosis.catalogue_loader import DEFAULT_CATALOGUE_DIR, LoadedCatalogues
 from backend.optimization.planner import DiagnosticPolicy
 
@@ -849,6 +850,7 @@ class LiveInvestigationConfig:
     maximum_duration_seconds: float = 30.0
     runtime_deadline_seconds: float = 3.0
     test_ids: tuple[str, ...] = tuple(OPERATIONS)
+    probe_context: ProbeContext | None = None
 
     def __post_init__(self):
         for name in ('maximum_duration_seconds', 'runtime_deadline_seconds'):
@@ -858,19 +860,30 @@ class LiveInvestigationConfig:
             validate_cost(value, name)
         if not .1 <= self.runtime_deadline_seconds <= 10:
             raise ValueError('Runtime diagnostic deadline must be between .1 and 10 seconds')
+        extended = [test_id for test_id in self.test_ids if test_id in EXTENDED_PROBES]
+        if extended and not isinstance(self.probe_context, ProbeContext):
+            raise ValueError('Extended probes require a ProbeContext')
+        unknown = [test_id for test_id in self.test_ids if test_id not in OPERATIONS and test_id not in EXTENDED_PROBES]
+        if unknown:
+            raise ValueError(f'Unsupported live tests: {unknown}')
 
 
 def build_investigation_config(redis_target, worker_target, *, redis_host=None, redis_port=6379,
                                helper_image=None, runtime_only=False, connection_timeout=1.0,
                                probe_deadline=8.0, maximum_duration_seconds=30.0,
-                               runtime_deadline_seconds=3.0) -> LiveInvestigationConfig:
+                               runtime_deadline_seconds=3.0,
+                               probe_context: ProbeContext | None = None) -> LiveInvestigationConfig:
+    """Bind the original four probes and, given a ProbeContext, every extended probe it can serve."""
     probe = None
     if not runtime_only:
         probe = dict(redis_host=redis_host, redis_port=redis_port, helper_image=helper_image,
                      connection_timeout=connection_timeout, execution_deadline=probe_deadline)
     test_ids = ('redis_runtime_state', 'worker_redis_connectivity') if runtime_only else tuple(OPERATIONS)
+    if probe_context is not None:
+        test_ids += tuple(test_id for test_id, spec in EXTENDED_PROBES.items()
+                          if spec.service in probe_context.containers)
     return LiveInvestigationConfig(redis_target, worker_target, probe, maximum_duration_seconds,
-                                   runtime_deadline_seconds, test_ids)
+                                   runtime_deadline_seconds, test_ids, probe_context)
 
 
 class VotingAppDiagnostics:
@@ -880,13 +893,13 @@ class VotingAppDiagnostics:
         self.manager = manager
         self.probe_config = config.probe_config
         self.normalizer = DiagnosticAdapter()
+        self.context = config.probe_context
         targets = {
             'redis_runtime_state': config.redis_target,
             'worker_runtime_state': config.worker_target,
             'redis_service_health': config.redis_target,
             'worker_redis_connectivity': config.worker_target,
         }
-        self.targets = {test_id: targets[test_id] for test_id in config.test_ids}
         self.timeouts = {
             'redis_runtime_state': config.runtime_deadline_seconds,
             'worker_runtime_state': config.runtime_deadline_seconds,
@@ -895,6 +908,12 @@ class VotingAppDiagnostics:
                 self.probe_config['execution_deadline'] if valid_probe_config(self.probe_config) else 1.0
             ),
         }
+        for test_id, spec in EXTENDED_PROBES.items():
+            if self.context is not None and spec.service in self.context.containers:
+                targets[test_id] = {'container_id': self.context.containers[spec.service]}
+                self.timeouts[test_id] = (max(spec.timeout, self.context.probe_deadline)
+                                          if spec.kind == 'tcp' else spec.timeout)
+        self.targets = {test_id: targets[test_id] for test_id in config.test_ids}
 
     def _binding(self, test: DiagnosticTest) -> CandidateBinding:
         target = self.targets[test.identifier]
@@ -910,6 +929,8 @@ class VotingAppDiagnostics:
         test = self.manager.catalogue.tests.get(binding.test.identifier)
         if test is None or test.identifier not in self.targets or binding != self._binding(test):
             return Capability(False, 'binding does not match the configured Voting App candidate')
+        if test.identifier in EXTENDED_PROBES:
+            return self._extended_capability(test.identifier, binding.timeout_seconds)
         check = self.manager.check_test_capability(
             binding.test, self.targets[binding.test.identifier], probe_config=self.probe_config,
             deadline_seconds=binding.timeout_seconds,
@@ -931,11 +952,72 @@ class VotingAppDiagnostics:
                            observation.timestamp.astimezone(timezone.utc).isoformat())
         return Evidence(observation, metadata, measurement, binding.target_reference)
 
+    def _extended_capability(self, test_id: str, deadline_seconds) -> Capability:
+        """Configuration-only check for an extended probe; performs no provider I/O."""
+        spec, context = EXTENDED_PROBES[test_id], self.context
+        if (isinstance(deadline_seconds, bool) or not isinstance(deadline_seconds, (int, float))
+                or not math.isfinite(deadline_seconds) or deadline_seconds <= 0):
+            return Capability(False, 'no valid execution deadline')
+        if spec.kind == 'tcp' and (not context.helper_image or spec.destination not in context.endpoints):
+            return Capability(False, f'missing TCP helper image or {spec.destination} endpoint')
+        if test_id == 'worker_network_attachment' and not {'redis-tier', 'db-tier'} <= set(context.networks):
+            return Capability(False, 'missing owned network identities')
+        return Capability(True, 'configured extended probe; executes once when selected')
+
+    def _normalize_extended(self, binding: CandidateBinding, raw) -> Evidence:
+        """Validate an extended probe record: identity, freshness and outcome vocabulary."""
+        test = binding.test
+        expected = self.targets.get(test.identifier, {}).get('container_id')
+        meta = {'execution_result': deepcopy(raw), 'source': raw.get('source') if isinstance(raw, dict) else None,
+                'retrieved_at': datetime.now(timezone.utc).isoformat(), 'identity_verified': False,
+                'observation_timestamp_role': 'processing_attempt',
+                'action_phase': 'extended_probe', 'action_status': raw.get('status') if isinstance(raw, dict) else None}
+
+        def unsuccessful(status, reason):
+            observation = Observation(test.identifier, binding.target_reference, status)
+            return Evidence(observation, {**meta, 'reason': reason})
+
+        if not isinstance(raw, dict) or raw.get('test_id') != test.identifier:
+            return unsuccessful(ExecutionStatus.FAILED, 'execution_test_identifier_mismatch')
+        if raw.get('status') in (ExecutionStatus.FAILED, ExecutionStatus.UNAVAILABLE):
+            return unsuccessful(ExecutionStatus(raw['status']), raw.get('error') or 'provider_execution_unsuccessful')
+        if raw.get('status') != ExecutionStatus.COMPLETED or raw.get('error'):
+            return unsuccessful(ExecutionStatus.FAILED, 'unsupported_execution_status')
+        target = raw.get('target') or {}
+        if target.get('container_id') != expected or raw.get('target_identifier') != 'docker:' + str(expected):
+            return unsuccessful(ExecutionStatus.FAILED, 'execution_target_identifier_mismatch')
+        outcome = (raw.get('data') or {}).get('outcome')
+        if outcome not in test.outcomes:
+            return unsuccessful(ExecutionStatus.UNAVAILABLE, 'unsupported_or_missing_outcome')
+        try:
+            stamp = datetime.fromisoformat(raw['observed_at'])
+            if stamp.utcoffset() is None:
+                raise ValueError('naive timestamp')
+        except (KeyError, TypeError, ValueError):
+            return unsuccessful(ExecutionStatus.UNAVAILABLE, 'missing_or_invalid_evidence_timestamp')
+        duration = raw.get('duration_seconds', 0.0)
+        if not finite_nonnegative(duration):
+            return unsuccessful(ExecutionStatus.FAILED, 'invalid_execution_measurements')
+        meta.update(identity_verified=True, measurement_timestamp=raw['observed_at'],
+                    observation_timestamp_role='measurement_sample', reason='validated_extended_observation')
+        observation = Observation(test.identifier, raw['target_identifier'], ExecutionStatus.COMPLETED, outcome,
+                                  duration_seconds=duration, timestamp=stamp)
+        measurement = (str(raw['source']), test.identifier, raw['target_identifier'], raw['observed_at'])
+        return Evidence(observation, meta, measurement, binding.target_reference)
+
     def execute(self, binding: CandidateBinding, *, deadline_seconds: float) -> Evidence:
         capability = self.check_capability(binding)
         if not capability.eligible:
             observation = Observation(binding.test.identifier, binding.target_reference, ExecutionStatus.UNAVAILABLE)
             return Evidence(observation, {'reason': capability.reason})
+        if binding.test.identifier in EXTENDED_PROBES:
+            deadline_at = time.monotonic() + deadline_seconds
+            try:
+                raw = execute_probe(binding.test.identifier, self.manager._docker(timeout=min(2, deadline_seconds)),
+                                    self.context, deadline_at)
+            except Exception as error:  # noqa: BLE001 - acquisition failure, not evidence
+                raw = {'test_id': binding.test.identifier, 'status': 'failed', 'error': str(error)}
+            return self._normalize_extended(binding, raw)
         try:
             raw = self.manager.execute_investigation_test(
                 binding.test, self.targets[binding.test.identifier],
@@ -965,7 +1047,10 @@ class VotingAppDiagnostics:
                        if isinstance(evidence, Evidence) and isinstance(evidence.observation, Observation)
                        and isinstance(evidence.observation.test_identifier, str)
                        and isinstance(evidence.metadata, dict) else None)
-            revalidated.append(self._revalidate(binding, evidence) if binding else evidence)
+            if binding is not None and binding.test.identifier in EXTENDED_PROBES:
+                revalidated.append(self._normalize_extended(binding, evidence.metadata.get('execution_result')))
+            else:
+                revalidated.append(self._revalidate(binding, evidence) if binding else evidence)
         return InvestigationRequest(catalogue.initial_prior, tuple(bindings.values()),
                                     maximum_duration_seconds, tuple(revalidated))
 

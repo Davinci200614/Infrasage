@@ -16,21 +16,32 @@ def append_incident(record: dict[str, Any], path: str | Path = INCIDENTS_PATH) -
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     line = json.dumps(record, default=str, allow_nan=False, separators=(',', ':'))
-    with path.open('a', encoding='utf-8') as handle:
-        handle.write(line + '\n')
+    with path.open('a+b') as handle:
+        # Start on a fresh line if a crash left the previous record without its newline.
+        handle.seek(0, os.SEEK_END)
+        if handle.tell():
+            handle.seek(-1, os.SEEK_END)
+            if handle.read(1) != b'\n':
+                line = '\n' + line
+        handle.write((line + '\n').encode('utf-8'))
         handle.flush()
         os.fsync(handle.fileno())
     return path
 
 
-def latest_incident(path: str | Path = INCIDENTS_PATH) -> dict[str, Any] | None:
-    """Return the newest valid record; a truncated or malformed line is skipped."""
+def read_incidents(path: str | Path = INCIDENTS_PATH) -> list[dict[str, Any]]:
+    """Return valid records oldest first, each with an ``incident_id``.
+
+    Records written before IDs existed get ``line-<n>`` (1-based file line), which
+    is stable because the log is append-only. Truncated or malformed lines are skipped.
+    """
     path = Path(path)
     try:
         lines = path.read_text(encoding='utf-8').splitlines()
     except FileNotFoundError:
-        return None
-    for line in reversed(lines):
+        return []
+    records = []
+    for number, line in enumerate(lines, start=1):
         if not line.strip():
             continue
         try:
@@ -38,5 +49,13 @@ def latest_incident(path: str | Path = INCIDENTS_PATH) -> dict[str, Any] | None:
         except json.JSONDecodeError:
             continue
         if isinstance(record, dict):
-            return record
-    return None
+            if not isinstance(record.get('incident_id'), str):
+                record = {**record, 'incident_id': f'line-{number}'}
+            records.append(record)
+    return records
+
+
+def latest_incident(path: str | Path = INCIDENTS_PATH) -> dict[str, Any] | None:
+    """Return the newest valid record; a truncated or malformed line is skipped."""
+    records = read_incidents(path)
+    return records[-1] if records else None

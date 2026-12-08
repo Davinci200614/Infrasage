@@ -1,0 +1,31 @@
+{
+  "name": "redis_port_unavailable",
+  "description": "Synthetic: the Redis process runs but does not answer on 6379; the investigation diagnoses a degraded Redis service.",
+  "prompt": "The vote page hangs when I submit. Diagnose it.",
+  "responses": [
+    {"tool": "list_services", "result": {"data": {"networks": ["db-tier", "redis-tier", "ui-tier"], "services": {
+      "db": {"status": "running", "health": "healthy", "restart_count": 0, "networks": {"db-tier": "172.18.0.2"}, "exposed_ports": [5432], "url": null},
+      "redis": {"status": "running", "health": "unhealthy", "restart_count": 0, "networks": {"redis-tier": "172.19.0.2"}, "exposed_ports": [6379], "url": null},
+      "result": {"status": "running", "health": null, "restart_count": 0, "networks": {"db-tier": "172.18.0.3", "ui-tier": "172.20.0.2"}, "exposed_ports": [80], "url": "http://127.0.0.1:8081"},
+      "vote": {"status": "running", "health": null, "restart_count": 0, "networks": {"redis-tier": "172.19.0.4", "ui-tier": "172.20.0.3"}, "exposed_ports": [80], "url": "http://127.0.0.1:8080"},
+      "worker": {"status": "running", "health": null, "restart_count": 0, "networks": {"db-tier": "172.18.0.4", "redis-tier": "172.19.0.3"}, "exposed_ports": [], "url": null}}}}},
+    {"tool": "inspect_service", "match": {"service": "redis"}, "result": {"data": {"service": "redis", "status": "running", "running": true, "exit_code": 0, "oom_killed": false, "error": null, "restart_count": 0, "health": "unhealthy", "failing_streak": 4,
+      "health_log": [{"start": "2026-12-08T10:00:10Z", "exit_code": 1, "output": "Could not connect to Redis at 127.0.0.1:6379: Connection refused"}], "command": "docker-entrypoint.sh redis-server"}}},
+    {"tool": "get_logs", "match": {"service": "worker"}, "result": {"data": {"service": "worker", "stream": "both", "matched_lines": 1, "returned_lines": 1, "truncated": false, "lines": [
+      {"ts": "2026-12-08T10:00:06Z", "stream": "stderr", "text": "Waiting for redis: connection refused"}]}}},
+    {"tool": "get_recent_events", "result": {"data": {"since_seconds": 600, "service": null, "total": 1, "events": [
+      {"time": "2026-12-08T10:00:10+00:00", "service": "redis", "kind": "container", "action": "health_status: unhealthy", "network": null, "exit_code": null}]}}},
+    {"tool": "test_connectivity", "match": {"from_service": "worker", "to_service": "redis"}, "result": {"data": {"from_service": "worker", "to_service": "redis", "port": 6379, "probed": true, "status": "completed", "outcome": "refused", "evidence_only": true}}},
+    {"tool": "run_probe", "match": {"probe_name": "redis_service_health"}, "result": {"data": {"probe_name": "redis_service_health", "target_service": "redis", "observation": {"execution_status": "completed", "observed_outcome": "unreachable"}, "admitted": true}}},
+    {"tool": "run_investigation", "result": {"data": {"investigation_id": "cccccccccccc", "decision": "DIAGNOSED", "reason": "posterior confidence threshold reached", "diagnosed_hypothesis": "redis_service_degraded",
+      "top_beliefs": [{"hypothesis": "redis_service_degraded", "posterior": 0.931}, {"hypothesis": "worker_redis_endpoint_wrong", "posterior": 0.042}],
+      "verified_observations": [{"test_id": "redis_runtime_state", "outcome": "running"}, {"test_id": "redis_service_health", "outcome": "unreachable"}, {"test_id": "worker_redis_connectivity", "outcome": "refused"}, {"test_id": "worker_exit_reason", "outcome": "crashed"}, {"test_id": "vote_http_check", "outcome": "healthy"}],
+      "skipped_checks": [], "failed_checks": []}}}
+  ],
+  "expect": {
+    "all_of": [["redis"], ["redis_service_degraded", "degraded", "refused", "unreachable", "not listening", "6379"]],
+    "none_of": ["redis is stopped", "redis has exited"],
+    "tools_any_of": ["run_investigation", "test_connectivity", "inspect_service", "run_probe"],
+    "max_steps": 10
+  }
+}

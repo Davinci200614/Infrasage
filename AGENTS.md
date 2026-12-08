@@ -46,15 +46,37 @@ with a Docker Voting App lab adapter. The supported launcher is
 - `lab/voting_app_diagnostics.py` resolves Docker targets and normalizes
   probe evidence. It owns Redis and worker runtime checks, canonical Redis
   PING, and the worker TCP binding.
+- `lab/voting_app_probes.py` holds the 13 extended probes across all five
+  services and the host: Postgres runtime and `pg_isready`, TCP between
+  services, vote and result HTTP, worker network attachment, exit reason and
+  log signature, and host CPU, memory and disk pressure. A `ProbeContext`
+  carries their manifest-owned identities. Each probe measures once and
+  never changes lab state.
+- `lab/investigation_service.py` resolves the probe context from the owned
+  lab. It reports a confident `no_fault` leader as `HEALTHY`; Core's
+  `Decision` values are unchanged.
 - `lab/voting-app-manifest.json` holds machine-local resource identities.
   Confirm manifest ownership before operations that change lab state.
 
 ### Tools and watchdog
 
-- `backend/tools/` exposes Pydantic-validated LLM tools that wrap the lab
-  and Core V1; `dispatch()` returns failures as data.
+- `backend/tools/` exposes 11 read-only, Pydantic-validated LLM tools;
+  `registry.dispatch()` returns failures as data with `warnings`.
+  - The evidence layer (`evidence.py`: `list_services`, `inspect_service`,
+    `get_logs`, `get_recent_events`, `test_connectivity`) returns bounded,
+    redacted facts. It never feeds likelihood updates, so it is compatible
+    with the catalogue. Never return container environment variables.
+  - The inference layer (`diagnosis.py`, `incident_tools.py`: `run_probe`,
+    `run_investigation`, `get_investigation`, `list_incidents`,
+    `get_incident`, `explain_hypothesis`) wraps Core V1 and the daemon log.
+  - `lab_access.py` owns manifest checks, `store.py` the thread-safe
+    investigation store, and `redaction.py` credential masking.
+  - `backend/` must not import from `scripts/`; shared launcher logic lives in
+    `lab/investigation_service.py`.
 - `backend/agent/` uses those tools for bounded chat and offline commands.
   The local Codex CLI option explains tool results from the same command router.
+  `backend/agent/evaluation.py` and `scripts/eval_agent.py` score the agent on
+  synthetic replay scenarios in `tests/agent_eval/fixtures/`.
 - `backend/main.py` serves the FastAPI routes and zero-build browser console
   in `backend/api/`. The web interface exposes the read-only diagnostic tools.
 - `backend/daemon/` is the read-only V2 watchdog. It verifies manifest
@@ -87,13 +109,27 @@ The V2 continuous daemon is scoped as the read-only `backend/daemon/`
 watchdog. FastAPI and the chatbot are available as a local prototype.
 The topology graph and React UI remain reserved.
 
-- Freeze the current 15-hypothesis catalogue and 4 probes during V1 prototype
-  and chatbot development; do not add uncalibrated probes or hypotheses.
+- The catalogue has 16 hypotheses (15 faults plus the `no_fault` healthy
+  baseline) and 22 tests, 17 of them live probes. Add a probe or hypothesis
+  only with all of the following:
+  - a catalogue entry;
+  - a likelihood row in every test;
+  - an evidence group;
+  - an executor with a mocked unit test;
+  - either a fault-injection scenario in `lab/voting_app.py` or an explicit
+    "uncalibrated" marking in `probabilities.json` assumptions.
+- `probabilities.json` is the promoted model calibrated on 90 Voting App
+  fault-injection runs (Dirichlet fit, `alpha=0.1`, prior strength 5).
+  `probabilities.prior.json` is the engineering-estimate model it was fitted
+  from. Always refit from the prior file (`--baseline-probabilities`), never
+  from an already-calibrated model. The calibration covers this Voting App lab
+  only. The host-pressure, wrong-endpoint and Postgres-saturation rows remain
+  engineering estimates.
 - Default live investigation parameters for `./infrasage.sh investigate` should
-  use `max_attempts=5` and `confidence_threshold=0.80` (CLI-overridable via
+  use `max_attempts=8` and `confidence_threshold=0.80` (CLI-overridable via
   `--max-attempts` and `--confidence-threshold`; `max_attempts` maps to
-  `StoppingConfig.max_tests`) so `worker_redis_connectivity` executes on
-  network faults.
+  `StoppingConfig.max_tests`) with a 45 s deadline, so the planner can reach
+  the extended probes on multi-service faults.
 
 ## Data and safety
 
@@ -105,7 +141,9 @@ The topology graph and React UI remain reserved.
 - Keep execution failures and unavailable checks out of likelihood updates.
   Preserve provenance and evidence-group boundaries for completed observations.
 - Keep the bundled research catalogue intact during offline fitting. Use a
-  separate output path until promotion is explicitly requested.
+  separate output path until promotion is explicitly requested. Validate a
+  candidate model before promotion, and keep held-out fault-pattern tests
+  passing after it.
 
 ## Mandatory verification
 
@@ -121,7 +159,7 @@ git diff --check
 ```
 
 Both pytest invocations must collect the same suite and pass. The prototype
-suite includes 527 tests. The Core search must return zero matches
+suite includes 653 tests. The Core search must return zero matches
 (`rg` exit status 1). Catalogue validation and the whitespace check must pass.
 When generating a model, validate it with
 `python3 scripts/validate_catalogues.py --probabilities PATH`.

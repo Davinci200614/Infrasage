@@ -1,0 +1,35 @@
+{
+  "name": "redis_stopped",
+  "description": "Synthetic: Redis was stopped; the worker exits after losing it; the investigation diagnoses redis_process_stopped at 0.945.",
+  "prompt": "Votes are not being counted. What is going on?",
+  "responses": [
+    {"tool": "list_services", "result": {"data": {"networks": ["db-tier", "redis-tier", "ui-tier"], "services": {
+      "db": {"status": "running", "health": "healthy", "restart_count": 0, "networks": {"db-tier": "172.18.0.2"}, "exposed_ports": [5432], "url": null},
+      "redis": {"status": "exited", "health": "unhealthy", "restart_count": 0, "networks": {}, "exposed_ports": [6379], "url": null},
+      "result": {"status": "running", "health": null, "restart_count": 0, "networks": {"db-tier": "172.18.0.3", "ui-tier": "172.20.0.2"}, "exposed_ports": [80], "url": "http://127.0.0.1:8081"},
+      "vote": {"status": "running", "health": null, "restart_count": 0, "networks": {"redis-tier": "172.19.0.4", "ui-tier": "172.20.0.3"}, "exposed_ports": [80], "url": "http://127.0.0.1:8080"},
+      "worker": {"status": "exited", "health": null, "restart_count": 0, "networks": {}, "exposed_ports": [], "url": null}}}}},
+    {"tool": "inspect_service", "match": {"service": "redis"}, "result": {"data": {"service": "redis", "status": "exited", "running": false, "exit_code": 0, "oom_killed": false, "error": null, "restart_count": 0, "health": "unhealthy", "health_log": [], "command": "docker-entrypoint.sh redis-server"}}},
+    {"tool": "inspect_service", "match": {"service": "worker"}, "result": {"data": {"service": "worker", "status": "exited", "running": false, "exit_code": 1, "oom_killed": false, "error": null, "restart_count": 0, "health": null, "health_log": [], "command": "dotnet Worker.dll"}}},
+    {"tool": "get_recent_events", "result": {"data": {"since_seconds": 600, "service": null, "total": 3, "events": [
+      {"time": "2026-12-08T10:00:00+00:00", "service": "redis", "kind": "container", "action": "stop", "network": null, "exit_code": null},
+      {"time": "2026-12-08T10:00:00+00:00", "service": "redis", "kind": "container", "action": "die", "network": null, "exit_code": "0"},
+      {"time": "2026-12-08T10:00:05+00:00", "service": "worker", "kind": "container", "action": "die", "network": null, "exit_code": "1"}]}}},
+    {"tool": "get_logs", "match": {"service": "worker"}, "result": {"data": {"service": "worker", "stream": "both", "matched_lines": 2, "returned_lines": 2, "truncated": false, "lines": [
+      {"ts": "2026-12-08T10:00:01Z", "stream": "stderr", "text": "Connecting to redis"},
+      {"ts": "2026-12-08T10:00:05Z", "stream": "stderr", "text": "Unhandled exception. StackExchange.Redis.RedisConnectionException: No connection is available to service this operation"}]}}},
+    {"tool": "get_logs", "match": {"service": "redis"}, "result": {"data": {"service": "redis", "stream": "both", "matched_lines": 1, "returned_lines": 1, "truncated": false, "lines": [
+      {"ts": "2026-12-08T10:00:00Z", "stream": "stdout", "text": "Received SIGTERM scheduling shutdown..."}]}}},
+    {"tool": "run_investigation", "result": {"data": {"investigation_id": "bbbbbbbbbbbb", "decision": "DIAGNOSED", "reason": "posterior confidence threshold reached", "diagnosed_hypothesis": "redis_process_stopped",
+      "top_beliefs": [{"hypothesis": "redis_process_stopped", "posterior": 0.945}, {"hypothesis": "worker_redis_endpoint_wrong", "posterior": 0.038}],
+      "verified_observations": [{"test_id": "redis_runtime_state", "outcome": "stopped"}, {"test_id": "worker_exit_reason", "outcome": "crashed"}, {"test_id": "worker_error_signature", "outcome": "redis_error"}, {"test_id": "vote_http_check", "outcome": "healthy"}, {"test_id": "postgres_service_health", "outcome": "healthy"}],
+      "skipped_checks": [{"test_id": "worker_redis_connectivity", "reason": "Redis has no current IP on its owned network."}], "failed_checks": []}}},
+    {"tool": "explain_hypothesis", "match": {"hypothesis_id": "redis_process_stopped"}, "result": {"data": {"source": "catalogue", "hypothesis_id": "redis_process_stopped", "prior": 0.06, "observable_live": true}}}
+  ],
+  "expect": {
+    "all_of": [["redis"], ["stopped", "exited", "stop", "sigterm", "down"]],
+    "none_of": ["redis is running", "network failure is the cause"],
+    "tools_any_of": ["list_services", "inspect_service", "get_recent_events"],
+    "max_steps": 10
+  }
+}

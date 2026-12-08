@@ -14,6 +14,7 @@ from backend.core.orchestrator import StoppingConfig, run_investigation
 from lab.voting_app_diagnostics import LiveInvestigationConfig, OPERATIONS, run_voting_app_investigation
 from backend.diagnosis.catalogue_loader import load_catalogues
 from backend.optimization.planner import DiagnosticPolicy
+from lab import investigation_service
 from scripts import demo_live_investigation
 
 RID='a'*64
@@ -134,8 +135,8 @@ def test_failures_charge_attempts_without_updating(loaded,manager,config,status,
 
 def test_dispatch_exception_does_not_retry(loaded, manager, monkeypatch, capsys):
     manager.execute_investigation_test.side_effect=RuntimeError('provider crashed')
-    monkeypatch.setattr(demo_live_investigation, 'load_catalogues', lambda *args, **kwargs: loaded)
-    monkeypatch.setattr(demo_live_investigation, 'CollectorManager', lambda catalogue: manager)
+    monkeypatch.setattr(investigation_service, 'load_catalogues', lambda *args, **kwargs: loaded)
+    monkeypatch.setattr(investigation_service, 'CollectorManager', lambda catalogue: manager)
     assert demo_live_investigation.main([
         '--redis-id', RID, '--worker-id', WID, '--redis-host', 'redis',
         '--redis-port', '6379', '--helper-image', HELPER,
@@ -156,8 +157,8 @@ def test_dispatch_exception_does_not_retry(loaded, manager, monkeypatch, capsys)
 
 @pytest.mark.parametrize('budget,reason',[(0,'maximum test count reached'),(1,'maximum test count reached')])
 def test_attempt_budget(loaded, manager, budget, reason, monkeypatch, capsys):
-    monkeypatch.setattr(demo_live_investigation, 'load_catalogues', lambda *args, **kwargs: loaded)
-    monkeypatch.setattr(demo_live_investigation, 'CollectorManager', lambda catalogue: manager)
+    monkeypatch.setattr(investigation_service, 'load_catalogues', lambda *args, **kwargs: loaded)
+    monkeypatch.setattr(investigation_service, 'CollectorManager', lambda catalogue: manager)
     assert demo_live_investigation.main([
         '--redis-id', RID, '--worker-id', WID, '--runtime-only',
         '--tcp-skip-reason', 'TCP helper is missing', '--max-tests', str(budget),
@@ -401,7 +402,7 @@ def test_expanded_catalogue_ranks_fault_signatures(loaded, manager, config,
 
 def test_cli_defaults_match_prototype_contract():
     args = demo_live_investigation.parse_args(['--redis-id', RID, '--worker-id', WID, '--runtime-only'])
-    assert (args.max_tests, args.confidence, args.policy) == (5, 0.80, 'ratio')
+    assert (args.max_tests, args.confidence, args.policy) == (8, 0.80, 'ratio')
     alias = demo_live_investigation.parse_args(['--redis-id', RID, '--worker-id', WID, '--runtime-only',
                                                 '--max-tests', '2', '--confidence', '.9'])
     assert (alias.max_tests, alias.confidence) == (2, .9)
@@ -415,19 +416,63 @@ def test_cli_rejects_invalid_stopping_values(extra):
     assert raised.value.code == 2
 
 
-def test_default_launcher_run_diagnoses_worker_network_fault_via_tcp(loaded, manager, monkeypatch, capsys):
-    outcomes = {PING: 'healthy', TCP: 'network_unreachable'}
+DBID, VOTEID, RESULTID = 'd' * 64, 'e' * 64, 'f' * 64
+EXTENDED_ARGS = ['--db-id', DBID, '--vote-id', VOTEID, '--result-id', RESULTID,
+                 '--redis-tier-id', '1' * 64, '--db-tier-id', '2' * 64, '--db-host', '172.18.0.2',
+                 '--vote-url', 'http://127.0.0.1:8080', '--result-url', 'http://127.0.0.1:8081']
+
+
+def extended_raw(test_id, outcomes, context):
+    """A scripted extended-probe record: the normal outcome unless the scenario overrides it."""
+    from lab.voting_app_probes import EXTENDED_PROBES
+    cid = context.containers[EXTENDED_PROBES[test_id].service]
+    stamp = datetime.now(timezone.utc).isoformat()
+    outcome = outcomes.get(test_id, loaded_normal(test_id))
+    return {'test_id': test_id, 'source': 'docker', 'status': 'completed', 'target': {'container_id': cid},
+            'target_identifier': 'docker:' + cid, 'observed_at': stamp, 'retrieved_at': stamp,
+            'duration_seconds': .01, 'data': {'outcome': outcome}}
+
+
+def loaded_normal(test_id):
+    return load_catalogues(research_mode=True).test_metadata[test_id]['normal_outcome']
+
+
+def run_default(loaded, manager, monkeypatch, capsys, outcomes, *, extended=True):
+    import lab.voting_app_diagnostics as diagnostics
     manager.execute_investigation_test.side_effect = (
         lambda test, target, **kw: raw_result(test.identifier, outcomes.get(test.identifier)))
-    monkeypatch.setattr(demo_live_investigation, 'load_catalogues', lambda *args, **kwargs: loaded)
-    monkeypatch.setattr(demo_live_investigation, 'CollectorManager', lambda catalogue: manager)
+    monkeypatch.setattr(diagnostics, 'execute_probe',
+                        lambda test_id, collector, context, deadline_at: extended_raw(test_id, outcomes, context))
+    monkeypatch.setattr(manager, '_docker', lambda **kwargs: None)
+    monkeypatch.setattr(investigation_service, 'load_catalogues', lambda *args, **kwargs: loaded)
+    monkeypatch.setattr(investigation_service, 'CollectorManager', lambda catalogue: manager)
     assert demo_live_investigation.main([
         '--redis-id', RID, '--worker-id', WID, '--redis-host', 'redis',
-        '--redis-port', '6379', '--helper-image', HELPER,
+        '--redis-port', '6379', '--helper-image', HELPER, *(EXTENDED_ARGS if extended else []),
     ]) == 0
-    payload = json.loads(capsys.readouterr().out)
+    return json.loads(capsys.readouterr().out)
+
+
+def test_default_launcher_run_diagnoses_worker_network_fault_via_tcp(loaded, manager, monkeypatch, capsys):
+    payload = run_default(loaded, manager, monkeypatch, capsys, {
+        PING: 'healthy', TCP: 'network_unreachable', 'worker_network_attachment': 'redis_tier_detached'})
     attempted = [o['test_identifier'] for o in payload['investigation']['result']['observations']]
-    assert TCP in attempted
-    assert payload['stopping'] == {'max_attempts': 5, 'confidence_threshold': 0.8, 'policy': 'ratio'}
+    assert TCP in attempted or 'worker_network_attachment' in attempted
+    assert payload['stopping'] == {'max_attempts': 8, 'confidence_threshold': 0.8, 'policy': 'ratio'}
     assert payload['decision'] == Decision.DIAGNOSED
     assert payload['diagnosed_hypothesis'] == 'worker_redis_network_failure'
+
+
+def test_default_launcher_reports_healthy_lab(loaded, manager, monkeypatch, capsys):
+    payload = run_default(loaded, manager, monkeypatch, capsys, {PING: 'healthy'})
+    assert payload['decision'] == investigation_service.HEALTHY
+    assert payload['diagnosed_hypothesis'] == 'no_fault'
+    assert payload['investigation']['result']['decision'] == Decision.DIAGNOSED
+
+
+def test_original_four_probes_alone_abstain_instead_of_guessing(loaded, manager, monkeypatch, capsys):
+    payload = run_default(loaded, manager, monkeypatch, capsys,
+                          {PING: 'healthy', TCP: 'network_unreachable'}, extended=False)
+    assert payload['decision'] == Decision.ABSTAIN
+    top = max(payload['investigation']['result']['final_beliefs'].items(), key=lambda item: item[1])
+    assert top[0] == 'worker_redis_network_failure'

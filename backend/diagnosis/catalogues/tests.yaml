@@ -104,7 +104,7 @@ tests:
     target_selector:
       application: voting-app
       component: db
-    provider: netdata
+    provider: docker
     execution:
       mode: snapshot_or_function
       logical_operation: container_process_state
@@ -131,12 +131,12 @@ tests:
     evidence_group: postgres_state
     review_status: proposed_unvalidated
   postgres_service_health:
-    description: PostgreSQL connection and health indicators
+    description: PostgreSQL readiness via pg_isready inside the explicitly bound db container
     component: db
     target_selector:
       application: voting-app
       component: db
-    provider: netdata
+    provider: docker
     execution:
       mode: periodic_metric
       logical_operation: postgres_health_status
@@ -202,17 +202,19 @@ tests:
     target_selector:
       application: voting-app
       component: network
-    provider: precision
+    provider: docker
     execution:
       mode: on_demand_probe
       logical_operation: worker_to_postgres_tcp
       live_binding: null
-      binding_status: assumed_unverified
+      binding_status: runtime_verification_required
       requires_configuration: true
     outcomes:
     - connected
     - refused
     - timeout
+    - dns_error
+    - network_unreachable
     normal_outcome: connected
     availability:
       simulation: true
@@ -291,12 +293,12 @@ tests:
     evidence_group: worker_postgres_endpoint
     review_status: proposed_unvalidated
   host_cpu_pressure:
-    description: Host CPU utilization contextualized by incident window
+    description: Host 1-minute load per CPU from /proc/loadavg (high >= 0.8, critical >= 1.5)
     component: host
     target_selector:
       application: voting-app
       component: host
-    provider: netdata
+    provider: host
     execution:
       mode: stored_metric
       logical_operation: host_cpu_utilization
@@ -341,12 +343,12 @@ tests:
     evidence_group: host_cpu_pressure
     review_status: proposed_unvalidated
   host_memory_pressure:
-    description: Host memory pressure, swap and available memory
+    description: Host MemAvailable share from /proc/meminfo (high < 20%, critical < 10%)
     component: host
     target_selector:
       application: voting-app
       component: host
-    provider: netdata
+    provider: host
     execution:
       mode: stored_metric
       logical_operation: host_memory_pressure
@@ -373,12 +375,12 @@ tests:
     evidence_group: host_memory_pressure
     review_status: proposed_unvalidated
   host_disk_pressure:
-    description: Disk utilization, capacity and I/O pressure
+    description: Used share of the Docker root filesystem (high >= 85%, critical >= 95%)
     component: host
     target_selector:
       application: voting-app
       component: host
-    provider: netdata
+    provider: host
     execution:
       mode: stored_metric
       logical_operation: host_disk_usage_io
@@ -405,12 +407,12 @@ tests:
     evidence_group: host_disk_pressure
     review_status: proposed_unvalidated
   vote_http_check:
-    description: Configured HTTP check for vote frontend
+    description: Host-side HTTP GET of the vote frontend's loopback-published port
     component: vote
     target_selector:
       application: voting-app
       component: vote
-    provider: netdata
+    provider: http
     execution:
       mode: periodic_metric
       logical_operation: vote_http_health
@@ -437,12 +439,12 @@ tests:
     evidence_group: vote_http_check
     review_status: proposed_unvalidated
   result_http_check:
-    description: Configured HTTP check for results frontend
+    description: Host-side HTTP GET of the result frontend's loopback-published port
     component: result
     target_selector:
       application: voting-app
       component: result
-    provider: netdata
+    provider: http
     execution:
       mode: periodic_metric
       logical_operation: result_http_health
@@ -474,17 +476,19 @@ tests:
     target_selector:
       application: voting-app
       component: network
-    provider: precision
+    provider: docker
     execution:
       mode: on_demand_probe
       logical_operation: vote_to_redis_tcp
       live_binding: null
-      binding_status: assumed_unverified
+      binding_status: runtime_verification_required
       requires_configuration: true
     outcomes:
     - connected
     - refused
     - timeout
+    - dns_error
+    - network_unreachable
     normal_outcome: connected
     availability:
       simulation: true
@@ -506,17 +510,19 @@ tests:
     target_selector:
       application: voting-app
       component: network
-    provider: precision
+    provider: docker
     execution:
       mode: on_demand_probe
       logical_operation: result_to_postgres_tcp
       live_binding: null
-      binding_status: assumed_unverified
+      binding_status: runtime_verification_required
       requires_configuration: true
     outcomes:
     - connected
     - refused
     - timeout
+    - dns_error
+    - network_unreachable
     normal_outcome: connected
     availability:
       simulation: true
@@ -565,17 +571,17 @@ tests:
     evidence_group: redis_state
     review_status: proposed_unvalidated
   worker_error_signature:
-    description: Bounded log inspection with privacy filtering and specific signatures
+    description: Dominant error category in the worker's last 120 s of logs (classified counts only)
     component: worker
     target_selector:
       application: voting-app
       component: worker
-    provider: precision
+    provider: docker
     execution:
       mode: on_demand_probe
       logical_operation: read_bounded_worker_logs
       live_binding: null
-      binding_status: assumed_unverified
+      binding_status: runtime_verification_required
       requires_configuration: true
     outcomes:
     - none
@@ -660,4 +666,69 @@ tests:
     - voting_app_topology
     - proposed_precision_probe
     evidence_group: voting_e2e_consistency
+    review_status: proposed_unvalidated
+  worker_network_attachment:
+    description: Owned networks the worker is attached to, from Docker inspect (persists after the worker exits)
+    component: network
+    target_selector:
+      application: voting-app
+      component: worker
+    provider: docker
+    execution:
+      mode: targeted_inspect
+      logical_operation: container_network_attachment
+      live_binding: null
+      binding_status: runtime_verification_required
+      requires_configuration: true
+    outcomes:
+    - attached
+    - redis_tier_detached
+    - db_tier_detached
+    normal_outcome: attached
+    availability:
+      simulation: true
+      live: false
+      reason: Explicit worker target and owned network identities must be resolved in the current research run
+    freshness_max_seconds: 15
+    synthetic_cost_for_planner_simulation:
+      energy_j: 0.1
+      latency_ms: 120
+      status: illustrative_unmeasured
+    source_basis:
+    - voting_app_topology
+    - docker_event_taxonomy
+    evidence_group: worker_network_attachment
+    review_status: proposed_unvalidated
+  worker_exit_reason:
+    description: Why the worker is not running, from Docker inspect (exit code and OOM flag)
+    component: worker
+    target_selector:
+      application: voting-app
+      component: worker
+    provider: docker
+    execution:
+      mode: targeted_inspect
+      logical_operation: container_exit_reason
+      live_binding: null
+      binding_status: runtime_verification_required
+      requires_configuration: true
+    outcomes:
+    - running
+    - clean_stop
+    - crashed
+    - oom_killed
+    normal_outcome: running
+    availability:
+      simulation: true
+      live: false
+      reason: Explicit worker target must be resolved in the current research run
+    freshness_max_seconds: 15
+    synthetic_cost_for_planner_simulation:
+      energy_j: 0.1
+      latency_ms: 120
+      status: illustrative_unmeasured
+    source_basis:
+    - voting_app_topology
+    - docker_event_taxonomy
+    evidence_group: worker_exit_reason
     review_status: proposed_unvalidated

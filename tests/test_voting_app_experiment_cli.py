@@ -43,7 +43,7 @@ def test_public_launcher_output_preserves_investigation(monkeypatch):
     assert evaluation['comparison'] == 'abstention'
     assert {row['test_id']: row['outcome'] for row in evaluation['outcomes']} == outcomes
     assert execute.call_args.args[0] == [str(runner.ROOT / 'infrasage.sh'), 'investigate']
-    assert execute.call_args.kwargs['timeout'] == 45
+    assert execute.call_args.kwargs['timeout'] == 90
 
 
 def test_helper_tag_is_resolved_before_fault_injection(tmp_path, monkeypatch):

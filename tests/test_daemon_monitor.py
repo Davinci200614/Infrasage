@@ -89,7 +89,7 @@ def lab():
 @pytest.fixture
 def dispatch():
     def call(name, arguments=None):
-        if name == 'get_lab_status':
+        if name == 'list_services':
             return ToolResult(ok=True, tool=name, data={'services': {}})
         return ToolResult(ok=True, tool=name, data={'decision': 'ABSTAIN', 'diagnosed_hypothesis': None,
                                                     'arguments': arguments})
@@ -162,7 +162,7 @@ def test_container_exit_triggers_one_investigation_and_record(make_monitor, disp
     assert monitor.run()['incidents'] == 1
     runs = investigations(dispatch)
     assert len(runs) == 1
-    assert runs[0].args[1] == {'policy': 'ratio', 'confidence_threshold': 0.8, 'max_attempts': 5}
+    assert runs[0].args[1] == {'policy': 'ratio', 'confidence_threshold': 0.8, 'max_attempts': 8}
     [record] = records(monitor)
     assert {'timestamp', 'trigger_event', 'lab_status', 'investigation_result'} <= set(record)
     assert record['schema_version'] == incidents.SCHEMA_VERSION
@@ -307,8 +307,9 @@ def test_tool_failure_is_recorded_without_trace(make_monitor, dispatch, lab):
     monitor.run()
     [record] = records(monitor)
     assert record['investigation_result'] == {'ok': False, 'tool': 'run_investigation', 'data': None,
-                                              'error': 'Docker unavailable'}
+                                              'error': 'Docker unavailable', 'warnings': []}
     assert record['trace'] is None
+    assert len(record['incident_id']) == 32
 
 
 def test_max_cycles_bounds_the_loop(make_monitor):
@@ -357,7 +358,9 @@ def test_latest_incident_skips_truncated_line_and_handles_missing(tmp_path):
     incidents.append_incident({'timestamp': 'b', 'value': 1}, path)
     with path.open('a') as handle:
         handle.write('\n{"timestamp": "c", "trunc')
-    assert incidents.latest_incident(path) == {'timestamp': 'b', 'value': 1}
+    assert incidents.latest_incident(path) == {'timestamp': 'b', 'value': 1, 'incident_id': 'line-2'}
+    incidents.append_incident({'timestamp': 'd', 'incident_id': 'ab' * 16}, path)
+    assert [r['incident_id'] for r in incidents.read_incidents(path)] == ['line-1', 'line-2', 'ab' * 16]
     with pytest.raises(ValueError):
         incidents.append_incident({'bad': float('nan')}, path)
 
@@ -371,7 +374,7 @@ def test_container_actions_exclude_exec_noise():
 def test_watch_cli_defaults():
     args = watch_voting_app.parse_args([])
     assert (args.interval, args.cooldown, args.once, args.max_cycles) == (5.0, 30.0, False, None)
-    assert (args.confidence_threshold, args.max_attempts, args.policy) == (0.80, 5, 'ratio')
+    assert (args.confidence_threshold, args.max_attempts, args.policy) == (0.80, 8, 'ratio')
 
 
 @pytest.mark.parametrize('argv', [

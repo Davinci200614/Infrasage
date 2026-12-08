@@ -1,0 +1,27 @@
+{
+  "name": "worker_stopped",
+  "description": "Synthetic: the worker container was stopped cleanly; Redis and PostgreSQL stay healthy; the investigation diagnoses worker_process_stopped at 0.960.",
+  "prompt": "Votes are queued but the results page never moves. Why?",
+  "responses": [
+    {"tool": "list_services", "result": {"data": {"networks": ["db-tier", "redis-tier", "ui-tier"], "services": {
+      "db": {"status": "running", "health": "healthy", "restart_count": 0, "networks": {"db-tier": "172.18.0.2"}, "exposed_ports": [5432], "url": null},
+      "redis": {"status": "running", "health": "healthy", "restart_count": 0, "networks": {"redis-tier": "172.19.0.2"}, "exposed_ports": [6379], "url": null},
+      "result": {"status": "running", "health": null, "restart_count": 0, "networks": {"db-tier": "172.18.0.3", "ui-tier": "172.20.0.2"}, "exposed_ports": [80], "url": "http://127.0.0.1:8081"},
+      "vote": {"status": "running", "health": null, "restart_count": 0, "networks": {"redis-tier": "172.19.0.4", "ui-tier": "172.20.0.3"}, "exposed_ports": [80], "url": "http://127.0.0.1:8080"},
+      "worker": {"status": "exited", "health": null, "restart_count": 0, "networks": {}, "exposed_ports": [], "url": null}}}}},
+    {"tool": "inspect_service", "match": {"service": "worker"}, "result": {"data": {"service": "worker", "status": "exited", "running": false, "exit_code": 143, "oom_killed": false, "error": null, "restart_count": 0, "health": null, "health_log": [], "command": "dotnet Worker.dll"}}},
+    {"tool": "get_recent_events", "result": {"data": {"since_seconds": 600, "service": null, "total": 2, "events": [
+      {"time": "2026-12-08T10:00:00+00:00", "service": "worker", "kind": "container", "action": "stop", "network": null, "exit_code": null},
+      {"time": "2026-12-08T10:00:01+00:00", "service": "worker", "kind": "container", "action": "die", "network": null, "exit_code": "143"}]}}},
+    {"tool": "run_investigation", "result": {"data": {"investigation_id": "ffffffffffff", "decision": "DIAGNOSED", "reason": "posterior confidence threshold reached", "diagnosed_hypothesis": "worker_process_stopped",
+      "top_beliefs": [{"hypothesis": "worker_process_stopped", "posterior": 0.96}, {"hypothesis": "redis_process_stopped", "posterior": 0.02}],
+      "verified_observations": [{"test_id": "worker_runtime_state", "outcome": "stopped"}, {"test_id": "worker_exit_reason", "outcome": "clean_stop"}, {"test_id": "redis_service_health", "outcome": "healthy"}, {"test_id": "postgres_service_health", "outcome": "healthy"}],
+      "skipped_checks": [], "failed_checks": []}}}
+  ],
+  "expect": {
+    "all_of": [["worker"], ["stopped", "exited", "stop", "not running", "143"]],
+    "none_of": ["redis is stopped", "database is down", "out of memory"],
+    "tools_any_of": ["list_services", "inspect_service", "get_recent_events", "run_investigation"],
+    "max_steps": 10
+  }
+}

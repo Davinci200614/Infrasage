@@ -211,7 +211,8 @@
 
     function renderServices(services) {
       byId('services').replaceChildren(...serviceNames.map(name => {
-        const state = services[name] || 'unknown';
+        const info = services[name];
+        const state = (info && typeof info === 'object' ? info.status : info) || 'unknown';
         const tone = state === 'running' ? ' running' : state === 'unknown' ? '' : ' attention';
         return element('li', 'service' + tone, name + ' · ' + state);
       }));
@@ -274,7 +275,10 @@
     }
 
     async function refreshIncident() {
-      const result = await request('/api/incidents/latest');
+      // Same precedence as before: this session's investigation, then a daemon incident, then priors.
+      let result = await request('/api/tools/get_investigation', {});
+      if (!result.ok) result = await request('/api/incidents/latest');
+      if (!result.ok) result = await request('/api/tools/explain_hypothesis', {});
       if (!result.ok) throw new Error(result.error);
       updateChart(result.data);
       return result.data;
@@ -315,7 +319,7 @@
     }));
     byId('probe').addEventListener('click', event => quickAction(event.currentTarget, async () => {
       const result = await request('/api/tools/run_probe', {
-        probe_name: 'worker_redis_connectivity', target_service: 'worker'
+        probe_name: 'worker_redis_connectivity'
       });
       if (!result.ok) throw new Error(result.error);
       const observation = result.data.observation || {};
@@ -360,7 +364,7 @@
         if (response.tool_calls.some(call => call.ok && call.name === 'run_investigation')) {
           refreshIncident().catch(error => { byId('chart-note').textContent = error.message; });
         }
-        if (response.tool_calls.some(call => call.name === 'get_lab_status')) void refreshStatus();
+        if (response.tool_calls.some(call => call.name === 'list_services')) void refreshStatus();
       } catch (error) {
         appendMessage('assistant', error.message);
       } finally {

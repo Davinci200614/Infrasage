@@ -13,6 +13,7 @@ import requests
 
 from backend.core.orchestrator import StoppingConfig
 from backend.diagnosis.catalogue_loader import load_catalogues
+from lab.investigation_service import lab_probe_context
 from lab.voting_app_diagnostics import (
     CollectorManager, OPERATIONS, VOTING_APP_CATALOGUE_DIR, build_investigation_config, run_voting_app_investigation,
 )
@@ -20,14 +21,27 @@ from lab.voting_app_diagnostics import (
 KIND='voting-app-phase2c'
 SERVICES={'redis','db','worker','vote','result'}
 SCENARIOS={
-    'healthy':{'fault':'none','catalogue_hypothesis':None},
+    'healthy':{'fault':'none','catalogue_hypothesis':'no_fault'},
     'redis_stopped':{'fault':'lab Redis container stopped','catalogue_hypothesis':'redis_process_stopped'},
     'redis_port_unavailable':{'fault':'Redis TCP port set to 0; Unix socket and process remain available',
                               'catalogue_hypothesis':'redis_service_degraded',
                               'mapping_note':'Provisional category mapping: running Redis with its TCP listener disabled'},
     'worker_network_interruption':{'fault':'Only worker detached from owned redis-tier network; database tier retained',
                                    'catalogue_hypothesis':'worker_redis_network_failure'},
+    'db_stopped':{'fault':'lab PostgreSQL container stopped','catalogue_hypothesis':'postgres_process_stopped'},
+    'worker_stopped':{'fault':'lab worker container stopped','catalogue_hypothesis':'worker_process_stopped'},
+    'vote_stopped':{'fault':'lab vote frontend container stopped','catalogue_hypothesis':'vote_frontend_unavailable'},
+    'result_stopped':{'fault':'lab result frontend container stopped','catalogue_hypothesis':'result_frontend_unavailable'},
+    'worker_db_network_interruption':{'fault':'Only worker detached from owned db-tier network; Redis tier retained',
+                                      'catalogue_hypothesis':'worker_postgres_network_failure'},
 }
+STOP_SCENARIOS={'redis_stopped':'redis','db_stopped':'db','worker_stopped':'worker',
+                'vote_stopped':'vote','result_stopped':'result'}
+DETACH_SCENARIOS={'worker_network_interruption':'redis-tier','worker_db_network_interruption':'db-tier'}
+HEALTHY_HYPOTHESES=(None,'no_fault')
+# Restart order: data stores before their clients.
+RESTORE_ORDER=('redis','db','worker','vote','result')
+EXPERIMENT_DEADLINE_SECONDS=120.0
 
 
 class IsolationError(ValueError):
@@ -58,10 +72,13 @@ def evaluate_investigation(investigation,ground_truth):
     result=investigation['result']
     decision=result['decision']
     diagnosed=result['diagnosed_hypothesis']
+    truth=ground_truth['catalogue_hypothesis']
     if decision=='ABSTAIN':comparison='abstention'
-    elif decision=='DIAGNOSED' and ground_truth['catalogue_hypothesis'] is None:comparison='false_positive_on_healthy'
+    elif decision=='DIAGNOSED' and truth in HEALTHY_HYPOTHESES:
+        comparison='correct_healthy' if diagnosed in HEALTHY_HYPOTHESES else 'false_positive_on_healthy'
+    elif decision=='DIAGNOSED' and diagnosed in HEALTHY_HYPOTHESES:comparison='missed_fault'
     elif decision=='DIAGNOSED':
-        comparison='correct_known_diagnosis' if diagnosed==ground_truth['catalogue_hypothesis'] else 'incorrect_known_diagnosis'
+        comparison='correct_known_diagnosis' if diagnosed==truth else 'incorrect_known_diagnosis'
     else:comparison='invalid_nonterminal_result'
     observations=result['observations']
     completed={o['test_identifier'] for o in observations if o['execution_status']=='completed'}
@@ -188,31 +205,39 @@ class VotingAppLab:
     def inject(self,scenario):
         self.validate_resources()
         if scenario=='healthy':return {'method':'none'}
-        if scenario=='redis_stopped':
-            redis=self.owned_container('redis');redis.stop(timeout=5);redis.reload()
-            if redis.attrs.get('State',{}).get('Status')!='exited':raise RuntimeError('Redis stop did not take effect')
-            return {'method':'Docker stop','container_id':redis.id,'verified_state':'exited'}
+        if scenario in STOP_SCENARIOS:
+            service=STOP_SCENARIOS[scenario]
+            container=self.owned_container(service);container.stop(timeout=5)
+            container=self.owned_container(service)
+            if container.attrs.get('State',{}).get('Status')!='exited':raise RuntimeError(service+' stop did not take effect')
+            return {'method':'Docker stop','service':service,'container_id':container.id,'verified_state':'exited'}
         if scenario=='redis_port_unavailable':
             self.redis_command('CONFIG','SET','port','0')
             if self.redis_command('CONFIG','GET','port').splitlines()!=['port','0']:
                 raise RuntimeError('Redis TCP listener disable was not verified')
             if self.owned_container('redis').attrs['State']['Status']!='running':raise RuntimeError('Redis process unexpectedly stopped')
             return {'method':'Redis CONFIG SET port 0 over owned Unix socket','process_running':True,'tcp_port':0}
-        if scenario=='worker_network_interruption':
-            network=self.owned_network('redis-tier');worker=self.owned_container('worker')
+        if scenario in DETACH_SCENARIOS:
+            role=DETACH_SCENARIOS[scenario]
+            network=self.owned_network(role);worker=self.owned_container('worker')
             endpoint=worker.attrs.get('NetworkSettings',{}).get('Networks',{}).get(network.name)
-            if not endpoint:raise IsolationError('Worker is not attached to the owned Redis tier')
+            if not endpoint:raise IsolationError('Worker is not attached to the owned '+role+' network')
             network.disconnect(worker)
             worker=self.owned_container('worker')
             if network.name in worker.attrs.get('NetworkSettings',{}).get('Networks',{}):raise RuntimeError('Network disconnect not applied')
+            other='db-tier' if role=='redis-tier' else 'redis-tier'
             return {'method':'Docker network disconnect','worker_id':worker.id,'network_id':network.id,
-                    'original_aliases':endpoint.get('Aliases',[]),'db_tier_not_disconnected':True}
+                    'network_role':role,'original_aliases':endpoint.get('Aliases',[]),
+                    other.replace('-','_')+'_not_disconnected':True}
         raise ValueError('Unknown scenario')
 
     def restore(self,before,*,restart_worker):
         self.validate_resources()
-        redis=self.owned_container('redis')
-        if redis.attrs.get('State',{}).get('Status')!='running':redis.start()
+        started=[]
+        for service in RESTORE_ORDER:
+            container=self.owned_container(service)
+            if container.attrs.get('State',{}).get('Status')!='running':
+                container.start();started.append(service)
         end=time.monotonic()+20
         while True:
             try:
@@ -222,28 +247,33 @@ class VotingAppLab:
             if time.monotonic()>end:raise TimeoutError('Redis Unix socket did not recover')
             time.sleep(.2)
         self.redis_command('CONFIG','SET','port','6379')
-        network=self.owned_network('redis-tier');worker=self.owned_container('worker')
-        if network.name not in worker.attrs.get('NetworkSettings',{}).get('Networks',{}):
-            aliases=before['services']['worker']['networks'].get(network.name,{}).get('Aliases') or [worker.name,'worker']
-            network.connect(worker,aliases=aliases)
+        for role in ('redis-tier','db-tier'):
+            network=self.owned_network(role);worker=self.owned_container('worker')
+            if network.name not in worker.attrs.get('NetworkSettings',{}).get('Networks',{}):
+                aliases=before['services']['worker']['networks'].get(network.name,{}).get('Aliases') or [worker.name,'worker']
+                network.connect(worker,aliases=aliases)
         if restart_worker:
             # The official worker can exit on Redis failures. Restart only this
             # owned worker after restoring Redis/network so it resolves the live IP.
             self.owned_container('worker').restart(timeout=5)
         healthy=self.verify_baseline()
-        return {'success':True,'healthy':healthy,'state':self.snapshot()}
+        return {'success':True,'started':started,'healthy':healthy,'state':self.snapshot()}
 
     def _investigate(self,redis_id,worker_id,redis_ip):
         loaded=load_catalogues(VOTING_APP_CATALOGUE_DIR, research_mode=True)
         manager=CollectorManager(loaded)
         try:
+            # Bind every probe the launcher would bind now, keeping the pre-fault Redis endpoint.
+            context = lab_probe_context(self, self.helper_image, redis_host=redis_ip, connection_timeout=.5)
             config = build_investigation_config(
                 {'container_id': redis_id}, {'container_id': worker_id},
                 redis_host=redis_ip, helper_image=self.helper_image, connection_timeout=.5,
+                maximum_duration_seconds=EXPERIMENT_DEADLINE_SECONDS, probe_context=context,
             )
-            result = run_voting_app_investigation(
-                loaded, manager, config, stopping=StoppingConfig(max_tests=len(config.test_ids), max_energy_joules=1.0),
-            )
+            # Calibration needs every probe's outcome: never stop on confidence or a low-gain test.
+            stopping = StoppingConfig(confidence_threshold=1.0, max_tests=len(config.test_ids),
+                                      max_energy_joules=100.0, minimum_information_gain_bits=0.0)
+            result = run_voting_app_investigation(loaded, manager, config, stopping=stopping)
             return {'model':{k:loaded.metadata['model'][k] for k in ('model_id','version','status')},
                     'investigation':asdict(result)}
         finally:manager.close()

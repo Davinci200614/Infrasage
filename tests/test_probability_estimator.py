@@ -135,3 +135,42 @@ def test_cli_writes_validated_model_and_protects_baseline(catalogue, dataset, tm
 def test_rejects_invalid_alpha(catalogue, alpha):
     with pytest.raises(ValueError, match='alpha'):
         fit_model(catalogue, [], alpha)
+
+
+def test_no_fault_labelled_healthy_runs_fit_the_null_row_and_score_as_healthy(tmp_path, catalogue):
+    from backend.diagnosis.probability_estimator import out_of_fold_predictions, per_scenario, summarize
+    samples = tmp_path / 'phaseB'
+    samples.mkdir()
+    for i in range(6):
+        save(samples, experiment(catalogue, f'fault-{i}', 'redis_stopped', 'redis_process_stopped', 'stopped'))
+        save(samples, experiment(catalogue, f'healthy-{i}', 'healthy', 'no_fault'))
+    traces, _ = load_traces(samples, catalogue)
+    model = fit_model(catalogue, traces, alpha=1)
+    assert model['training_counts']['no_fault']['redis_runtime_state']['outcomes']['running'] == 6
+    folds = cross_validation_folds(traces, 3, 42)
+    splits = [([t for j, f in enumerate(folds) if j != i for t in f], fold) for i, fold in enumerate(folds)]
+    baseline, calibrated = out_of_fold_predictions(catalogue, splits, 1, confidence_threshold=0.5)
+    summary = summarize(calibrated, ())
+    assert summary['Healthy controls'] == 6 and summary['Fault runs'] == 6
+    assert summary['Healthy control false-positive rate'] == 0
+    rows = per_scenario(calibrated)
+    assert set(rows) == {'healthy', 'redis_stopped'}
+    assert all(row['correct'] + row['wrong'] + row['abstain'] == row['runs'] == 6 for row in rows.values())
+
+
+def test_prior_strength_keeps_unseen_outcomes_near_the_engineering_estimate(tmp_path, catalogue):
+    samples = tmp_path / 'stopped'
+    samples.mkdir()
+    for i in range(6):
+        save(samples, experiment(catalogue, f'fault-{i}', 'redis_stopped', 'redis_process_stopped', 'stopped'))
+    traces, _ = load_traces(samples, catalogue)
+    base = catalogue.metadata['model']['likelihoods']['redis_runtime_state']['redis_process_stopped']
+    flat = fit_model(catalogue, traces, alpha=0.1)['likelihoods']['redis_runtime_state']['redis_process_stopped']
+    tied = fit_model(catalogue, traces, alpha=0.1, prior_strength=5)['likelihoods']['redis_runtime_state'][
+        'redis_process_stopped']
+    assert sum(tied.values()) == pytest.approx(1)
+    assert tied['restarting'] == pytest.approx((0.1 + 5 * base['restarting']) / (6 + 0.3 + 5))
+    assert tied['restarting'] > flat['restarting']
+    assert tied['stopped'] > 0.5
+    with pytest.raises(ValueError):
+        fit_model(catalogue, traces, alpha=0.1, prior_strength=-1)

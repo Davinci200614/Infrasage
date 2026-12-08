@@ -1,6 +1,6 @@
 # InfraSage mathematical engine
 
-A compact, infrastructure-independent Bayesian diagnostic prototype for Python 3.12.
+A compact, infrastructure-independent Bayesian diagnostic prototype for Python 3.12+.
 No Docker daemon, frontend, database, hardware meter, or network is required at runtime.
 Collector and digital-twin modules remain untouched.
 
@@ -138,8 +138,8 @@ estimated scalar energy/latency with calibrated predictions from the future ener
 module; distinguish predictions from measurements in exported results.
 
 Current limitations include finite discrete outcomes, a fixed model, no measurement
-uncertainty, no automated retries, no correlation model, no live execution loop,
-and heuristic stopping. Future work includes dependent observation models, Bayesian
+uncertainty, no automated retries, no correlation model, no live execution loop in
+this standalone engine (the orchestrator supplies one), and heuristic stopping. Future work includes dependent observation models, Bayesian
 networks, learned likelihoods with parameter uncertainty, calibration under drift,
 explicit abstention losses and decision-theoretic stopping, and long-horizon belief
 state optimization. Collector execution failures may themselves have operational

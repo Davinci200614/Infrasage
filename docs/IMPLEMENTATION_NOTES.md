@@ -63,6 +63,9 @@ Normalized result:
 - Establish representative priors or treat initial priors as context-specific provisional assumptions.
 - Handle unknown causes, correlated metrics, time dependence and multi-fault cases; use abstention where calibration is insufficient.
 
-## 6. Recommended next vertical slice
+## 6. First vertical slice (implemented)
 
-Use only 3 hypotheses (`redis_process_stopped`, `worker_redis_network_failure`, `other_unknown`) and two tests (`redis_runtime_state`, `worker_redis_connectivity`) from these larger files. Extract a complete submodel programmatically (renormalize priors over selected hypotheses; do not claim those renormalized priors reflect real incident frequency). Then wire one real provider observation into your existing Bayesian engine and planner. Expand when that passes.
+The live path loads the full catalogue with `research_mode=True` and runs three
+tests (`redis_runtime_state`, `worker_runtime_state`, `worker_redis_connectivity`).
+It does not extract a reduced submodel, and priors are not renormalized over a
+subset. Production inference stays disabled until calibration data exists.

@@ -28,7 +28,7 @@ that project label) and always tear down with `-v`.
 
 ## Host setup (done on this device)
 
-- Docker Engine 29.9.3, Compose v5.7.1, service enabled at boot.
+- Docker Engine 29.10.1, Compose v5.8.0, service enabled at boot.
 - The user must be in the `docker` group. Existing shells (including opencode)
   pick that up only after a restart; use `sg docker -c '<command>'` meanwhile.
 - **Docker storage is capped at 15 GiB**: `/var/lib/docker.img` is an ext4
@@ -39,7 +39,7 @@ that project label) and always tear down with `-v`.
   the cap: `root = "/var/lib/docker/containerd"` in `/etc/containerd/config.toml`.
   Check with `docker system df`; if it fills, `docker builder prune` first.
 
-  To reduce from 40 GiB to 15 GiB:
+  The host was reduced from 40 GiB to 15 GiB with these steps:
   1. Stop Docker: `sudo systemctl stop docker.socket docker.service containerd.service`
   2. Umount: `sudo umount /var/lib/docker`
   3. Delete old file: `sudo rm -f /var/lib/docker.img`
@@ -63,8 +63,9 @@ that project label) and always tear down with `-v`.
 - `docker-compose.infrasage.yml` needs Compose >= 2.24 for `!override`; the base
   file publishes on `0.0.0.0`, so ports are replaced, not appended.
 - `worker/Program.cs` hardcodes `Server=db` and `redis`. The
-  `connectivity_or_endpoint` fault from the guide cannot be injected through
-  environment variables — it needs a DNS/`/etc/hosts` or network-level approach.
+  `connectivity_or_endpoint` fault cannot be injected through environment
+  variables. A DNS/`/etc/hosts` override does not break the worker's open Redis
+  connection, so it needs a worker restart or a network-level approach.
 - `worker` has no healthcheck: the image has no probe tools. Steady state is
   proven by the end-to-end vote -> result check (guide §5.3), not by per-service
   health.

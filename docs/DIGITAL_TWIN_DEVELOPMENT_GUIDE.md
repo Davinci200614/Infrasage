@@ -132,7 +132,7 @@ The twin orchestrates one run end-to-end but never inspects or forwards the grou
 - Use the repository's `docker-compose.yml` as the base. Do not modify service code. Configuration changes (for example, health checks, fixed ports, or the wrong-hostname fault) go in an override file, `lab/docker-compose.infrasage.yml`, so the base file stays untouched.
 - Use a **fixed Compose project name**: `infrasage-lab`. Start with `docker compose -p infrasage-lab -f <base> -f lab/docker-compose.infrasage.yml up -d`.
 - Pin image tags. Do not use `latest`.
-- Keep the base Compose file itself in `lab/` (for example, `lab/voting-app/`, a checkout or vendored copy at the pinned commit). Decide whether to vendor it or clone it in a setup script; record the choice in `lab/README.md`.
+- Keep the base Compose file itself in `lab/` (for example, `lab/voting-app/`, a checkout or vendored copy at the pinned commit). Decide whether to vendor it or clone it in a setup script; record the choice in `docs/LAB.md`.
 
 ### 5.2 Network and naming
 
@@ -476,7 +476,7 @@ Some inner contents of `backend/` subfolders were not inspected when this guide 
 | Artifact | Location |
 |---|---|
 | Pinned target commit and image digests | `lab/target.lock` |
-| Compose base checkout or vendoring notes | `lab/voting-app/`, `lab/README.md` |
+| Compose base checkout or vendoring notes | `lab/voting-app/`, `docs/LAB.md` |
 | Compose override (health checks, fixed ports, fault-only overrides) | `lab/docker-compose.infrasage.yml` |
 | Fault catalogue | `backend/twin/catalogues/faults.yaml` |
 | Workload definitions | `backend/twin/catalogues/workloads.yaml` |

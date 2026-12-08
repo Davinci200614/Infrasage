@@ -133,16 +133,17 @@ Run the combined diagnostic and twin automated tests:
 
 `pytest.ini` also makes `.venv/bin/python -m pytest -q` discover the same suite.
 Automated tests live in `tests/` and `backend/twin/tests/`. Manual live collector
-checks live in [scripts/manual_checks/](scripts/manual_checks/README.md) and are
-run explicitly. The full live twin lifecycle script is `test_twin.sh`;
-it starts, faults and tears down the dedicated twin lab.
+checks live in [scripts/manual_checks/](scripts/manual_checks/), with instructions
+in [docs/MANUAL_CHECKS.md](docs/MANUAL_CHECKS.md), and are run explicitly. The full
+live twin lifecycle script is `test_twin.sh`; it starts, faults and tears down the
+dedicated twin lab.
 
 
 - [Mathematical engine, assumptions and simulation commands](docs/MATHEMATICAL_ENGINE.md)
-- [Live investigation configuration and trace format](docs/PHASE2B2_AUTONOMOUS_INVESTIGATION.md)
-- [Voting App validation, controlled faults and restoration](docs/PHASE2C_VOTING_APP_VALIDATION.md)
-- [Worker-to-Redis diagnostic and helper details](docs/PHASE2B1_WORKER_REDIS_CONNECTIVITY.md)
-- [Pipeline fault-test results and readiness improvements](docs/PIPELINE_READINESS.md)
+- [Implementation and catalogue strategy](docs/IMPLEMENTATION_NOTES.md)
+- [Digital twin development guide](docs/DIGITAL_TWIN_DEVELOPMENT_GUIDE.md)
+- [Integration status and validation results](docs/STATUS.md)
+- [Lab setup and constraints](docs/LAB.md)
 
 ## Integrated prototype
 
@@ -155,7 +156,7 @@ helper/endpoint prerequisites disable TCP probing while retaining runtime checks
 The demo lab uses `lab/compose.yaml`, pinned prebuilt images and an ownership
 manifest. The disposable twin uses `lab/compose.twin.yaml` plus
 `lab/docker-compose.infrasage.yml`, vendored service sources and the fixed
-`infrasage-lab` project. Use the instructions in [lab/README.md](lab/README.md)
+`infrasage-lab` project. Use the instructions in [docs/LAB.md](docs/LAB.md)
 for the twin. The two labs have separate lifecycles; never apply the twin override
 to the demo Compose file. The twin override starts Netdata with the stack.
 
@@ -171,7 +172,8 @@ The four earlier saved readiness scenarios used two probes. They remain historic
 evidence, not validation of the integrated three-probe version. The combined tests
 exercise software contracts with fake Docker and local HTTP fixtures. Fresh live
 experiments are required before reporting diagnosis accuracy, calibrated models,
-validated repairs or energy savings for this merged version. Some twin
-self-validation checks explicitly remain unverified.
+validated repairs or energy savings for this merged version. Isolation passes as
+a runtime check. Fault-symptom coupling records one miss:
+`connectivity_or_endpoint` cannot break the worker's open Redis connection.
 
-See [the merge report](docs/PROTOTYPE_INTEGRATION.md) for scope and validation.
+See [integration status](docs/STATUS.md) for scope and validation.

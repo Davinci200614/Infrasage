@@ -5,19 +5,19 @@
 InfraSage: a Bayesian troubleshooting system that diagnoses Linux/Docker
 infrastructure incidents and abstains when it cannot tell. The diagnostic
 backend and digital twin are integrated for prototype testing. Historical phase
-completion claims do not validate this merged version; see
-`docs/PROTOTYPE_INTEGRATION.md` and `backend/twin/STATUS.md`. Check a file before assuming code exists, and
+completion claims do not validate this merged version; see `docs/STATUS.md`.
+Check a file before assuming code exists, and
 build tooling rather than "fixing" something that looks broken.
 
 ## Read this first
 
-`backend/twin/DIGITAL_TWIN_DEVELOPMENT_GUIDE.md` is the normative brief for the
+`docs/DIGITAL_TWIN_DEVELOPMENT_GUIDE.md` is the normative brief for the
 digital twin (the Docker fault-injection lab that produces labeled calibration
 and evaluation data). Where it conflicts with the Architecture section below,
 stop and ask instead of choosing silently. Build in its §18 order; don't start a
 later step before the earlier one passes its checks.
 
-`backend/twin/STATUS.md` is the phase tracker: what passed, the evidence, open
+`docs/STATUS.md` is the phase tracker: what passed, the evidence, open
 findings, and the next session's scope. Update it when a phase passes.
 
 The agreed V0.1 integration contracts (one InvestigationOrchestrator,
@@ -132,7 +132,7 @@ Both need a real lab run before you trust their results. All other tests stay
 
 - Lab work needs `/var/run/docker.sock`, i.e. host-level root. Run it on a
   dedicated or disposable host, not a shared workstation or production machine.
-  See `lab/README.md` for host setup (storage cap, containerd root).
+  See `docs/LAB.md` for host setup (storage cap, containerd root).
 - The injector must refuse any container lacking the `infrasage-lab` Compose
   project label. Never point it at a real project.
 - `.gitignore` excludes `.env`, `.venv/`, `experiments/runs/`,

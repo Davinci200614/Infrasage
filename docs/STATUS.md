@@ -1,21 +1,18 @@
-# Integration status — 15 November 2026
+# Integration status — 2026-12-08
 
-The historical phase tracker below is retained from the twin branch. Its live
-host results have not been rerun for the merged prototype. The current integration
-uses `lab/compose.twin.yaml` for the twin and `lab/compose.yaml` for the demo lab.
-Native test outcomes are preserved by the public API; helpers resolve locally;
-worker runtime checks and optional energy accounting use the shared pipeline.
-The combined unit tests and regression checks are recorded in
-`docs/PROTOTYPE_INTEGRATION.md`. Runtime symptom-coupling and network/log isolation
-checks remain explicitly unverified. No new accuracy or energy-saving claim follows
-from this merge.
+The integration uses `lab/compose.twin.yaml` for the twin and `lab/compose.yaml`
+for the demo lab. Native test outcomes are preserved by the public API; helpers
+resolve locally; worker runtime checks and optional energy accounting use the
+shared pipeline. The combined tests and live results are recorded below.
+Isolation passes as a runtime check. Fault-symptom coupling records one miss:
+`connectivity_or_endpoint` cannot break the worker's open Redis connection.
 
 **Merge state — 2026-12-08 (done):** the branch was reconciled onto `main`.
 `backend/api/investigate.py`, `core/orchestrator.py`, `backend/twin/runner/*`,
 `backend/twin/scoring/aggregate.py`, `backend/twin/validation.py`, the lab
 compose files, `infrasage.sh`, `pytest.ini` and `tests/test_live_investigation.py`
 match `main`. The branch keeps the 2 live tests in `tests.yaml` and the trimmed
-`requirements.txt`. `pytest -q` passes (449 tests).
+`requirements.txt`. `pytest -q` passes (456 tests).
 
 **Live lab record — 2026-12-08:** the stack ran from `lab/compose.twin.yaml` and
 `lab/docker-compose.infrasage.yml` as project `infrasage-lab`. `./test_twin.sh`
@@ -76,11 +73,11 @@ Redis's real lab address. Results are in `experiments/validation/`.
 
 # Digital twin status
 
-Phase tracker for `backend/twin/DIGITAL_TWIN_DEVELOPMENT_GUIDE.md` §18. Update
+Phase tracker for `docs/DIGITAL_TWIN_DEVELOPMENT_GUIDE.md` §18. Update
 this file when a phase passes: it is the handoff for the next coding session.
 
-Host: this device (Docker 29.9.3, Compose v5.7.1). Lab data is capped by the
-40 GiB ext4 loop mounted at `/var/lib/docker` (see `lab/README.md`).
+Host: this device (Docker 29.10.1, Compose v5.8.0). Lab data is capped by the
+15 GiB ext4 loop mounted at `/var/lib/docker` (see `docs/LAB.md`).
 
 ## Phase 1 — scaffolding and pinned lab stack (done)
 
@@ -236,7 +233,7 @@ Evidence:
   socket.io, so baseline polls `votes` in database `postgres` (table `votes`).
 - **Do not run Docker as the agent's default user:** this session needs
   `sg docker -c '...'` until opencode is restarted after `usermod -aG docker`.
-- **Storage cap:** 40 GiB at `/var/lib/docker`; containerd's root points at
+- **Storage cap:** 15 GiB at `/var/lib/docker`; containerd's root points at
   `/var/lib/docker/containerd` so images and build cache are inside the cap.
   `docker system df` before large builds; prune build cache if it fills.
 

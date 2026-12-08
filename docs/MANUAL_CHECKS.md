@@ -18,4 +18,5 @@ error check intentionally uses port 19998 to exercise an unavailable endpoint.
 
 The full disposable twin lifecycle script is `test_twin.sh`. It starts,
 injects faults into and removes the dedicated twin stack, including its volumes.
-It is separate from this directory's collector checks and from automated tests.
+It is separate from the collector checks in `scripts/manual_checks/` and from
+automated tests.

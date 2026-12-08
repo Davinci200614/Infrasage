@@ -13,5 +13,6 @@ __pycache__/
 /CLEANUP_MANIFEST.md
 
 # Local calibration traces and generated model.
-/experiments/data/p2-calibration-2026-12-08/
+/experiments/data/*
+!/experiments/data/.gitkeep
 /backend/diagnosis/generated/probabilities.calibrated.json

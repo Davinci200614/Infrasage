@@ -266,3 +266,72 @@ def test_cleanup_failure_preserves_initial_execution_error(manager,provider):
     assert r['status']=='failed'
     assert 'launch denied' in r['execution_error']
     assert 'cleanup unavailable' in r['cleanup_error']
+
+
+STARTED='2026-12-08T13:34:57.944235031Z'
+
+
+def _worker_after_probe(provider, outcome, *, after_state):
+    """Return a running worker until the helper result is read, then ``after_state``."""
+    helper=provider.client.containers.create.return_value
+    original=helper.logs.side_effect
+    def output(**kwargs):
+        payload=json.loads(original(**kwargs));payload['outcome']=outcome
+        return json.dumps(payload).encode()
+    helper.logs.side_effect=output
+    running=SimpleNamespace(id=CID,attrs={'Id':CID,'Name':'/worker-test','Config':{'Image':'lab-worker'},
+        'State':{'Status':'running','StartedAt':STARTED,'FinishedAt':'0001-01-01T00:00:00Z'}})
+    after=SimpleNamespace(id=CID,attrs={**running.attrs,'State':after_state})
+    provider.client.containers.get.side_effect=lambda ref:after if helper.logs.called else running
+    return helper
+
+
+def _iso(delta_seconds):
+    return (datetime.now(timezone.utc)+timedelta(seconds=delta_seconds)).isoformat()
+
+
+def test_worker_exit_before_socket_attempt_is_unavailable_not_failed(manager,provider,loaded):
+    """Live worker_network_interruption: the worker exits on Redis loss before the helper connects."""
+    helper=_worker_after_probe(provider,'network_unreachable',after_state={
+        'Status':'exited','StartedAt':STARTED,'FinishedAt':_iso(-60),'ExitCode':0})
+    r=verify(manager)
+    assert r['status']=='unavailable',r
+    assert 'exited before the socket attempt' in r['error']
+    assert r['probe_result']['outcome']=='network_unreachable'
+    assert r['worker_state_after']['status']=='exited'
+    helper.remove.assert_called_once()
+    observation=DiagnosticAdapter().adapt_with_metadata(
+        loaded.tests['worker_redis_connectivity'],r,TARGET).observation
+    assert observation.execution_status==ExecutionStatus.UNAVAILABLE
+    assert observation.observed_outcome is None
+
+
+@pytest.mark.parametrize('outcome',['network_unreachable','timeout'])
+def test_worker_exit_after_socket_attempt_keeps_valid_outcome(manager,provider,loaded,outcome):
+    helper=_worker_after_probe(provider,outcome,after_state={
+        'Status':'exited','StartedAt':STARTED,'FinishedAt':_iso(60),'ExitCode':0})
+    r=verify(manager)
+    assert r['status']=='completed',r
+    assert r['data']['outcome']==outcome
+    assert r['worker_state_after']['status']=='exited'
+    observation=DiagnosticAdapter().adapt_with_metadata(
+        loaded.tests['worker_redis_connectivity'],r,TARGET).observation
+    assert observation.execution_status==ExecutionStatus.COMPLETED
+    assert observation.observed_outcome==outcome
+
+
+@pytest.mark.parametrize('finished',[None,'0001-01-01T00:00:00Z','not-a-time','2026-12-08T13:35:08'])
+def test_worker_exit_with_unusable_exit_time_is_unavailable(manager,provider,finished):
+    _worker_after_probe(provider,'network_unreachable',after_state={
+        'Status':'exited','StartedAt':STARTED,'FinishedAt':finished,'ExitCode':0})
+    r=verify(manager)
+    assert r['status']=='unavailable'
+    assert 'exited before the socket attempt' in r['error']
+
+
+def test_worker_restarted_during_probe_is_execution_failure(manager,provider):
+    _worker_after_probe(provider,'connected',after_state={
+        'Status':'running','StartedAt':'2026-12-08T13:35:11.168413119Z','FinishedAt':_iso(-1)})
+    r=verify(manager)
+    assert r['status']=='failed'
+    assert 'Worker changed or became unavailable' in r['error']

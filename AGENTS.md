@@ -71,8 +71,10 @@ Treat V2 and V3 placeholders as reserved until that work is explicitly scoped.
 - Freeze the current 15-hypothesis catalogue and 4 probes during V1 prototype
   and chatbot development; do not add uncalibrated probes or hypotheses.
 - Default live investigation parameters for `./infrasage.sh investigate` should
-  use `max_attempts=5` and `confidence_threshold=0.80` (CLI-overridable) so
-  `worker_redis_tcp` executes on network faults.
+  use `max_attempts=5` and `confidence_threshold=0.80` (CLI-overridable via
+  `--max-attempts` and `--confidence-threshold`; `max_attempts` maps to
+  `StoppingConfig.max_tests`) so `worker_redis_connectivity` executes on
+  network faults.
 
 ## Data and safety
 

@@ -397,3 +397,37 @@ def test_expanded_catalogue_ranks_fault_signatures(loaded, manager, config,
     assert len(set(groups)) == len(groups)
     assert loaded.test_metadata['worker_redis_endpoint']['evidence_group'] == loaded.test_metadata[TCP]['evidence_group']
     assert manager.execute_investigation_test.call_count == len(OPERATIONS)
+
+
+def test_cli_defaults_match_prototype_contract():
+    args = demo_live_investigation.parse_args(['--redis-id', RID, '--worker-id', WID, '--runtime-only'])
+    assert (args.max_tests, args.confidence, args.policy) == (5, 0.80, 'ratio')
+    alias = demo_live_investigation.parse_args(['--redis-id', RID, '--worker-id', WID, '--runtime-only',
+                                                '--max-tests', '2', '--confidence', '.9'])
+    assert (alias.max_tests, alias.confidence) == (2, .9)
+
+
+@pytest.mark.parametrize('extra', [['--confidence-threshold', '0'], ['--confidence-threshold', '1.01'],
+                                   ['--max-attempts', '-1'], ['--max-attempts', '1.5']])
+def test_cli_rejects_invalid_stopping_values(extra):
+    with pytest.raises(SystemExit) as raised:
+        demo_live_investigation.parse_args(['--redis-id', RID, '--worker-id', WID, '--runtime-only', *extra])
+    assert raised.value.code == 2
+
+
+def test_default_launcher_run_diagnoses_worker_network_fault_via_tcp(loaded, manager, monkeypatch, capsys):
+    outcomes = {PING: 'healthy', TCP: 'network_unreachable'}
+    manager.execute_investigation_test.side_effect = (
+        lambda test, target, **kw: raw_result(test.identifier, outcomes.get(test.identifier)))
+    monkeypatch.setattr(demo_live_investigation, 'load_catalogues', lambda *args, **kwargs: loaded)
+    monkeypatch.setattr(demo_live_investigation, 'CollectorManager', lambda catalogue: manager)
+    assert demo_live_investigation.main([
+        '--redis-id', RID, '--worker-id', WID, '--redis-host', 'redis',
+        '--redis-port', '6379', '--helper-image', HELPER,
+    ]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    attempted = [o['test_identifier'] for o in payload['investigation']['result']['observations']]
+    assert TCP in attempted
+    assert payload['stopping'] == {'max_attempts': 5, 'confidence_threshold': 0.8, 'policy': 'ratio'}
+    assert payload['decision'] == Decision.DIAGNOSED
+    assert payload['diagnosed_hypothesis'] == 'worker_redis_network_failure'

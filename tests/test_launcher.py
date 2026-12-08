@@ -136,3 +136,37 @@ def test_ambiguous_network_identity_is_rejected(environment):
     assert launcher.main(['investigate']) == 1
     execute.assert_not_called()
     client.images.get.assert_not_called()
+
+
+def test_investigate_forwards_only_validated_stopping_overrides(environment):
+    client, lab, execute = environment
+    assert launcher.main(['investigate', '--confidence-threshold', '0.95', '--max-attempts', '4',
+                          '--policy', 'information_gain']) == 0
+    assert execute.call_args.args[0][-6:] == [
+        '--max-attempts', '4', '--confidence-threshold', '0.95', '--policy', 'information_gain']
+
+
+def test_legacy_option_spellings_are_normalized(environment):
+    client, lab, execute = environment
+    assert launcher.main(['investigate', '--confidence', '0.9', '--max-tests', '3']) == 0
+    assert execute.call_args.args[0][-4:] == ['--max-attempts', '3', '--confidence-threshold', '0.9']
+
+
+@pytest.mark.parametrize('extra', [
+    ['--confidence-threshold', '0'], ['--confidence-threshold', '1.5'], ['--max-attempts', '-1'],
+    ['--max-attempts', 'many'], ['--policy', 'random'], ['--redis-id', 'foreign-container'],
+])
+def test_invalid_or_target_overrides_are_rejected_before_docker(environment, extra):
+    client, lab, execute = environment
+    with pytest.raises(SystemExit) as raised:
+        launcher.main(['investigate', *extra])
+    assert raised.value.code == 2
+    lab.validate_resources.assert_not_called()
+    execute.assert_not_called()
+
+
+def test_status_rejects_investigation_options(environment):
+    client, lab, execute = environment
+    with pytest.raises(SystemExit):
+        launcher.main(['status', '--max-attempts', '3'])
+    execute.assert_not_called()

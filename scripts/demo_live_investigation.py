@@ -13,9 +13,13 @@ from backend.core.orchestrator import StoppingConfig
 from backend.diagnosis.catalogue_loader import load_catalogues
 from backend.optimization.planner import DiagnosticPolicy
 from lab.voting_app_diagnostics import (
-    CollectorManager, OPERATIONS, VOTING_APP_CATALOGUE_DIR, build_investigation_config,
+    CollectorManager, VOTING_APP_CATALOGUE_DIR, build_investigation_config,
     run_voting_app_investigation,
 )
+
+DEFAULT_MAX_ATTEMPTS = 5
+DEFAULT_CONFIDENCE = 0.80
+POLICIES = ('ratio', 'information_gain', 'weighted', 'fixed')
 
 
 def _summarize_checks(investigation, tcp_skip_reason):
@@ -55,7 +59,21 @@ def _summarize_checks(investigation, tcp_skip_reason):
     }
 
 
-def main(argv=None):
+def confidence_value(value):
+    number = float(value)
+    if not 0 < number <= 1:
+        raise argparse.ArgumentTypeError('must be in (0, 1]')
+    return number
+
+
+def attempts_value(value):
+    number = int(value)
+    if number < 0:
+        raise argparse.ArgumentTypeError('must be a nonnegative integer')
+    return number
+
+
+def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     redis = parser.add_mutually_exclusive_group(required=True)
     redis.add_argument('--redis-name');redis.add_argument('--redis-id')
@@ -71,15 +89,24 @@ def main(argv=None):
     parser.add_argument('--probe-deadline', type=float, default=8.0)
     parser.add_argument('--runtime-deadline', type=float, default=3.0)
     parser.add_argument('--deadline', type=float, default=30.0)
-    parser.add_argument('--max-tests', type=int, default=len(OPERATIONS))
+    parser.add_argument('--max-attempts', '--max-tests', dest='max_tests', type=attempts_value,
+                        default=DEFAULT_MAX_ATTEMPTS,
+                        help=f'Maximum diagnostic attempts (default {DEFAULT_MAX_ATTEMPTS})')
     parser.add_argument('--max-energy', type=float, default=1.0)
-    parser.add_argument('--confidence', type=float, default=.95)
-    parser.add_argument('--policy', choices=['ratio', 'information_gain', 'weighted', 'fixed'], default='ratio')
+    parser.add_argument('--confidence-threshold', '--confidence', dest='confidence', type=confidence_value,
+                        default=DEFAULT_CONFIDENCE,
+                        help=f'Posterior required to diagnose (default {DEFAULT_CONFIDENCE})')
+    parser.add_argument('--policy', choices=POLICIES, default='ratio')
     args = parser.parse_args(argv)
     if args.tcp_skip_reason is not None and not args.runtime_only:
         parser.error('--tcp-skip-reason requires --runtime-only')
     if not args.runtime_only and not all((args.redis_host, args.redis_port, args.helper_image)):
         parser.error('--redis-host, --redis-port and --helper-image are required unless --runtime-only is set')
+    return args
+
+
+def run_live_investigation_payload(args):
+    """Run one bound investigation and return the JSON-serializable launcher payload."""
     manager = None
     try:
         loaded = load_catalogues(VOTING_APP_CATALOGUE_DIR, research_mode=True)
@@ -99,18 +126,27 @@ def main(argv=None):
         investigation = asdict(result)
         tcp_skip_reason = (args.tcp_skip_reason or 'Worker TCP probe disabled by runtime-only mode.'
                            if args.runtime_only else None)
-        print(json.dumps({'mode': 'research/bootstrap; uncalibrated probabilities and illustrative estimated costs',
-                          'model': {k: loaded.metadata['model'][k] for k in ('model_id', 'version', 'status')},
-                          **_summarize_checks(investigation, tcp_skip_reason),
-                          'investigation': investigation}, default=str, indent=2, allow_nan=False))
+        return {'mode': 'research/bootstrap; uncalibrated probabilities and illustrative estimated costs',
+                'model': {k: loaded.metadata['model'][k] for k in ('model_id', 'version', 'status')},
+                'stopping': {'max_attempts': args.max_tests, 'confidence_threshold': args.confidence,
+                             'policy': args.policy},
+                **_summarize_checks(investigation, tcp_skip_reason),
+                'investigation': investigation}
+    finally:
+        if manager is not None:
+            manager.close()
+
+
+def main(argv=None):
+    args = parse_args(argv)
+    try:
+        payload = run_live_investigation_payload(args)
+        print(json.dumps(payload, default=str, indent=2, allow_nan=False))
         # ABSTAIN is a valid lifecycle result; operational failures remain in trace.
         return 0
     except Exception as error:
         print(f'Investigation failed: {error}', file=sys.stderr)
         return 1
-    finally:
-        if manager is not None:
-            manager.close()
 
 
 if __name__ == '__main__':

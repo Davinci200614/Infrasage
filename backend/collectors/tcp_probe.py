@@ -46,6 +46,17 @@ def valid_probe_config(config):
             and re.fullmatch(r'sha256:[0-9a-f]{64}', config['helper_image']) is not None)
 
 
+def _docker_time(value):
+    """Parse a Docker RFC 3339 timestamp; None for missing, zero or naive values."""
+    if not isinstance(value, str) or value.startswith('0001-01-01'):
+        return None
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo is not None and parsed.utcoffset() is not None else None
+
+
 def run_worker_probe(collector, target, config, *, deadline_at=None):
     """No image pulls/builds. Deadline includes a reserved cleanup interval.
 
@@ -137,11 +148,24 @@ def run_worker_probe(collector, target, config, *, deadline_at=None):
         before = datetime.fromisoformat(inspection['observed_at'])
         if not before <= stamp <= now:
             raise RuntimeError('Missing, stale or future probe sample timestamp')
-        # The worker must still be the same running target after the socket attempt.
+        # The worker must be the same container instance (identity and start time)
+        # that owned the namespace when the socket attempt ran.
         after = call(collector.inspect_runtime, container_id=worker_id)
-        if (after['status'] != 'completed' or after['data']['status'] != 'running'
-                or after.get('target') != inspection['target']):
+        if (after['status'] != 'completed' or after.get('target') != inspection['target']
+                or after['data'].get('started_at') != inspection['data'].get('started_at')):
             raise RuntimeError('Worker changed or became unavailable during probe')
+        result['worker_state_after'] = {key: after['data'].get(key)
+                                        for key in ('status', 'started_at', 'finished_at', 'exit_code')}
+        if after['data']['status'] != 'running':
+            # A worker that stops releases its network endpoints, so the shared
+            # namespace no longer reflects its routes. Only a socket attempt that
+            # finished before the worker exited is evidence about that worker.
+            exited_at = _docker_time(after['data'].get('finished_at'))
+            if exited_at is None or exited_at <= stamp:
+                result.update(status='unavailable',
+                              error='Worker exited before the socket attempt completed; '
+                                    'namespace evidence is not attributable to the worker')
+                return result
         result.update(status='completed', observed_at=payload['observed_at'],
                       namespace='container:' + worker_id, helper_image=image.id,
                       data={'id': worker_id, 'name': inspection['target']['container_name'],

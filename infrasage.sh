@@ -5,22 +5,27 @@ ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 cd "$ROOT"
 usage() {
     cat <<'HELP'
-Usage: ./infrasage.sh [setup|start|investigate|status|help]
+Usage: ./infrasage.sh [setup|start|investigate|status|help] [OPTIONS]
   setup        Install Python dependencies and build the Docker TCP probe image.
   start        Create/start the owned Voting App, verify a vote, then investigate.
   investigate  Run one investigation against the existing app, without restarting it.
   status       Show owned container states and Voting App URLs.
   help         Show this help.
+Options for start/investigate:
+  --max-attempts N            Maximum diagnostic attempts (default 5).
+  --confidence-threshold P    Posterior required to diagnose, in (0, 1] (default 0.80).
+  --policy NAME               ratio (default), information_gain, weighted or fixed.
 Default: start. Requires Python 3.12+, Docker Engine and Docker Compose v2.
 HELP
 }
-if (( $# > 1 )); then usage >&2; exit 2; fi
 ACTION="${1:-start}"
 case "$ACTION" in
     help|-h|--help) usage; exit 0 ;;
-    setup|start|investigate|status) ;;
+    start|investigate) ;;
+    setup|status) if (( $# > 1 )); then usage >&2; exit 2; fi ;;
     *) usage >&2; exit 2 ;;
 esac
+OPTIONS=("${@:2}")
 command -v docker >/dev/null || { echo 'Install Docker Engine and Docker Compose v2 first.' >&2; exit 1; }
 docker info >/dev/null || { echo 'Docker is unavailable. Start Docker and check your Docker permissions.' >&2; exit 1; }
 if [[ "$ACTION" == setup ]]; then
@@ -44,4 +49,4 @@ if [[ "$ACTION" == start ]]; then
         .venv/bin/python scripts/setup_voting_app_lab.py --create
     fi
 fi
-exec .venv/bin/python scripts/launch_voting_app.py "$ACTION"
+exec .venv/bin/python scripts/launch_voting_app.py "$ACTION" "${OPTIONS[@]}"

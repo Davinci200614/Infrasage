@@ -126,11 +126,14 @@ matching `target_identifier`. Supply every test the policy may select. No ground
 truth is required in predefined mode. Use `belief_history`, `observations`, and
 `selections` for future dashboard explanations.
 
-The separate [live runner](../backend/core/orchestrator.py#L141) uses
-[CollectorManager](../backend/core/collector_manager.py#L507) for eligibility
-and selected-action execution, and
-[DiagnosticAdapter](../backend/core/diagnostic_adapter.py#L219) for outcome
-normalization and provenance. The live CLI returns the verdict, verified
+The separate [live runner](../backend/core/orchestrator.py) consumes an
+`InvestigationRequest` and `InvestigationAdapter`. It checks capabilities
+without provider I/O, then executes only the selected binding. The
+[Voting App adapter](../lab/voting_app_diagnostics.py) provides Docker target
+resolution, outcome normalization, and evidence provenance. Live and replay
+share selection, cost accounting, evidence-group handling, and stopping rules.
+Set `StoppingConfig.unknown_hypotheses` to the model's abstention labels.
+The live CLI returns the verdict, verified
 observations, skipped checks, and failed checks alongside the full investigation
 trace.
 

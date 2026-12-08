@@ -7,11 +7,11 @@ from unittest.mock import Mock
 
 import pytest
 
-from backend.core.collector_manager import CollectorManager
-from backend.core.diagnostic_adapter import DiagnosticAdapter
+from lab.voting_app_diagnostics import CollectorManager
+from lab.voting_app_diagnostics import DiagnosticAdapter
 from backend.core.models import Decision, ExecutionStatus
-from backend.core.orchestrator import (LiveInvestigationConfig, StoppingConfig,
-                                       run_live_investigation, run_investigation)
+from backend.core.orchestrator import StoppingConfig, run_investigation
+from lab.voting_app_diagnostics import LiveInvestigationConfig, run_voting_app_investigation
 from backend.diagnosis.catalogue_loader import load_catalogues
 from backend.optimization.planner import DiagnosticPolicy
 from scripts import demo_live_investigation
@@ -63,7 +63,7 @@ def manager(loaded):
 
 
 def run(loaded,manager,config,**kwargs):
-    return run_live_investigation(loaded,manager,config,**kwargs)
+    return run_voting_app_investigation(loaded,manager,config,**kwargs)
 
 
 def test_real_planner_selects_dispatches_and_updates(loaded,manager,config):
@@ -123,7 +123,7 @@ def test_failures_charge_attempts_without_updating(loaded,manager,config,status,
 
 def test_dispatch_exception_does_not_retry(loaded, manager, monkeypatch, capsys):
     manager.execute_investigation_test.side_effect=RuntimeError('provider crashed')
-    monkeypatch.setattr(demo_live_investigation, 'load_catalogues', lambda **kwargs: loaded)
+    monkeypatch.setattr(demo_live_investigation, 'load_catalogues', lambda *args, **kwargs: loaded)
     monkeypatch.setattr(demo_live_investigation, 'CollectorManager', lambda catalogue: manager)
     assert demo_live_investigation.main([
         '--redis-id', RID, '--worker-id', WID, '--redis-host', 'redis',
@@ -144,7 +144,7 @@ def test_dispatch_exception_does_not_retry(loaded, manager, monkeypatch, capsys)
 
 @pytest.mark.parametrize('budget,reason',[(0,'maximum test count reached'),(1,'maximum test count reached')])
 def test_attempt_budget(loaded, manager, budget, reason, monkeypatch, capsys):
-    monkeypatch.setattr(demo_live_investigation, 'load_catalogues', lambda **kwargs: loaded)
+    monkeypatch.setattr(demo_live_investigation, 'load_catalogues', lambda *args, **kwargs: loaded)
     monkeypatch.setattr(demo_live_investigation, 'CollectorManager', lambda catalogue: manager)
     assert demo_live_investigation.main([
         '--redis-id', RID, '--worker-id', WID, '--runtime-only',
@@ -262,7 +262,7 @@ def test_late_selected_result_rejected(loaded,manager,config,monkeypatch):
 
 
 def test_manager_capability_checks_never_open_provider(loaded,config,monkeypatch):
-    monkeypatch.setattr('backend.core.collector_manager.DockerCollector',Mock(side_effect=AssertionError('No provider I/O')))
+    monkeypatch.setattr('lab.voting_app_diagnostics.DockerCollector',Mock(side_effect=AssertionError('No provider I/O')))
     manager=CollectorManager(loaded)
     for tid,target in [(RUNTIME,config.redis_target),(TCP,config.worker_target)]:
         check=manager.check_test_capability(tid,target,probe_config=PROBE,deadline_seconds=5)
@@ -285,7 +285,7 @@ def test_selected_verification_is_only_action_and_evidence(loaded,config):
 
 def test_same_catalogue_instance_required(loaded,manager,config):
     with pytest.raises(ValueError,match='same loaded catalogue'):
-        run_live_investigation(load_catalogues(research_mode=True),manager,config)
+        run_voting_app_investigation(load_catalogues(research_mode=True),manager,config)
 
 
 def test_replay_remains_deterministic():

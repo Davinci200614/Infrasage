@@ -7,7 +7,7 @@ import docker
 import pytest
 
 from backend.collectors.docker import DockerCollector
-from backend.core.collector_manager import CollectorManager
+from lab.voting_app_diagnostics import CollectorManager
 from backend.diagnosis.catalogue_loader import load_catalogues
 
 CID = 'a' * 64
@@ -130,7 +130,7 @@ def test_batch_collection_reused(loaded):
 
 def test_constructor_and_disabled_gate_have_no_docker_side_effect(loaded,monkeypatch):
     def forbidden():raise AssertionError('Docker must remain lazy')
-    monkeypatch.setattr('backend.core.collector_manager.DockerCollector',forbidden)
+    monkeypatch.setattr('lab.voting_app_diagnostics.DockerCollector',forbidden)
     manager=CollectorManager(loaded)
     assert manager.execute_test('redis_runtime_state',{'container_name':'redis-test'})['status']=='unavailable'
 
@@ -172,7 +172,7 @@ def test_cli_through_real_manager_adapter_with_mock_docker(loaded,provider,monke
     from scripts.demo_live_diagnostic import main
     provider.client.close=Mock()
     provider.client.containers.get.return_value.attrs['State']['Status']=state
-    monkeypatch.setattr('backend.core.collector_manager.DockerCollector',lambda:provider)
+    monkeypatch.setattr('lab.voting_app_diagnostics.DockerCollector',lambda:provider)
     assert main(['--container-name','redis-test','--expected-outcome',expected])==0
     import json
     output=json.loads(capsys.readouterr().out)

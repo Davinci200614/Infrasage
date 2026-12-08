@@ -12,8 +12,8 @@ import requests
 from backend.collectors.docker import DockerCollector
 from backend.collectors.tcp_probe import CONFIG_KEYS, helper_source_sha, valid_probe_config
 from backend.collectors import tcp_probe_helper
-from backend.core.collector_manager import CollectorManager
-from backend.core.diagnostic_adapter import DiagnosticAdapter
+from lab.voting_app_diagnostics import CollectorManager
+from lab.voting_app_diagnostics import DiagnosticAdapter
 from backend.core.models import ExecutionStatus
 from backend.diagnosis.catalogue_loader import load_catalogues
 

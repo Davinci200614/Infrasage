@@ -9,10 +9,13 @@ import sys
 if __package__ in (None, ''):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from backend.core.collector_manager import CollectorManager
-from backend.core.orchestrator import LiveInvestigationConfig, StoppingConfig, run_live_investigation
+from backend.core.orchestrator import StoppingConfig
 from backend.diagnosis.catalogue_loader import load_catalogues
 from backend.optimization.planner import DiagnosticPolicy
+from lab.voting_app_diagnostics import (
+    CollectorManager, OPERATIONS, VOTING_APP_CATALOGUE_DIR, build_investigation_config,
+    run_voting_app_investigation,
+)
 
 
 def _summarize_checks(investigation, tcp_skip_reason):
@@ -79,19 +82,20 @@ def main(argv=None):
         parser.error('--redis-host, --redis-port and --helper-image are required unless --runtime-only is set')
     manager = None
     try:
-        loaded = load_catalogues(research_mode=True)
+        loaded = load_catalogues(VOTING_APP_CATALOGUE_DIR, research_mode=True)
         manager = CollectorManager(loaded)
-        config = LiveInvestigationConfig(
+        config = build_investigation_config(
             redis_target={'container_id': args.redis_id} if args.redis_id else {'container_name': args.redis_name},
             worker_target={'container_id': args.worker_id} if args.worker_id else {'container_name': args.worker_name},
-            probe_config=None if args.runtime_only else {'redis_host': args.redis_host, 'redis_port': args.redis_port,
-                          'helper_image': args.helper_image, 'connection_timeout': args.connection_timeout,
-                          'execution_deadline': args.probe_deadline},
+            redis_host=args.redis_host, redis_port=args.redis_port, helper_image=args.helper_image,
+            runtime_only=args.runtime_only, connection_timeout=args.connection_timeout, probe_deadline=args.probe_deadline,
             maximum_duration_seconds=args.deadline, runtime_deadline_seconds=args.runtime_deadline)
-        policy = DiagnosticPolicy(args.policy, ('redis_runtime_state', 'worker_redis_connectivity'), .02, .01)
-        result = run_live_investigation(loaded, manager, config, policy,
-                                       StoppingConfig(confidence_threshold=args.confidence,
-                                                      max_tests=args.max_tests, max_energy_joules=args.max_energy))
+        policy = DiagnosticPolicy(args.policy, tuple(OPERATIONS), .02, .01)
+        result = run_voting_app_investigation(
+            loaded, manager, config, policy,
+            StoppingConfig(confidence_threshold=args.confidence, max_tests=args.max_tests,
+                           max_energy_joules=args.max_energy),
+        )
         investigation = asdict(result)
         tcp_skip_reason = (args.tcp_skip_reason or 'Worker TCP probe disabled by runtime-only mode.'
                            if args.runtime_only else None)

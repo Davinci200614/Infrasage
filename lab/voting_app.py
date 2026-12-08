@@ -11,10 +11,11 @@ import uuid
 
 import requests
 
-from backend.core.collector_manager import CollectorManager
-from backend.core.orchestrator import LiveInvestigationConfig, StoppingConfig, run_live_investigation
+from backend.core.orchestrator import StoppingConfig
 from backend.diagnosis.catalogue_loader import load_catalogues
-from backend.optimization.planner import DiagnosticPolicy
+from lab.voting_app_diagnostics import (
+    CollectorManager, VOTING_APP_CATALOGUE_DIR, build_investigation_config, run_voting_app_investigation,
+)
 
 KIND='voting-app-phase2c'
 SERVICES={'redis','db','worker','vote','result'}
@@ -231,14 +232,16 @@ class VotingAppLab:
         return {'success':True,'healthy':healthy,'state':self.snapshot()}
 
     def _investigate(self,redis_id,worker_id,redis_ip):
-        loaded=load_catalogues(research_mode=True)
+        loaded=load_catalogues(VOTING_APP_CATALOGUE_DIR, research_mode=True)
         manager=CollectorManager(loaded)
         try:
-            config=LiveInvestigationConfig(redis_target={'container_id':redis_id},worker_target={'container_id':worker_id},
-                probe_config={'redis_host':redis_ip,'redis_port':6379,'helper_image':self.helper_image,
-                              'connection_timeout':.5,'execution_deadline':8.0},maximum_duration_seconds=30)
-            result=run_live_investigation(loaded,manager,config,DiagnosticPolicy('ratio'),
-                                           StoppingConfig(max_tests=2,max_energy_joules=1.0))
+            config = build_investigation_config(
+                {'container_id': redis_id}, {'container_id': worker_id},
+                redis_host=redis_ip, helper_image=self.helper_image, connection_timeout=.5,
+            )
+            result = run_voting_app_investigation(
+                loaded, manager, config, stopping=StoppingConfig(max_tests=2, max_energy_joules=1.0),
+            )
             return {'model':{k:loaded.metadata['model'][k] for k in ('model_id','version','status')},
                     'investigation':asdict(result)}
         finally:manager.close()

@@ -5,7 +5,7 @@ import math
 from backend.collectors.docker import valid_container_id, valid_container_name
 from backend.core.collector_manager import CollectorManager
 from backend.processing.normalizer import NormalizedObservation
-from backend.core.models import Observation, ExecutionStatus, DiagnosticTest
+from backend.core.models import MAX_EVIDENCE_AGE_SECONDS, Observation, ExecutionStatus, DiagnosticTest
 
 
 def finite_nonnegative(value):
@@ -22,7 +22,7 @@ class DiagnosticAdapter:
     It does not execute tests or update Bayesian beliefs.
     """
 
-    def __init__(self, outcome_mappings=None, *, freshness_max_seconds=15):
+    def __init__(self, outcome_mappings=None, *, freshness_max_seconds=MAX_EVIDENCE_AGE_SECONDS):
         self.outcome_mappings = {"redis_runtime_state": {
             "type": "field", "field": "status",
             "values": {"running": "running", "exited": "stopped", "restarting": "restarting"}},

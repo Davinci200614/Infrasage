@@ -6,6 +6,8 @@ import math
 from typing import Mapping
 
 PROBABILITY_TOLERANCE = 1e-9
+# Live evidence older than this is rejected before it can update beliefs.
+MAX_EVIDENCE_AGE_SECONDS = 15
 
 
 def validate_distribution(values: Mapping[str, float], name: str = 'distribution') -> None:

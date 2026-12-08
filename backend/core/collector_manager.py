@@ -6,6 +6,7 @@ import time
 from backend.collectors.docker import DockerCollector, valid_container_id, valid_container_name
 from backend.collectors.tcp_probe import CONFIG_KEYS, valid_probe_config
 from backend.diagnosis.catalogue_loader import LoadedCatalogues
+from backend.core.models import MAX_EVIDENCE_AGE_SECONDS
 
 from backend.core.collection_orchestrator import CollectionOrchestrator
 
@@ -340,7 +341,7 @@ class CollectorManager:
         if binding["operation"] == "worker_to_redis_tcp" and not valid_probe_config(binding):
             return False
         limit = binding.get("freshness_max_seconds")
-        if isinstance(limit, bool) or not isinstance(limit, (int, float)) or not 0 < limit <= 15:
+        if isinstance(limit, bool) or not isinstance(limit, (int, float)) or not 0 < limit <= MAX_EVIDENCE_AGE_SECONDS:
             return False
         if not math.isfinite(limit):
             return False
@@ -394,7 +395,8 @@ class CollectorManager:
                 return self._result(test_id, "unavailable", error="Docker state has no validated runtime outcome mapping")
             binding = {"provider": "docker", "operation": "container_process_state",
                        **identity, "verified_at": result.get("observed_at"),
-                       "docker_endpoint": result.get("docker_endpoint"), "freshness_max_seconds": 15}
+                       "docker_endpoint": result.get("docker_endpoint"),
+                       "freshness_max_seconds": MAX_EVIDENCE_AGE_SECONDS}
             if not self._valid_binding(binding):
                 return self._result(test_id, "failed", error="Provider returned malformed binding evidence")
             age = (datetime.now(timezone.utc) - datetime.fromisoformat(binding["verified_at"])).total_seconds()
@@ -487,7 +489,7 @@ class CollectorManager:
         identity = result.get('target', {})
         binding = {'provider': 'docker', 'operation': 'worker_to_redis_tcp', **identity, **config,
                    'docker_endpoint': result.get('docker_endpoint'), 'verified_at': result.get('observed_at'),
-                   'freshness_max_seconds': 15}
+                   'freshness_max_seconds': MAX_EVIDENCE_AGE_SECONDS}
         if (not self._valid_binding(binding) or not self._target_matches(target, binding)
                 or not self._connectivity_result_matches(result, binding)
                 or result.get('source') != 'docker' or result.get('error') or result.get('errors')
@@ -496,7 +498,7 @@ class CollectorManager:
                 or result.get('data', {}).get('name') != binding.get('container_name')):
             return {**result, 'status': 'failed', 'error': 'Malformed probe verification evidence'}
         age = (datetime.now(timezone.utc) - datetime.fromisoformat(binding['verified_at'])).total_seconds()
-        if not 0 <= age <= 15:
+        if not 0 <= age <= MAX_EVIDENCE_AGE_SECONDS:
             return {**result, 'status': 'unavailable', 'error': 'Stale probe verification evidence'}
         definition = deepcopy(original)
         definition['provider'] = 'docker'

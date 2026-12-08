@@ -105,6 +105,7 @@ def test_disabled_until_verified(manager,provider):
 
 @pytest.mark.parametrize('field,value',[
     ('redis_host','redis;sh'),('redis_host',''),('redis_host','redis/a'),
+    ('redis_host','8.8.8.8'),('redis_host','2001:4860:4860::8888'),('redis_host','redis.example.com'),
     ('redis_port',0),('redis_port',65536),('redis_port',True),('redis_port',6379.),
     ('connection_timeout',float('nan')),('connection_timeout',0),('connection_timeout',4),
     ('execution_deadline',float('inf')),('execution_deadline',2),('execution_deadline',11),
@@ -114,6 +115,11 @@ def test_invalid_probe_config_rejected_without_io(manager,provider,field,value):
     assert not valid_probe_config(config)
     assert verify(manager,config)['status']=='unavailable'
     provider.client.containers.get.assert_not_called()
+
+
+@pytest.mark.parametrize('host',['redis','localhost','172.18.0.2','127.0.0.1','::1'])
+def test_local_probe_hosts_allowed(host):
+    assert valid_probe_config({**CONFIG,'redis_host':host})
 
 
 @pytest.mark.parametrize('target',[{}, {'container_id':'abc'}, {'container_name':'worker*'}, {'container_id':True}])

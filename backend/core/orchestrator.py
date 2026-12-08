@@ -3,8 +3,9 @@ from dataclasses import dataclass
 from datetime import datetime, timezone, timedelta
 import random
 from collections.abc import Mapping, Sequence
-from backend.core.models import (BeliefState, Decision, DiagnosticTest, ExecutionStatus,
-                                 InvestigationResult, Observation, validate_cost, validate_distribution)
+from backend.core.models import (MAX_EVIDENCE_AGE_SECONDS, BeliefState, Decision, DiagnosticTest,
+                                 ExecutionStatus, InvestigationResult, Observation, validate_cost,
+                                 validate_distribution)
 from backend.diagnosis.bayesian import apply_observation, expected_information_gain
 from backend.optimization.planner import DiagnosticPolicy
 
@@ -244,7 +245,7 @@ def run_live_investigation(catalogues, manager, configuration: LiveInvestigation
                     or obs.timestamp != datetime.fromisoformat(raw['observed_at'])):
                 return False, 'evidence identity or vocabulary mismatch', None
             age = (datetime.now(timezone.utc) - obs.timestamp).total_seconds()
-            if obs.timestamp.tzinfo is None or not 0 <= age <= 15:
+            if obs.timestamp.tzinfo is None or not 0 <= age <= MAX_EVIDENCE_AGE_SECONDS:
                 return False, 'stale or invalid evidence timestamp', None
             if time.monotonic() > deadline:
                 return False, 'investigation deadline exceeded before evidence admission', None

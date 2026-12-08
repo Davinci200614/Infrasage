@@ -29,10 +29,15 @@ def valid_probe_config(config):
     if not isinstance(host, str) or not host or len(host) > 253:
         return False
     try:
-        ipaddress.ip_address(host)
+        if not ipaddress.ip_address(host).is_private:
+            return False
     except ValueError:
         if not all(re.fullmatch(r'[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?', label)
                    for label in host.split('.')):
+            return False
+        # A dotted name can resolve to any address. Single-label names are Docker
+        # service names that resolve inside the worker's network namespace only.
+        if '.' in host:
             return False
     port, timeout, deadline = (config.get(k) for k in ('redis_port', 'connection_timeout', 'execution_deadline'))
     if type(port) is not int or not 1 <= port <= 65535:

@@ -39,7 +39,7 @@ def _json_safe(value: Any) -> Any:
 
 def _top(beliefs: dict[str, float], count: int = TOP_BELIEFS) -> list[dict[str, Any]]:
     ranked = sorted(beliefs.items(), key=lambda item: (-item[1], item[0]))[:count]
-    return [{'hypothesis': name, 'posterior': round(probability, 4)} for name, probability in ranked]
+    return [{'hypothesis': name, 'posterior': probability} for name, probability in ranked]
 
 
 @contextmanager
@@ -98,6 +98,7 @@ def run_probe(args: RunProbeArgs) -> dict[str, Any]:
         'observation': observation, 'admitted': event.get('admitted', False),
         'admission_reason': event.get('reason'),
         'top_beliefs': _top(result.result.final_beliefs),
+        'posterior': result.result.final_beliefs,
         'note': 'Single-probe evidence; use run_investigation for a diagnosis decision.',
     })
 
@@ -115,6 +116,7 @@ def run_investigation(args: RunInvestigationArgs) -> dict[str, Any]:
         'decision': payload['decision'], 'reason': payload['reason'],
         'diagnosed_hypothesis': payload['diagnosed_hypothesis'],
         'top_beliefs': _top(result['final_beliefs']),
+        'posterior': result['final_beliefs'],
         'stopping': payload['stopping'], 'model': payload['model'],
         'tcp_skip_reason': skip_reason,
         'verified_observations': [
@@ -137,6 +139,7 @@ def _explain_trace(payload: dict[str, Any]) -> dict[str, Any]:
                       'leader_after': _top(beliefs, 1)[0]})
     return {'source': 'last_investigation', 'decision': payload['decision'], 'reason': payload['reason'],
             'diagnosed_hypothesis': payload['diagnosed_hypothesis'], 'stopping': payload['stopping'],
+            'posterior': result['final_beliefs'],
             'steps': steps, 'skipped_checks': payload['skipped_checks'],
             'failed_checks': payload['failed_checks']}
 

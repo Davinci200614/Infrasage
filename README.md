@@ -43,6 +43,7 @@ You can also call the script by its full path from another directory.
 ```bash
 ./infrasage.sh status       # Container states and current application URLs
 ./infrasage.sh investigate  # Run another investigation against the current app
+./infrasage.sh serve        # Open the diagnostic console on port 8000
 ./infrasage.sh help         # Command reference
 ```
 
@@ -50,6 +51,30 @@ Use `investigate` to inspect an existing problem: it does not restart the applic
 or require a healthy voting workflow. Use `start` when bringing up the lab; its
 baseline verification must succeed before the investigation starts.
 The application stays running after an investigation finishes.
+
+## Web console
+
+Run `./infrasage.sh serve` and open the console at `127.0.0.1:8000`. Use
+`--host` or `--port` to override the bind address. The console shows the
+latest posterior or the catalogue priors, status, and quick actions for
+read-only diagnostics. Chat supports the offline commands `status`, `probe`,
+`investigate`, and `explain`.
+
+Set `INFRASAGE_LLM_API_KEY` to enable LLM chat. It falls back to
+`DEEPSEEK_API_KEY` or `OPENAI_API_KEY` when unset. Configure
+`INFRASAGE_LLM_BASE_URL` and `INFRASAGE_LLM_MODEL` together for the intended
+provider. The defaults are DeepSeek and `deepseek-chat`. A loopback
+OpenAI-compatible endpoint can run without a key. Settings can also be
+loaded from a local `.env` when `python-dotenv` is installed.
+
+For a local demo with an existing Codex CLI login, run
+`INFRASAGE_LLM_PROVIDER=codex ./infrasage.sh serve` or set
+`INFRASAGE_LLM_PROVIDER=codex` in `.env`. The console uses the CLI's saved
+login and default model. Try **Run an investigation** in chat. InfraSage
+selects and runs one read-only tool for a supported command, then sends its
+diagnostic summary to Codex for a short explanation. Exact values come from
+the tool. If Codex is unavailable, the console still shows the tool result.
+Set `INFRASAGE_LLM_PROVIDER=api` to return to HTTP API tool calling.
 
 ## How it works
 
@@ -112,10 +137,10 @@ and the [live trace findings](docs/PIPELINE_READINESS.md#december-8-calibration-
 
 1. **Digital Twin.** `backend/twin/manager.py` is reserved for twin-based scenario execution.
 2. **Energy Meter.** `backend/energy/meter.py` is reserved for measured energy costs.
-3. **Continuous Daemon.** Monitoring, incident detection and automatic repair are unimplemented.
-4. **API and Dashboard.** `backend/main.py`, `backend/api/routes.py` and
-   `frontend/src/App.tsx` are empty placeholders. The frontend package manifest
-   lists intended dependencies. There is no runnable InfraSage API or dashboard.
+3. **Operational automation.** The read-only watchdog records incidents.
+   Automatic repair remains future work.
+4. **React dashboard.** The V2 console is served directly by FastAPI. The
+   separate React entry point in `frontend/src/App.tsx` remains reserved.
 
 ## Troubleshooting
 

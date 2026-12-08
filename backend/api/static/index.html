@@ -1,0 +1,393 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>InfraSage Console</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #172638;
+      --muted: #526379;
+      --line: #dce5ee;
+      --paper: #ffffff;
+      --panel: #f3f7fb;
+      --accent: #075a70;
+      --navy: #102838;
+      --mint: #7de1ce;
+      --mono: ui-monospace, SFMono-Regular, Consolas, monospace;
+      font-family: Inter, "Segoe UI", system-ui, sans-serif;
+      font-size: 15px;
+    }
+
+    * { box-sizing: border-box; }
+    body { margin: 0; color: var(--ink); background: var(--panel); }
+    button, textarea { font: inherit; }
+    button { cursor: pointer; }
+    button:disabled { cursor: wait; opacity: .58; }
+    button:focus-visible, textarea:focus-visible, summary:focus-visible {
+      outline: 2px solid #177951; outline-offset: 3px;
+    }
+
+    .top {
+      display: flex; align-items: center; justify-content: space-between; gap: 16px;
+      min-height: 64px; padding: 12px clamp(18px, 4vw, 60px);
+      background: var(--navy); color: white; border-bottom: 3px solid #3bb39e;
+    }
+    .brand { display: flex; gap: 11px; align-items: center; font-size: 1.17rem; font-weight: 750; }
+    .mark {
+      display: grid; place-items: center; width: 31px; height: 31px;
+      background: #1e4e58; border: 1px solid #387989; border-radius: 8px; color: var(--mint);
+    }
+    .mode { font: .75rem var(--mono); color: #b8e8e0; text-align: right; overflow-wrap: anywhere; }
+    .workspace { display: grid; grid-template-columns: minmax(310px, .78fr) minmax(0, 1fr); min-height: calc(100dvh - 64px); }
+    .diagnostics { padding: clamp(22px, 3.5vw, 52px); border-right: 1px solid var(--line); min-width: 0; }
+    .heading { margin-bottom: 25px; }
+    h1, h2, p { margin: 0; }
+    h1 { font-size: clamp(1.55rem, 2.4vw, 2.15rem); letter-spacing: -.045em; line-height: 1.14; }
+    h2 { font-size: 1rem; letter-spacing: -.015em; margin-bottom: 13px; }
+    .subtle { color: var(--muted); font-size: .86rem; line-height: 1.45; }
+    .heading .subtle { margin-top: 7px; }
+    .card { padding: 18px; background: var(--paper); border: 1px solid var(--line); border-radius: 13px; margin-bottom: 15px; }
+    .services { display: flex; flex-wrap: wrap; gap: 8px; padding: 0; margin: 0; list-style: none; }
+    .service {
+      display: inline-flex; align-items: center; gap: 6px; padding: 5px 8px; background: #eef2f7;
+      border-radius: 6px; font: .73rem var(--mono); color: #42556c;
+    }
+    .service::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #8596ab; }
+    .service.running { background: #def5ea; color: #135943; }
+    .service.running::before { background: #168461; }
+    .service.attention { background: #ffeed9; color: #785019; }
+    .service.attention::before { background: #a66719; }
+    #status-note { margin-top: 9px; overflow-wrap: anywhere; }
+    .actions { display: grid; gap: 8px; }
+    .action, .chip, .send, .show-more {
+      border: 1px solid #cad9e5; border-radius: 7px; background: var(--paper); color: var(--accent);
+      font-weight: 650; font-size: .84rem; padding: 9px 11px;
+    }
+    .action { text-align: left; }
+    .primary { background: var(--accent); color: white; border-color: var(--accent); }
+    .action:hover:not(:disabled), .chip:hover, .show-more:hover { filter: brightness(.96); }
+    #action-note { margin-top: 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
+    #chart-note { margin-bottom: 12px; overflow-wrap: anywhere; }
+    .bars { display: grid; gap: 11px; }
+    .bar-label { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 8px; margin-bottom: 4px; }
+    .bar-label span { font-size: .78rem; overflow-wrap: anywhere; }
+    .bar-label strong { font: .74rem var(--mono); color: var(--accent); }
+    .track { height: 7px; border-radius: 4px; background: #e9f0f5; overflow: hidden; }
+    .fill { height: 100%; border-radius: inherit; background: linear-gradient(90deg, #147d94, #44aeb2); }
+    .show-more { margin-top: 12px; padding: 6px 9px; }
+
+    .chat {
+      background: var(--paper); display: flex; flex-direction: column; min-width: 0;
+      height: calc(100dvh - 64px); min-height: 510px; position: sticky; top: 0;
+    }
+    .chat-header { padding: 24px clamp(18px, 3vw, 40px) 15px; border-bottom: 1px solid var(--line); }
+    .chat-header h2 { font-size: 1.3rem; margin-bottom: 3px; }
+    .thread {
+      flex: 1; min-height: 170px; overflow-y: auto; display: flex; flex-direction: column;
+      gap: 19px; padding: 24px clamp(18px, 3vw, 40px);
+    }
+    .empty { max-width: 370px; margin: auto 0; }
+    .empty h3 { margin: 0 0 7px; font-size: 1.24rem; letter-spacing: -.02em; }
+    .message { max-width: min(100%, 620px); }
+    .message.user { align-self: flex-end; max-width: 88%; }
+    .speaker { font-size: .73rem; font-weight: 700; color: var(--muted); margin-bottom: 5px; }
+    .user .speaker { text-align: right; }
+    .bubble {
+      white-space: pre-wrap; overflow-wrap: anywhere; padding: 11px 13px; border-radius: 9px;
+      background: #f0f5f8; border: 1px solid #e0e9f0; font-size: .9rem; line-height: 1.55;
+    }
+    .user .bubble { background: #e5f3f1; border-color: #cee8e3; }
+    details { margin-top: 6px; border: 1px solid var(--line); border-radius: 7px; background: var(--paper); }
+    summary { font: .75rem var(--mono); padding: 7px 10px; cursor: pointer; overflow-wrap: anywhere; }
+    .tool-status { color: #12624b; font-weight: 700; }
+    .tool-status.error { color: #934529; }
+    pre { font: .74rem var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; padding: 9px 10px; border-top: 1px solid var(--line); }
+    .chat-controls { border-top: 1px solid var(--line); padding: 14px clamp(18px, 3vw, 40px) 20px; background: var(--paper); }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 11px; }
+    .chip { padding: 5px 8px; background: #f5f9fc; font-size: .77rem; }
+    .composer { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; }
+    textarea { width: 100%; min-height: 46px; max-height: 130px; padding: 9px 10px; border: 1px solid #b8ccdb; border-radius: 7px; resize: vertical; color: var(--ink); }
+    .send { height: 46px; padding: 0 16px; }
+    #chat-note { margin-top: 6px; }
+    .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+    @media (max-width: 800px) {
+      .workspace { grid-template-columns: 1fr; }
+      .diagnostics { border-right: 0; border-bottom: 1px solid var(--line); }
+      .chat { position: static; height: max(540px, 82dvh); }
+    }
+    @media (min-width: 1260px) {
+      .workspace { grid-template-columns: minmax(400px, 540px) minmax(0, 1fr); }
+      .actions { grid-template-columns: 1fr 1fr; }
+      .actions .primary { grid-column: 1 / -1; }
+    }
+  </style>
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><span class="mark" aria-hidden="true">∿</span>InfraSage</div>
+    <div class="mode" id="provider-mode" role="status">Checking chat provider…</div>
+  </header>
+  <main class="workspace">
+    <section class="diagnostics" aria-labelledby="diagnostics-title">
+      <div class="heading">
+        <h1 id="diagnostics-title">Voting App diagnostics</h1>
+        <p class="subtle">Inspect the lab and review Bayesian evidence.</p>
+      </div>
+      <section class="card" aria-labelledby="services-title">
+        <h2 id="services-title">Service status</h2>
+        <ul class="services" id="services"></ul>
+        <p class="subtle" id="status-note" role="status">Checking lab…</p>
+      </section>
+      <section class="card" aria-labelledby="actions-title">
+        <h2 id="actions-title">Quick actions</h2>
+        <div class="actions">
+          <button class="action primary" id="investigate" type="button">Run Full Investigation</button>
+          <button class="action" id="probe" type="button">Probe Worker→Redis TCP</button>
+          <button class="action" id="incident" type="button">Refresh Latest Incident</button>
+        </div>
+        <p class="subtle" id="action-note" role="status"></p>
+      </section>
+      <section class="card" aria-labelledby="chart-title">
+        <h2 id="chart-title">Latest posterior</h2>
+        <p class="subtle" id="chart-note" role="status">Loading last investigation…</p>
+        <div class="bars" id="bars" role="list" aria-label="Hypothesis probabilities"></div>
+        <button class="show-more" id="show-more" type="button" hidden>Show all hypotheses</button>
+      </section>
+    </section>
+    <section class="chat" aria-labelledby="chat-title">
+      <header class="chat-header">
+        <h2 id="chat-title">InfraSage Chatbot</h2>
+        <p class="subtle">Read-only investigation, probes and explanations.</p>
+      </header>
+      <div class="thread" id="thread" role="log" aria-label="Conversation" aria-live="polite">
+        <div class="empty" id="empty">
+          <h3>What would you like to check?</h3>
+          <p class="subtle">Ask for lab status, a probe, or an explanation of the latest incident.</p>
+        </div>
+      </div>
+      <div class="chat-controls">
+        <div class="chips" aria-label="Suggested prompts">
+          <button class="chip" type="button">Show lab status</button>
+          <button class="chip" type="button">Probe worker Redis TCP</button>
+          <button class="chip" type="button">Run an investigation</button>
+          <button class="chip" type="button">Explain latest incident</button>
+        </div>
+        <form class="composer" id="composer">
+          <label class="visually-hidden" for="message">Message</label>
+          <textarea id="message" rows="1" maxlength="4000" placeholder="Ask InfraSage…" required></textarea>
+          <button class="send primary" id="send" type="submit">Send</button>
+        </form>
+        <p class="subtle" id="chat-note" role="status"></p>
+      </div>
+    </section>
+  </main>
+  <script>
+    const byId = id => document.getElementById(id);
+    const serviceNames = ['vote', 'result', 'worker', 'redis', 'db'];
+    let history = [];
+    let chartRows = [];
+    let showAll = false;
+    let sending = false;
+    let checkingStatus = false;
+
+    function element(tag, className, value) {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      if (value !== undefined) node.textContent = value;
+      return node;
+    }
+
+    async function request(path, body) {
+      const options = body === undefined ? {} : {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+      };
+      const response = await fetch(path, options);
+      if (!response.ok) throw new Error('Request failed (' + response.status + ').');
+      return response.json();
+    }
+
+    function renderServices(services) {
+      byId('services').replaceChildren(...serviceNames.map(name => {
+        const state = services[name] || 'unknown';
+        const tone = state === 'running' ? ' running' : state === 'unknown' ? '' : ' attention';
+        return element('li', 'service' + tone, name + ' · ' + state);
+      }));
+    }
+
+    async function refreshStatus() {
+      if (checkingStatus) return;
+      checkingStatus = true;
+      try {
+        const result = await request('/api/status');
+        renderServices(result.ok ? result.data.services : {});
+        byId('status-note').textContent = result.ok ? '' : result.error;
+      } catch (error) {
+        byId('status-note').textContent = error.message;
+      } finally {
+        checkingStatus = false;
+      }
+    }
+
+    function renderBars() {
+      byId('show-more').hidden = chartRows.length <= 6;
+      byId('show-more').textContent = showAll ? 'Show top six' : 'Show all hypotheses';
+      byId('bars').replaceChildren(...chartRows.slice(0, showAll ? undefined : 6).map(([hypothesis, value]) => {
+        const row = element('div');
+        row.setAttribute('role', 'listitem');
+        const label = element('div', 'bar-label');
+        label.append(element('span', '', hypothesis.replaceAll('_', ' ')),
+                     element('strong', '', (value * 100).toFixed(1) + '%'));
+        label.title = hypothesis + ': ' + value;
+        const track = element('div', 'track');
+        track.setAttribute('aria-hidden', 'true');
+        const fill = element('div', 'fill');
+        fill.style.width = (value * 100) + '%';
+        track.append(fill);
+        row.append(label, track);
+        return row;
+      }));
+    }
+
+    function updateChart(data) {
+      let rows = Object.entries(data.posterior || {});
+      let note = data.source === 'daemon_incident' ? 'Daemon incident' : 'Latest investigation';
+      if (!rows.length && data.hypotheses) {
+        note = 'Catalogue priors · awaiting an investigation';
+        rows = data.hypotheses.map(item => [item.id, item.prior]);
+      } else if (!rows.length && data.steps?.length) {
+        const leader = data.steps.at(-1).leader_after;
+        if (leader) {
+          rows = [[leader.hypothesis, leader.posterior]];
+          note += ' · recorded leader';
+        }
+      }
+      byId('chart-title').textContent = data.hypotheses ? 'Catalogue priors' : 'Latest posterior';
+      if (data.decision) note += ' · ' + data.decision;
+      if (data.incident_at) note += ' · ' + new Date(data.incident_at).toLocaleString();
+      chartRows = rows.filter(([name, prob]) =>
+        name && Number.isFinite(prob) && prob >= 0 && prob <= 1).sort((a, b) => b[1] - a[1]);
+      byId('chart-note').textContent = chartRows.length ? note : 'No probabilities in the latest result.';
+      renderBars();
+    }
+
+    async function refreshIncident() {
+      const result = await request('/api/incidents/latest');
+      if (!result.ok) throw new Error(result.error);
+      updateChart(result.data);
+      return result.data;
+    }
+
+    function updateMode(mode, model) {
+      byId('provider-mode').textContent = mode === 'llm' ? 'LLM · ' + (model || 'connected') : 'Offline commands';
+    }
+
+    async function refreshHealth() {
+      try {
+        const health = await request('/api/health');
+        updateMode(health.mode, health.model);
+        byId('provider-mode').title = health.base_url;
+      } catch {
+        byId('provider-mode').textContent = 'Console unavailable';
+      }
+    }
+
+    async function quickAction(button, action) {
+      button.disabled = true;
+      byId('action-note').textContent = 'Working…';
+      try {
+        byId('action-note').textContent = await action();
+      } catch (error) {
+        byId('action-note').textContent = error.message;
+      } finally {
+        button.disabled = false;
+      }
+    }
+
+    byId('investigate').addEventListener('click', event => quickAction(event.currentTarget, async () => {
+      const result = await request('/api/tools/run_investigation', {});
+      if (!result.ok) throw new Error(result.error);
+      updateChart(result.data);
+      void refreshStatus();
+      return result.data.decision + ' · ' + (result.data.diagnosed_hypothesis || result.data.reason);
+    }));
+    byId('probe').addEventListener('click', event => quickAction(event.currentTarget, async () => {
+      const result = await request('/api/tools/run_probe', {
+        probe_name: 'worker_redis_connectivity', target_service: 'worker'
+      });
+      if (!result.ok) throw new Error(result.error);
+      const observation = result.data.observation || {};
+      return 'Worker TCP · ' + (observation.observed_outcome || observation.execution_status || 'unavailable');
+    }));
+    byId('incident').addEventListener('click', event => quickAction(event.currentTarget, async () => {
+      const data = await refreshIncident();
+      void refreshStatus();
+      return data.hypotheses ? 'Showing catalogue priors.' : 'Latest investigation loaded.';
+    }));
+    byId('show-more').addEventListener('click', () => { showAll = !showAll; renderBars(); });
+
+    function appendMessage(role, content, calls = []) {
+      byId('empty')?.remove();
+      const entry = element('article', 'message ' + role);
+      entry.append(element('div', 'speaker', role === 'user' ? 'You' : 'InfraSage'));
+      entry.append(element('div', 'bubble', content));
+      for (const call of calls) {
+        const details = element('details');
+        const title = element('summary', '', call.name + ' · ');
+        title.append(element('span', 'tool-status' + (call.ok ? '' : ' error'), call.ok ? 'ok' : 'error'));
+        details.append(title, element('pre', '', JSON.stringify(call.arguments ?? {}, null, 2)));
+        entry.append(details);
+      }
+      const thread = byId('thread');
+      thread.append(entry);
+      thread.scrollTop = thread.scrollHeight;
+    }
+
+    async function send(message) {
+      if (!message || sending) return;
+      sending = true;
+      byId('send').disabled = true;
+      byId('chat-note').textContent = 'Working…';
+      appendMessage('user', message);
+      try {
+        const response = await request('/api/chat', { message, history });
+        history = response.history;
+        appendMessage('assistant', response.reply, response.tool_calls);
+        if (response.mode === 'offline_fallback') updateMode(response.mode);
+        else void refreshHealth();
+        if (response.tool_calls.some(call => call.ok && call.name === 'run_investigation')) {
+          refreshIncident().catch(error => { byId('chart-note').textContent = error.message; });
+        }
+        if (response.tool_calls.some(call => call.name === 'get_lab_status')) void refreshStatus();
+      } catch (error) {
+        appendMessage('assistant', error.message);
+      } finally {
+        sending = false;
+        byId('send').disabled = false;
+        byId('chat-note').textContent = '';
+      }
+    }
+
+    byId('composer').addEventListener('submit', event => {
+      event.preventDefault();
+      if (sending) return;
+      const input = byId('message');
+      const message = input.value.trim();
+      if (!message) return;
+      input.value = '';
+      void send(message);
+    });
+    document.querySelectorAll('.chip').forEach(chip => chip.addEventListener('click', () => {
+      void send(chip.textContent);
+    }));
+
+    renderServices({});
+    void refreshHealth();
+    void refreshStatus();
+    setInterval(() => { if (!document.hidden) void refreshStatus(); }, 15000);
+    refreshIncident().catch(error => { byId('chart-note').textContent = error.message; });
+  </script>
+</body>
+</html>

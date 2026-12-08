@@ -53,6 +53,10 @@ with a Docker Voting App lab adapter. The supported launcher is
 
 - `backend/tools/` exposes Pydantic-validated LLM tools that wrap the lab
   and Core V1; `dispatch()` returns failures as data.
+- `backend/agent/` uses those tools for bounded chat and offline commands.
+  The local Codex CLI option explains tool results from the same command router.
+- `backend/main.py` serves the FastAPI routes and zero-build browser console
+  in `backend/api/`. The web interface exposes the read-only diagnostic tools.
 - `backend/daemon/` is the read-only V2 watchdog. It verifies manifest
   ownership, watches owned containers and network detaches through filtered
   Docker events plus a fallback poll, and calls `run_investigation`. It never
@@ -66,6 +70,7 @@ with a Docker Voting App lab adapter. The supported launcher is
 - `scripts/demo_real_observation.py` demonstrates a Netdata observation.
 - `scripts/run_voting_app_experiments.py` runs the experiment harness.
 - `scripts/watch_voting_app.py` runs the watchdog (`./infrasage.sh watch`).
+- `./infrasage.sh serve` starts the V2 web prototype on `127.0.0.1:8000`.
 - `scripts/validate_catalogues.py` validates the bundled or alternate model.
 
 ## Version scope
@@ -73,13 +78,14 @@ with a Docker Voting App lab adapter. The supported launcher is
 | Version | Scope |
 | --- | --- |
 | V1 | Core V1, Voting App adapter, offline likelihood calibration |
-| V2 | Topology graph in `backend/twin/`, continuous daemon, FastAPI in `backend/main.py` and `backend/api/`, React UI in `frontend/` |
+| V2 | Continuous watchdog, FastAPI and chatbot prototype, future topology graph in `backend/twin/` and React UI in `frontend/` |
 | V3 | Energy metering in `backend/energy/meter.py` and twin self-healing |
 
 Keep V3 energy features out of current work. V1 uses estimated costs.
 Treat V2 and V3 placeholders as reserved until that work is explicitly scoped.
 The V2 continuous daemon is scoped as the read-only `backend/daemon/`
-watchdog; the twin, FastAPI and React UI remain reserved.
+watchdog. FastAPI and the chatbot are available as a local prototype.
+The topology graph and React UI remain reserved.
 
 - Freeze the current 15-hypothesis catalogue and 4 probes during V1 prototype
   and chatbot development; do not add uncalibrated probes or hypotheses.
@@ -114,8 +120,8 @@ rg -n "(docker|voting_app|lab\.)" backend/core/
 git diff --check
 ```
 
-Both pytest invocations must collect the same suite and pass. The current
-baseline is 414 tests. The Core search must return zero matches
+Both pytest invocations must collect the same suite and pass. The prototype
+suite includes 527 tests. The Core search must return zero matches
 (`rg` exit status 1). Catalogue validation and the whitespace check must pass.
 When generating a model, validate it with
 `python3 scripts/validate_catalogues.py --probabilities PATH`.

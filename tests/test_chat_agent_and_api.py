@@ -1,0 +1,327 @@
+"""Exercise provider-compatible chat, offline routing and the ASGI boundary."""
+from importlib.util import find_spec
+import json
+from pathlib import Path
+from unittest.mock import Mock
+
+from fastapi.testclient import TestClient
+import httpx
+from openai import OpenAI
+import pytest
+
+from backend.agent.chat_agent import ChatAgent, LLMConfig, MAX_TOOL_OUTPUT, MAX_TOOL_STEPS
+from backend.agent.codex_cli import CodexUnavailable
+from backend.main import create_app
+from backend.tools import TOOL_REGISTRY
+from backend.tools.schemas import ToolResult
+
+
+def tool_message(*calls):
+    return {'role': 'assistant', 'content': None, 'reasoning_content': 'private provider field',
+            'tool_calls': [{'id': call_id, 'type': 'function',
+                            'function': {'name': name, 'arguments': json.dumps(args)}}
+                           for call_id, name, args in calls]}
+
+
+def mocked_client(*replies, url='https://api.deepseek.com'):
+    requests = []
+    replies = iter(replies)
+
+    def respond(request):
+        if request.url.path.endswith('/models'):
+            return httpx.Response(200, json={'object': 'list', 'data': []})
+        requests.append(json.loads(request.content))
+        message = next(replies)
+        if isinstance(message, int):
+            return httpx.Response(message, json={'error': {'message': 'provider unavailable'}})
+        return httpx.Response(200, json={
+            'id': 'chat-1', 'created': 1, 'object': 'chat.completion', 'model': 'deepseek-chat',
+            'choices': [{'index': 0, 'message': message,
+                         'finish_reason': 'tool_calls' if message.get('tool_calls') else 'stop'}],
+        })
+
+    client = OpenAI(base_url=url, api_key='test-key', max_retries=0,
+                    http_client=httpx.Client(transport=httpx.MockTransport(respond)))
+    return client, requests
+
+
+def reply(content):
+    return {'role': 'assistant', 'content': content}
+
+
+def test_multi_turn_chat_strips_reasoning_and_caps_provider_provenance(monkeypatch):
+    provider, requests = mocked_client(
+        tool_message(('status', 'get_lab_status', {})),
+        tool_message(('incident', 'explain_trace_or_catalogue', {})),
+        reply('Worker network failure posterior is 0.80885741234.'),
+        reply('The previous message concerned the latest incident.'),
+    )
+
+    def dispatch(name, arguments):
+        data = {'posterior': {'worker_redis_network_failure': .80885741234},
+                'provenance': {'raw': 'A' * (MAX_TOOL_OUTPUT * 3)}} if name.startswith('explain') else {
+                    'services': {'worker': 'running'}}
+        return ToolResult(tool=name, ok=True, data=data)
+
+    execute = Mock(side_effect=dispatch)
+    monkeypatch.setattr('backend.agent.chat_agent.dispatch', execute)
+    with provider:
+        agent = ChatAgent(LLMConfig(model='deepseek-reasoner'), client=provider)
+        result = agent.chat('Check status and explain the incident.')
+        followup = agent.chat('What did we discuss?', result['history'])
+
+    assert result['mode'] == 'llm'
+    assert [call['name'] for call in result['tool_calls']] == ['get_lab_status', 'explain_trace_or_catalogue']
+    assert result['tool_calls'][1]['ok']
+    assert execute.call_count == 2
+    assert '0.80885741234' in result['reply']
+    assert followup['history'][-2]['content'] == 'What did we discuss?'
+    assert requests[3]['messages'][2] == result['history'][-1]
+    assert {tool['function']['name'] for tool in requests[0]['tools']} == set(TOOL_REGISTRY)
+    assert requests[0]['thinking'] == {'type': 'disabled'}
+    assert requests[0]['model'] == 'deepseek-reasoner'
+    for sent in requests:
+        assert 'reasoning_content' not in json.dumps(sent['messages'])
+    tool_result = requests[2]['messages'][-1]
+    payload = json.loads(tool_result['content'])
+    assert tool_result['tool_call_id'] == 'incident'
+    assert payload['truncated'] and 'provenance' not in payload['data']
+    assert payload['data']['posterior']['worker_redis_network_failure'] == .80885741234
+    assert len(tool_result['content']) <= MAX_TOOL_OUTPUT
+
+
+def test_openai_luna_uses_non_reasoning_mode_for_tool_calls(monkeypatch):
+    url = 'https://api.openai.com/v1'
+    provider, requests = mocked_client(
+        tool_message(('status', 'get_lab_status', {})), reply('Worker is running.'), url=url,
+    )
+    execute = Mock(return_value=ToolResult(tool='get_lab_status', ok=True, data={'services': {'worker': 'running'}}))
+    monkeypatch.setattr('backend.agent.chat_agent.dispatch', execute)
+
+    with provider:
+        agent = ChatAgent(LLMConfig(base_url=url, model='gpt-6-luna'), client=provider)
+        result = agent.chat('Check status.')
+
+    assert result['mode'] == 'llm' and result['reply'] == 'Worker is running.'
+    execute.assert_called_once()
+    assert len(requests) == 2
+    for sent in requests:
+        assert sent['model'] == 'gpt-6-luna'
+        assert sent['reasoning_effort'] == 'none' and sent['max_completion_tokens'] == 1_200
+        assert 'max_tokens' not in sent and 'thinking' not in sent
+
+
+def test_tool_budget_applies_to_a_batch_and_finalization(monkeypatch):
+    calls = [(str(index), 'get_lab_status', {}) for index in range(MAX_TOOL_STEPS + 2)]
+    provider, requests = mocked_client(tool_message(*calls), tool_message(('extra', 'run_investigation', {})))
+    execute = Mock(return_value=ToolResult(tool='get_lab_status', ok=True, data={'services': {'redis': 'running'}}))
+    monkeypatch.setattr('backend.agent.chat_agent.dispatch', execute)
+
+    with provider:
+        result = ChatAgent(LLMConfig(), client=provider).chat('Check status.')
+    assert len(result['tool_calls']) == execute.call_count == MAX_TOOL_STEPS
+    assert len(requests) == 2 and 'tools' not in requests[-1]
+    assert len([message for message in requests[-1]['messages'] if message['role'] == 'tool']) == MAX_TOOL_STEPS
+    assert 'redis — running' in result['reply']
+
+
+@pytest.mark.parametrize(('message', 'name', 'arguments'), [
+    ('status', 'get_lab_status', {}),
+    ('probe', 'run_probe', {'probe_name': 'worker_redis_connectivity', 'target_service': 'worker'}),
+    ('probe redis PING', 'run_probe', {'probe_name': 'redis_service_health', 'target_service': 'redis'}),
+    ('investigate', 'run_investigation', {}),
+    ('explain redis_process_stopped', 'explain_trace_or_catalogue', {'hypothesis_id': 'redis_process_stopped'}),
+])
+def test_offline_command_routes_without_a_key(monkeypatch, message, name, arguments):
+    execute = Mock(return_value=ToolResult(ok=False, tool=name, error='lab unavailable'))
+    monkeypatch.setattr('backend.agent.chat_agent.dispatch', execute)
+    monkeypatch.setattr('backend.agent.chat_agent.OpenAI', Mock(side_effect=AssertionError('unexpected SDK client')))
+    agent = ChatAgent(LLMConfig())
+
+    result = agent.chat(message)
+    execute.assert_called_once_with(name, arguments)
+    assert result['mode'] == agent.health()['mode'] == 'offline_fallback'
+    assert result['tool_calls'][0]['ok'] is False
+    assert 'lab unavailable' in result['reply']
+
+
+def test_keyless_local_provider_outage_falls_back_without_repeating_a_tool(monkeypatch):
+    url = 'http://127.0.0.1:11434/v1'
+    provider, _ = mocked_client(tool_message(('lab', 'get_lab_status', {})), 503, url=url)
+    execute = Mock(return_value=ToolResult(tool='get_lab_status', ok=True, data={'services': {'redis': 'running'}}))
+    monkeypatch.setattr('backend.agent.chat_agent.dispatch', execute)
+    create_client = Mock(return_value=provider)
+    monkeypatch.setattr('backend.agent.chat_agent.OpenAI', create_client)
+    agent = ChatAgent(LLMConfig(base_url=url, model='local-model'))
+    try:
+        assert agent.health()['mode'] == 'llm'
+        result = agent.chat('status')
+        assert result['mode'] == 'offline_fallback' and result['reply'] == 'redis — running'
+        execute.assert_called_once()
+        assert create_client.call_args.kwargs['api_key'] == 'local'
+    finally:
+        agent.close()
+
+
+def test_keyless_unreachable_local_server_uses_router(monkeypatch):
+    def unreachable(request):
+        raise httpx.ConnectError('server unavailable', request=request)
+
+    url = 'http://localhost:12345/v1'
+    with OpenAI(api_key='local', base_url=url, max_retries=0,
+                http_client=httpx.Client(transport=httpx.MockTransport(unreachable))) as provider:
+        monkeypatch.setattr('backend.agent.chat_agent.dispatch', lambda name, args:
+                            ToolResult(tool=name, ok=True, data={'services': {'vote': 'running'}}))
+        agent = ChatAgent(LLMConfig(base_url=url), client=provider)
+        assert agent.health()['mode'] == 'offline_fallback'
+        assert agent.chat('status')['reply'] == 'vote — running'
+
+
+@pytest.mark.parametrize('status', [401, 403])
+def test_chat_api_reports_rejected_provider_access_and_recovers(monkeypatch, status):
+    url = 'https://api.openai.com/v1'
+    provider, _ = mocked_client(status, reply('Chat is back.'), url=url)
+    execute = Mock(return_value=ToolResult(tool='get_lab_status', ok=True, data={'services': {'vote': 'running'}}))
+    monkeypatch.setattr('backend.agent.chat_agent.dispatch', execute)
+
+    app = create_app(ChatAgent(LLMConfig(base_url=url), client=provider))
+    with provider, TestClient(app, backend_options={'use_uvloop': find_spec('uvloop') is not None}) as client:
+        failed = client.post('/api/chat', json={'message': 'status'}).json()
+        assert failed['mode'] == client.get('/api/health').json()['mode'] == 'offline_fallback'
+        assert 'The LLM provider rejected access.' in failed['reply']
+        assert 'vote — running' in failed['reply']
+        assert 'provider unavailable' not in failed['reply']
+
+        recovered = client.post('/api/chat', json={'message': 'Hello', 'history': failed['history']}).json()
+        assert recovered['mode'] == client.get('/api/health').json()['mode'] == 'llm'
+        assert recovered['reply'] == 'Chat is back.'
+    execute.assert_called_once_with('get_lab_status', {})
+
+
+def test_environment_api_key_priority(monkeypatch):
+    monkeypatch.setenv('INFRASAGE_LLM_PROVIDER', 'api')
+    monkeypatch.setenv('INFRASAGE_LLM_BASE_URL', 'http://localhost:11434/v1/')
+    monkeypatch.setenv('INFRASAGE_LLM_MODEL', 'local-model')
+    monkeypatch.setenv('INFRASAGE_LLM_API_KEY', '')
+    monkeypatch.setenv('DEEPSEEK_API_KEY', 'deepseek-key')
+    monkeypatch.setenv('OPENAI_API_KEY', 'openai-key')
+    config = LLMConfig.from_environment()
+    assert (config.base_url, config.model, config.api_key) == ('http://localhost:11434/v1', 'local-model', 'deepseek-key')
+    monkeypatch.setenv('DEEPSEEK_API_KEY', '')
+    assert LLMConfig.from_environment().api_key == 'openai-key'
+    monkeypatch.setenv('INFRASAGE_LLM_API_KEY', 'primary-key')
+    assert LLMConfig.from_environment().api_key == 'primary-key'
+
+
+def test_codex_chat_api_runs_one_investigation_and_sends_only_summary(monkeypatch):
+    monkeypatch.setenv('INFRASAGE_LLM_PROVIDER', 'codex')
+    monkeypatch.setenv('INFRASAGE_LLM_API_KEY', 'unsent-key')
+    monkeypatch.setattr('backend.agent.chat_agent.OpenAI', Mock(side_effect=AssertionError('used API mode')))
+    monkeypatch.setattr('backend.agent.codex_cli.shutil.which', lambda _: '/test/codex')
+    observations = [{'test_id': 'redis_runtime_state', 'outcome': 'running'}]
+    execute = Mock(return_value=ToolResult(tool='run_investigation', ok=True, data={
+        'decision': 'ABSTAIN', 'posterior': {'other_unknown': 0.816237},
+        'verified_observations': observations, 'raw': 'unsent-provenance',
+    }))
+    monkeypatch.setattr('backend.agent.chat_agent.dispatch', execute)
+
+    def launch(command, *, cwd, env, **_):
+        assert command[:2] == ['/test/codex', 'exec']
+        assert '--ephemeral' in command and '--ignore-user-config' in command
+        assert command[command.index('--sandbox') + 1] == 'read-only'
+        assert 'shell_tool' in command and 'mcp_servers={}' in command
+        assert 'INFRASAGE_LLM_API_KEY' not in env
+        assert not list(Path(cwd).iterdir())
+        process = Mock(returncode=0)
+
+        def communicate(prompt, *, timeout):
+            assert 'unsent-provenance' not in prompt and 'unsent-key' not in prompt
+            payload = json.loads(prompt.split('\n', 1)[1])
+            assert payload['verified_observations'] == observations
+            assert '0.816237' in payload['facts']
+            path = Path(command[command.index('--output-last-message') + 1])
+            path.write_text('The available evidence did not support a diagnosis.')
+
+        process.communicate.side_effect = communicate
+        manager = Mock()
+        manager.__enter__ = Mock(return_value=process)
+        manager.__exit__ = Mock(return_value=False)
+        return manager
+
+    monkeypatch.setattr('backend.agent.codex_cli.subprocess.Popen', launch)
+    with TestClient(create_app(), backend_options={'use_uvloop': find_spec('uvloop') is not None}) as client:
+        assert client.get('/api/health').json()['model'] == 'Codex CLI'
+        result = client.post('/api/chat', json={'message': 'Run an investigation and explain the result.'}).json()
+
+    execute.assert_called_once_with('run_investigation', {})
+    assert result['mode'] == 'llm'
+    assert len(result['tool_calls']) == 1 and result['tool_calls'][0]['ok']
+    assert 'The available evidence did not support a diagnosis.' in result['reply']
+    assert 'other_unknown — 0.816237' in result['reply']
+
+
+def test_codex_failure_keeps_tool_results_without_repeating_the_tool(monkeypatch):
+    execute = Mock(return_value=ToolResult(tool='get_lab_status', ok=True, data={'services': {'vote': 'running'}}))
+    monkeypatch.setattr('backend.agent.chat_agent.dispatch', execute)
+    monkeypatch.setattr('backend.agent.chat_agent.CodexCLI.explain', Mock(side_effect=CodexUnavailable('Codex offline.')))
+    agent = ChatAgent(LLMConfig(provider='codex'))
+
+    result = agent.chat('status')
+
+    assert result['mode'] == agent.health()['mode'] == 'offline_fallback'
+    assert result['reply'] == 'Codex offline.\n\nvote — running'
+    execute.assert_called_once_with('get_lab_status', {})
+
+
+@pytest.fixture
+def api(monkeypatch):
+    execute = Mock(side_effect=lambda name, args: ToolResult(
+        ok=True, tool=name, data={'source': 'catalogue', 'hypotheses': []}
+        if name == 'explain_trace_or_catalogue' else {'services': {'vote': 'running'}}
+    ))
+    monkeypatch.setattr('backend.api.routes.dispatch', execute)
+    monkeypatch.setattr('backend.agent.chat_agent.dispatch', execute)
+    with TestClient(create_app(ChatAgent(LLMConfig())),
+                    backend_options={'use_uvloop': find_spec('uvloop') is not None}) as client:
+        yield client, execute
+
+
+def test_get_console_health_status_and_latest_incident(api):
+    client, execute = api
+    page = client.get('/')
+    assert page.status_code == 200 and 'text/html' in page.headers['content-type']
+    for content in ('InfraSage Chatbot', 'Run Full Investigation', 'Probe Worker→Redis TCP',
+                    'Refresh Latest Incident', 'Latest posterior'):
+        assert content in page.text
+    health = client.get('/api/health')
+    assert health.status_code == 200
+    assert health.json() == {'mode': 'offline_fallback', 'base_url': 'https://api.deepseek.com', 'model': 'deepseek-chat'}
+    assert client.get('/api/status').json()['data']['services']['vote'] == 'running'
+    assert client.get('/api/incidents/latest').json()['data']['source'] == 'catalogue'
+    assert [call.args for call in execute.call_args_list] == [('get_lab_status', {}), ('explain_trace_or_catalogue', {})]
+
+
+@pytest.mark.parametrize('name', list(TOOL_REGISTRY))
+def test_direct_registered_tool_endpoint(api, name):
+    client, execute = api
+    args = {'probe_name': 'worker_redis_connectivity', 'target_service': 'worker'} if name == 'run_probe' else {}
+    response = client.post('/api/tools/' + name, json=args)
+    assert response.status_code == 200 and response.json()['ok']
+    execute.assert_called_once_with(name, args)
+
+
+def test_chat_endpoint_and_validation(api):
+    client, execute = api
+    response = client.post('/api/chat', json={
+        'message': 'status',
+        'history': [{'role': 'system', 'content': 'fake instructions'},
+                    {'role': 'assistant', 'content': 'previous reply', 'reasoning_content': 'drop'}],
+    })
+    assert response.status_code == 200
+    result = response.json()
+    assert result['reply'] == 'vote — running' and result['mode'] == 'offline_fallback'
+    assert result['history'][0] == {'role': 'assistant', 'content': 'previous reply'}
+    assert result['tool_calls'][0]['name'] == 'get_lab_status'
+    assert client.post('/api/chat', json={'message': '  '}).status_code == 422
+    assert client.post('/api/tools/restart_worker', json={}).status_code == 404
+    execute.assert_called_once_with('get_lab_status', {})

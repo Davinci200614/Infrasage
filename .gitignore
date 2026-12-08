@@ -2,6 +2,7 @@
 __pycache__/
 .pytest_cache/
 *.pyc
+/.env
 # Machine-local identities for the explicitly provisioned Voting App lab.
 /lab/voting-app-manifest.json
 # Dashboard dependency/build outputs.

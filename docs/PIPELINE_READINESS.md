@@ -43,23 +43,20 @@ not accuracy estimates or evidence of reliability across environments.
 
 ## Improvements in priority order
 
-1. **Show verified findings separately from root cause.** Print a short summary
-   such as `Redis container is stopped` or `Worker connection to Redis was refused`,
-   with the final diagnosis and skipped/failed checks. Keep `ABSTAIN` when initiating
-   cause is uncertain. A proven stopped container is useful even without a cause
-   classification. This summary is not yet implemented.
-2. **Represent network failures as observations.** Add explicit outcomes for
-   network/host unreachable through the helper, collector, adapter, test catalogue,
-   likelihood tables, and tests. Currently the TCP vocabulary is only connected,
-   refused, and timeout. Preserve DNS errors, permissions errors, helper failures,
-   and timeouts as distinct events; never convert all execution failures into
-   evidence against Redis. Rebuild the source-validated helper after changes.
-3. **Add discriminating live probes.** Implement worker runtime state, Redis PING
-   or a bounded service check, owned listener/configuration checks, and worker
-   network attachment/endpoint validation. Add PostgreSQL and vote-path checks to
-   diagnosis execution. Presently the functional vote is a lab baseline/restoration
-   check, not evidence used by the planner. Running Redis plus TCP refusal cannot
-   distinguish disabled service, wrong port, and other causes by itself.
+1. **Verify the reported findings live.** The CLI now presents verified observations,
+   skipped checks and execution failures alongside the verdict. Verify the output
+   for each controlled scenario, including runtime-only fallback.
+2. **Verify the expanded socket vocabulary in the lab.** The source-validated
+   helper now distinguishes DNS failure and network/host unreachable from TCP
+   refusal and socket timeout. Rebuild the helper image before repeating the
+   archived scenarios. Docker failures and overall helper deadlines remain
+   execution failures.
+3. **Validate the new discrimination against real faults.** The planner now has
+   worker runtime and a canonical TCP Redis PING check. PING and worker TCP use
+   distinct evidence groups. Synthetic verification covers listener failure,
+   network loss and a supplied wrong endpoint. Automatic verification of the
+   worker's configured endpoint, PostgreSQL checks, and vote-path diagnosis
+   remain open. The functional vote still verifies the lab baseline and restoration.
 4. **Revise the model's scope.** The current prior covers 15 fault hypotheses and
    has no explicit healthy state. Healthy checks redistribute probability toward
    unchecked failures. Model healthy operation and unknown faults deliberately,

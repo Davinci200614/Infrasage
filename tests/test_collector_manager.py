@@ -180,3 +180,57 @@ def test_cli_through_real_manager_adapter_with_mock_docker(loaded,provider,monke
     assert output['catalogue_live_availability_unchanged'] is False
     assert output['provenance']['identity_verified']
     provider.client.close.assert_called_once()
+
+
+@pytest.mark.parametrize('state,outcome', [('running', 'running'), ('exited', 'stopped'), ('restarting', 'restarting')])
+def test_worker_runtime_selected_action_is_single_inspect(manager, provider, loaded, state, outcome):
+    from lab.voting_app_diagnostics import DiagnosticAdapter
+
+    provider.client.api.timeout = 60
+    container = provider.client.containers.get.return_value
+    container.attrs['Name'] = '/worker-test'
+    container.attrs['State']['Status'] = state
+    target = {'container_id': CID}
+    test = loaded.tests['worker_runtime_state']
+    raw = manager.execute_investigation_test(test, target, deadline_seconds=3.0)
+    observed = DiagnosticAdapter().adapt(test, raw, target)
+    assert observed.execution_status == 'completed'
+    assert observed.observed_outcome == outcome
+    assert raw['diagnostic_actions'] == 1
+    provider.client.containers.get.assert_called_once_with(CID)
+    assert provider.client.api.timeout == 60
+
+
+@pytest.mark.parametrize('state,exit_code,output,status,outcome', [
+    ('running', 0, b'PONG\n', 'completed', 'healthy'),
+    ('running', 1, b'Could not connect to Redis at 127.0.0.1:6379: Connection refused\n', 'completed', 'unreachable'),
+    ('running', 0, b'LOADING Redis is loading the dataset in memory\n', 'completed', 'degraded'),
+    ('running', 124, b'', 'completed', 'degraded'),
+    ('running', 127, b'redis-cli: not found\n', 'failed', None),
+    ('exited', 0, b'PONG\n', 'unavailable', None),
+])
+def test_redis_ping_selected_action_uses_fixed_tcp_endpoint(manager, provider, loaded,
+                                                            state, exit_code, output, status, outcome):
+    from lab.voting_app_diagnostics import DiagnosticAdapter
+
+    provider.client.api.timeout = 60
+    container = provider.client.containers.get.return_value
+    container.id = CID
+    container.attrs['State']['Status'] = state
+    container.exec_run = Mock(return_value=SimpleNamespace(exit_code=exit_code, output=output))
+    target = {'container_id': CID}
+    test = loaded.tests['redis_service_health']
+    assert manager.check_test_capability(test, target, deadline_seconds=5.0)['eligible']
+    provider.client.containers.get.assert_not_called()
+    assert manager.execute_test(test, target)['status'] == 'unavailable'
+    raw = manager.execute_investigation_test(test, target, deadline_seconds=5.0)
+    observed = DiagnosticAdapter().adapt(test, raw, target)
+    assert observed.execution_status == status
+    assert observed.observed_outcome == outcome
+    assert provider.client.api.timeout == 60
+    if state == 'running':
+        container.exec_run.assert_called_once_with(
+            ['timeout', '2', 'redis-cli', '--raw', '-h', '127.0.0.1', '-p', '6379', 'PING'],
+            environment={'LC_ALL': 'C'})
+    else:
+        container.exec_run.assert_not_called()

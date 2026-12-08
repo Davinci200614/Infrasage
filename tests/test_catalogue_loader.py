@@ -33,7 +33,7 @@ def test_load_existing_catalogues():
     assert sum(result.initial_prior.values()) == pytest.approx(1)
     assert result.metadata['model']['status'] == 'synthetic_provisional_not_calibrated'
     assert result.metadata['model']['source_dataset'] is None
-    assert result.metadata['knowledge']['version'] == '0.1.0'
+    assert result.metadata['knowledge']['version'] == '0.2.0'
     for metadata in result.test_metadata.values():
         assert metadata['availability']['live'] is False
         assert metadata['execution']['live_binding'] is None

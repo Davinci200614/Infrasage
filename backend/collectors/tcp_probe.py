@@ -12,7 +12,7 @@ import uuid
 from docker.errors import NotFound
 from docker.types import LogConfig
 
-from backend.collectors.tcp_probe_helper import PROTOCOL
+from backend.collectors.tcp_probe_helper import PROTOCOL, TCP_OUTCOMES
 
 CONFIG_KEYS = ('redis_host', 'redis_port', 'connection_timeout', 'execution_deadline', 'helper_image')
 CLEANUP_RESERVE_SECONDS = 2.0
@@ -127,7 +127,7 @@ def run_worker_probe(collector, target, config, *, deadline_at=None):
             raise RuntimeError('Malformed or mismatched helper result')
         result['probe_result'] = payload
         if (waited.get('StatusCode') != 0 or payload.get('status') != 'completed'
-                or payload.get('outcome') not in ('connected', 'refused', 'timeout') or payload.get('error')):
+                or payload.get('outcome') not in TCP_OUTCOMES or payload.get('error')):
             raise RuntimeError(payload.get('error', 'Probe failed without a valid socket result'))
         stamp = datetime.fromisoformat(payload['observed_at'])
         now = datetime.now(timezone.utc)

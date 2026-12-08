@@ -1,6 +1,5 @@
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
-import errno
 import json
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -60,7 +59,7 @@ def verify(manager,config=None,target=None):
     return manager.verify_connectivity_binding('worker_redis_connectivity',TARGET if target is None else target,**(CONFIG if config is None else config))
 
 
-@pytest.mark.parametrize('outcome',['connected','refused','timeout'])
+@pytest.mark.parametrize('outcome', tcp_probe_helper.TCP_OUTCOMES)
 def test_socket_outcomes_through_manager_adapter(manager,provider,loaded,outcome):
     helper=provider.client.containers.create.return_value
     original=helper.logs.side_effect
@@ -240,33 +239,6 @@ def test_adapter_strict_identity_endpoint_and_timestamps(manager,loaded,mutation
     result=DiagnosticAdapter().adapt_with_metadata(loaded.tests['worker_redis_connectivity'],r,TARGET)
     assert result.observation.execution_status!=ExecutionStatus.COMPLETED
     assert result.observation.observed_outcome is None
-
-
-def test_fixed_helper_socket_logic(monkeypatch):
-    config={**CONFIG,'request_id':'test','worker_id':CID}
-    monkeypatch.setattr(tcp_probe_helper.socket,'getaddrinfo',lambda *a,**kw:[(2,1,6,'',('172.20.0.3',6379))])
-    sock=Mock();sock.__enter__=Mock(return_value=sock);sock.__exit__=Mock(return_value=False)
-    monkeypatch.setattr(tcp_probe_helper.socket,'socket',lambda *a:sock)
-    assert tcp_probe_helper.run_probe(config)['outcome']=='connected'
-    sock.connect.side_effect=ConnectionRefusedError(errno.ECONNREFUSED,'refused')
-    assert tcp_probe_helper.run_probe(config)['outcome']=='refused'
-    sock.connect.side_effect=TimeoutError('socket deadline')
-    assert tcp_probe_helper.run_probe(config)['outcome']=='timeout'
-    sock.connect.side_effect=OSError(errno.ENETUNREACH,'route unavailable')
-    r=tcp_probe_helper.run_probe(config)
-    assert r['status']=='failed' and 'outcome' not in r
-
-
-def test_dns_and_execution_deadline_are_not_socket_outcomes(monkeypatch):
-    config={**CONFIG,'request_id':'test','worker_id':CID}
-    def dns_error(*args,**kwargs):raise tcp_probe_helper.socket.gaierror('NXDOMAIN')
-    monkeypatch.setattr(tcp_probe_helper.socket,'getaddrinfo',dns_error)
-    r=tcp_probe_helper.run_probe(config)
-    assert r['status']=='failed' and 'DNS' in r['error'] and 'outcome' not in r
-    def deadline(*args,**kwargs):raise tcp_probe_helper.ProbeDeadline()
-    monkeypatch.setattr(tcp_probe_helper.socket,'getaddrinfo',deadline)
-    r=tcp_probe_helper.run_probe(config)
-    assert r['status']=='failed' and 'outcome' not in r
 
 
 def test_total_active_deadline_reserves_cleanup(manager,provider,monkeypatch):

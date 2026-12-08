@@ -1,22 +1,22 @@
 schema_version: 1
 catalogue_id: voting-app-bootstrap-tests
-version: 0.1.0
+version: 0.2.0
 live_execution_policy: deny_until_bound_and_verified
 assumption_policy: All tests are modelable; Netdata capabilities are assumed only for simulation; do not execute
   unspecified endpoints.
 tests:
   redis_runtime_state:
-    description: Docker container/process state, via verified Netdata capability or Docker fallback
+    description: Inspect the explicitly bound Redis container state through Docker
     component: redis
     target_selector:
       application: voting-app
       component: redis
-    provider: netdata
+    provider: docker
     execution:
-      mode: snapshot_or_function
+      mode: targeted_inspect
       logical_operation: container_process_state
       live_binding: null
-      binding_status: assumed_unverified
+      binding_status: runtime_verification_required
       requires_configuration: true
     outcomes:
     - running
@@ -26,29 +26,28 @@ tests:
     availability:
       simulation: true
       live: false
-      reason: Provider capability/binding not validated against installed agent or collector
-    freshness_max_seconds: null
+      reason: Explicit target must be verified in the current research run
+    freshness_max_seconds: 15
     synthetic_cost_for_planner_simulation:
       energy_j: 0.1
       latency_ms: 120
       status: illustrative_unmeasured
     source_basis:
-    - netdata_agent
     - voting_app_topology
     evidence_group: redis_state
     review_status: proposed_unvalidated
   redis_service_health:
-    description: Redis availability/health from configured integration
+    description: Redis PING against the canonical TCP listener inside the explicitly bound Redis container
     component: redis
     target_selector:
       application: voting-app
       component: redis
-    provider: netdata
+    provider: docker
     execution:
-      mode: periodic_metric
-      logical_operation: redis_health_status
+      mode: on_demand_probe
+      logical_operation: redis_tcp_ping
       live_binding: null
-      binding_status: assumed_unverified
+      binding_status: runtime_verification_required
       requires_configuration: true
     outcomes:
     - healthy
@@ -58,29 +57,28 @@ tests:
     availability:
       simulation: true
       live: false
-      reason: Provider capability/binding not validated against installed agent or collector
+      reason: Explicit running target and fixed TCP PING response must be verified in the current research run
     freshness_max_seconds: 15
     synthetic_cost_for_planner_simulation:
-      energy_j: 0.02
-      latency_ms: 40
+      energy_j: 0.2
+      latency_ms: 250
       status: illustrative_unmeasured
     source_basis:
-    - netdata_agent
     - voting_app_topology
     evidence_group: redis_health
     review_status: proposed_unvalidated
   worker_runtime_state:
-    description: Worker container state
+    description: Inspect the explicitly bound worker container state through Docker
     component: worker
     target_selector:
       application: voting-app
       component: worker
-    provider: netdata
+    provider: docker
     execution:
-      mode: snapshot_or_function
+      mode: targeted_inspect
       logical_operation: container_process_state
       live_binding: null
-      binding_status: assumed_unverified
+      binding_status: runtime_verification_required
       requires_configuration: true
     outcomes:
     - running
@@ -90,14 +88,13 @@ tests:
     availability:
       simulation: true
       live: false
-      reason: Provider capability/binding not validated against installed agent or collector
-    freshness_max_seconds: null
+      reason: Explicit target must be verified in the current research run
+    freshness_max_seconds: 15
     synthetic_cost_for_planner_simulation:
       energy_j: 0.1
       latency_ms: 120
       status: illustrative_unmeasured
     source_basis:
-    - netdata_agent
     - voting_app_topology
     evidence_group: worker_state
     review_status: proposed_unvalidated
@@ -171,23 +168,25 @@ tests:
     target_selector:
       application: voting-app
       component: network
-    provider: precision
+    provider: docker
     execution:
       mode: on_demand_probe
       logical_operation: worker_to_redis_tcp
       live_binding: null
-      binding_status: assumed_unverified
+      binding_status: runtime_verification_required
       requires_configuration: true
     outcomes:
     - connected
     - refused
     - timeout
+    - dns_error
+    - network_unreachable
     normal_outcome: connected
     availability:
       simulation: true
       live: false
-      reason: Provider capability/binding not validated against installed agent or collector
-    freshness_max_seconds: null
+      reason: Explicit endpoint, running worker and local helper must be verified in the current research run
+    freshness_max_seconds: 15
     synthetic_cost_for_planner_simulation:
       energy_j: 0.45
       latency_ms: 250
@@ -258,7 +257,7 @@ tests:
     source_basis:
     - voting_app_topology
     - proposed_precision_probe
-    evidence_group: worker_redis_endpoint
+    evidence_group: worker_redis_connectivity
     review_status: proposed_unvalidated
   worker_postgres_endpoint:
     description: Compare configured PostgreSQL endpoint to service discovery

@@ -14,7 +14,7 @@ import requests
 from backend.core.orchestrator import StoppingConfig
 from backend.diagnosis.catalogue_loader import load_catalogues
 from lab.voting_app_diagnostics import (
-    CollectorManager, VOTING_APP_CATALOGUE_DIR, build_investigation_config, run_voting_app_investigation,
+    CollectorManager, OPERATIONS, VOTING_APP_CATALOGUE_DIR, build_investigation_config, run_voting_app_investigation,
 )
 
 KIND='voting-app-phase2c'
@@ -64,11 +64,13 @@ def evaluate_investigation(investigation,ground_truth):
         comparison='correct_known_diagnosis' if diagnosed==ground_truth['catalogue_hypothesis'] else 'incorrect_known_diagnosis'
     else:comparison='invalid_nonterminal_result'
     observations=result['observations']
+    completed={o['test_identifier'] for o in observations if o['execution_status']=='completed'}
     return {'comparison':comparison,'calibrated_accuracy_claim':False,
             'selected_test_order':[s['test']['identifier'] for s in result['selections']],
             'outcomes':[{'test_id':o['test_identifier'],'status':o['execution_status'],'outcome':o['observed_outcome']} for o in observations],
             'all_attempted_observations_completed':bool(observations) and all(o['execution_status']=='completed' for o in observations),
-            'both_supported_tests_completed':len(observations)==2 and all(o['execution_status']=='completed' for o in observations),
+            'both_supported_tests_completed':{'redis_runtime_state','worker_redis_connectivity'} <= completed,
+            'all_supported_tests_completed':set(OPERATIONS) <= completed,
             'admitted_evidence_count':len(investigation['evidence_records']),
             'posterior_sum':sum(result['final_beliefs'].values()),
             'measured_energy_joules':None,
@@ -240,7 +242,7 @@ class VotingAppLab:
                 redis_host=redis_ip, helper_image=self.helper_image, connection_timeout=.5,
             )
             result = run_voting_app_investigation(
-                loaded, manager, config, stopping=StoppingConfig(max_tests=2, max_energy_joules=1.0),
+                loaded, manager, config, stopping=StoppingConfig(max_tests=len(config.test_ids), max_energy_joules=1.0),
             )
             return {'model':{k:loaded.metadata['model'][k] for k in ('model_id','version','status')},
                     'investigation':asdict(result)}

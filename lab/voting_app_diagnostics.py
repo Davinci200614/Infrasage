@@ -9,6 +9,7 @@ from typing import Sequence
 
 from backend.collectors.docker import DockerCollector, valid_container_id, valid_container_name
 from backend.collectors.tcp_probe import CONFIG_KEYS, valid_probe_config
+from backend.collectors.tcp_probe_helper import PROTOCOL, TCP_OUTCOMES
 from backend.collectors.collection_orchestrator import CollectionOrchestrator
 from backend.core.models import (
     CandidateBinding, Capability, DiagnosticTest, Evidence, ExecutionStatus,
@@ -19,11 +20,41 @@ from backend.diagnosis.catalogue_loader import LoadedCatalogues
 from backend.optimization.planner import DiagnosticPolicy
 
 VOTING_APP_CATALOGUE_DIR = Path(__file__).resolve().parents[1] / 'backend' / 'diagnosis' / 'catalogues'
+RUNTIME_OUTCOMES = {'running': 'running', 'exited': 'stopped', 'restarting': 'restarting'}
+REDIS_PING_ENDPOINT = ('127.0.0.1', 6379)
+REDIS_PING_OPERATION = 'redis_tcp_ping'
 OPERATIONS = {
     'redis_runtime_state': 'container_process_state',
+    'worker_runtime_state': 'container_process_state',
+    'redis_service_health': REDIS_PING_OPERATION,
     'worker_redis_connectivity': 'worker_to_redis_tcp',
 }
 VOTING_APP_UNKNOWN_HYPOTHESES = ('other_unknown',)
+
+
+def _redis_ping_outcome(exit_code, output):
+    if exit_code == 0 and output == 'PONG':
+        return 'healthy'
+    if exit_code == 1 and output in {
+        f'Could not connect to Redis at 127.0.0.1:6379: {error}'
+        for error in ('Connection refused', 'Connection timed out', 'Host is unreachable')
+    }:
+        return 'unreachable'
+    if exit_code == 124 or (exit_code in (0, 1) and output.startswith(
+            ('LOADING ', 'BUSY ', 'NOAUTH ', 'NOPERM ', 'Error: Server closed the connection'))):
+        return 'degraded'
+    return None
+
+
+def _redis_ping_matches(result, identity):
+    sample = result.get('redis_ping')
+    return (isinstance(sample, dict)
+            and sample.get('container_id') == identity.get('container_id')
+            and sample.get('endpoint') == dict(zip(('host', 'port'), REDIS_PING_ENDPOINT))
+            and type(sample.get('exit_code')) is int and isinstance(sample.get('output'), str)
+            and sample.get('observed_at') == result.get('observed_at')
+            and (outcome := _redis_ping_outcome(sample['exit_code'], sample['output'])) is not None
+            and outcome == result.get('data', {}).get('outcome'))
 
 
 class CollectorManager:
@@ -141,6 +172,8 @@ class CollectorManager:
                 if test_id == "worker_redis_connectivity" and not self._connectivity_result_matches(result, binding):
                     return {**result, "status": "failed", "binding": deepcopy(binding),
                             "error": "Probe result differs from verified endpoint or namespace"}
+                if test_id == 'redis_service_health' and not _redis_ping_matches(result, binding):
+                    return {**result, 'status': 'failed', 'error': 'Redis PING evidence failed verification'}
             result["binding"] = deepcopy(binding)
             return result
         except Exception as error:
@@ -150,17 +183,16 @@ class CollectorManager:
     # DOCKER OPERATIONS
     # --------------------------------------------------
 
-    def _execute_docker_test(self, test_id, operation, target):
+    def _execute_docker_test(self, test_id, operation, target, *, deadline_at=None):
 
         if operation == "worker_to_redis_tcp":
             binding = self._get_test_definition(test_id)["execution"]["live_binding"]
             return self._execute_connectivity(test_id, target, {key: binding[key] for key in CONFIG_KEYS})
 
         if operation == "container_process_state":
-            return self._execute_runtime_state(
-                test_id,
-                target
-            )
+            return self._execute_runtime_state(test_id, target)
+        if operation == REDIS_PING_OPERATION:
+            return self._execute_redis_ping(target, deadline_at=deadline_at)
 
         return self._result(
             test_id,
@@ -173,6 +205,55 @@ class CollectorManager:
         result = self._docker().inspect_runtime(
             container_id=target.get("container_id"), container_name=target.get("container_name"))
         return {**result, "test_id": test_id}
+
+    def _execute_redis_ping(self, target, *, deadline_at=None):
+        """Check the canonical Redis TCP listener from inside its own container."""
+        start = time.monotonic()
+        deadline = deadline_at if deadline_at is not None else start + 5.0
+        provider = self._docker(timeout=2)
+        client = provider.client
+        original_timeout = client.api.timeout
+
+        def call(function, *args, **kwargs):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError('Redis PING execution deadline exceeded')
+            client.api.timeout = remaining
+            return function(*args, **kwargs)
+
+        try:
+            before = call(provider.inspect_runtime, **{
+                key: target[key] for key in ('container_id', 'container_name') if target.get(key) is not None
+            })
+            result = {**before, 'test_id': 'redis_service_health'}
+            if before['status'] != 'completed':
+                return result
+            if before['data']['status'] != 'running':
+                return {**result, 'status': 'unavailable', 'error': 'Redis container is not running'}
+            cid = before['target']['container_id']
+            container = call(client.containers.get, cid)
+            if container.id != cid:
+                return {**result, 'status': 'failed', 'error': 'Redis container identity changed'}
+            host, port = REDIS_PING_ENDPOINT
+            reply = call(container.exec_run, ['timeout', '2', 'redis-cli', '--raw', '-h', host, '-p', str(port), 'PING'],
+                         environment={'LC_ALL': 'C'})
+            output = reply.output.decode('utf-8', errors='replace').strip()
+            outcome = _redis_ping_outcome(reply.exit_code, output)
+            if outcome is None:
+                return {**result, 'status': 'failed', 'error': 'Redis PING did not return a recognized response'}
+            stamp = datetime.now(timezone.utc).isoformat()
+            after = call(provider.inspect_runtime, container_id=cid)
+            if (after['status'] != 'completed' or after['target'] != before['target']
+                    or after['data']['status'] != 'running'
+                    or after['data']['started_at'] != before['data']['started_at']):
+                return {**result, 'status': 'failed', 'error': 'Redis changed or stopped during PING'}
+            return {**result, 'observed_at': stamp, 'retrieved_at': after['retrieved_at'],
+                    'duration_seconds': time.monotonic() - start,
+                    'data': {**before['data'], 'outcome': outcome},
+                    'redis_ping': {'container_id': cid, 'endpoint': {'host': host, 'port': port},
+                                   'exit_code': reply.exit_code, 'output': output, 'observed_at': stamp}}
+        finally:
+            client.api.timeout = original_timeout
 
     def _result(self, test_id, status, data=None, error=None):
 
@@ -201,7 +282,7 @@ class CollectorManager:
     def _valid_binding(binding):
         if not isinstance(binding, dict):
             return False
-        if (binding.get("provider") != "docker" or binding.get("operation") not in ("container_process_state", "worker_to_redis_tcp")
+        if (binding.get("provider") != "docker" or binding.get("operation") not in OPERATIONS.values()
                 or not valid_container_id(binding.get("container_id"))
                 or not valid_container_name(binding.get("container_name"))
                 or not isinstance(binding.get("docker_endpoint"), str) or not binding["docker_endpoint"]):
@@ -237,6 +318,9 @@ class CollectorManager:
         No catalogue file is changed. Verification itself never samples a fault
         outcome or updates beliefs. The following execution performs a new inspect.
         """
+        return self._verify_container_binding(test, target, 'container_process_state')
+
+    def _verify_container_binding(self, test, target, operation, *, deadline_at=None):
         test_id = self._get_test_id(test)
         if not isinstance(test_id, str) or not test_id.strip():
             return self._result(None, "unavailable", error="Invalid test identifier")
@@ -244,24 +328,26 @@ class CollectorManager:
             return self._result(test_id, "unavailable", error="Verification requires explicit loaded research catalogues")
         self._verified_definitions.pop(test_id, None)
         original = self.catalogue.test_metadata.get(test_id)
-        if (test_id != "redis_runtime_state" or not isinstance(original, dict)
+        if (OPERATIONS.get(test_id) != operation or not isinstance(original, dict)
                 or not isinstance(original.get("execution"), dict)
                 or not isinstance(original.get("availability"), dict)
-                or original["execution"].get("logical_operation") != "container_process_state"
+                or original["execution"].get("logical_operation") != operation
                 or original["availability"].get("simulation") is not True):
-            return self._result(test_id, "unavailable", error="Only the Redis runtime operation can be verified in Phase 2A")
+            return self._result(test_id, "unavailable", error="Unsupported catalogue operation or research availability")
         if not isinstance(target, dict) or not any(target.get(k) for k in ("container_id", "container_name")):
             return self._result(test_id, "unavailable", error="Explicit Docker target required")
         try:
-            result = self._execute_runtime_state(test_id, target)
+            result = self._execute_docker_test(test_id, operation, target, deadline_at=deadline_at)
             if result.get("status") != "completed":
                 return result
             identity = result.get("target", {})
             if not self._target_matches(target, identity):
                 return self._result(test_id, "failed", error="Provider target identity mismatch")
-            if result.get("data", {}).get("status") not in ("running", "exited", "restarting"):
+            if operation == 'container_process_state' and result.get('data', {}).get('status') not in RUNTIME_OUTCOMES:
                 return self._result(test_id, "unavailable", error="Docker state has no validated runtime outcome mapping")
-            binding = {"provider": "docker", "operation": "container_process_state",
+            if operation == REDIS_PING_OPERATION and not _redis_ping_matches(result, identity):
+                return self._result(test_id, 'failed', error='Redis PING evidence failed verification')
+            binding = {"provider": "docker", "operation": operation,
                        **identity, "verified_at": result.get("observed_at"),
                        "docker_endpoint": result.get("docker_endpoint"), "freshness_max_seconds": 15}
             if not self._valid_binding(binding):
@@ -317,12 +403,12 @@ class CollectorManager:
                 and result.get('helper_image') == binding['helper_image']
                 and result.get('helper_removed') is True
                 and data.get('endpoint') == endpoint and payload.get('endpoint') == endpoint
-                and payload.get('protocol') == 'infrasage-tcp-v1'
+                and payload.get('protocol') == PROTOCOL
                 and payload.get('request_id') == result.get('request_id')
                 and payload.get('worker_id') == binding['container_id']
                 and payload.get('status') == 'completed' and not payload.get('error')
                 and payload.get('outcome') == data.get('outcome')
-                and data.get('outcome') in ('connected', 'refused', 'timeout')
+                and data.get('outcome') in TCP_OUTCOMES
                 and payload.get('observed_at') == result.get('observed_at'))
 
     def verify_connectivity_binding(self, test, target, *, redis_host, redis_port,
@@ -331,7 +417,7 @@ class CollectorManager:
         """Verify the fixed helper operation before enabling a scoped lab binding.
 
         Verification is itself a real TCP probe; execution performs another probe.
-        DNS/launch/deadline/cleanup failures never activate the binding.
+        Launch, overall deadline and cleanup failures never activate the binding.
         """
         test_id = self._get_test_id(test)
         if test_id != 'worker_redis_connectivity':
@@ -425,11 +511,14 @@ class CollectorManager:
             if remaining <= 0:
                 raise TimeoutError('Diagnostic execution deadline exhausted before verification')
             provider.client.api.timeout = remaining
-            if test_id == 'redis_runtime_state':
-                result = self.verify_runtime_binding(test, target)
-            else:
+            operation = OPERATIONS[test_id]
+            if operation == 'worker_to_redis_tcp':
                 result = self.verify_connectivity_binding(test, target, **probe_config,
                                                           _deadline_at=deadline_at)
+            elif operation == REDIS_PING_OPERATION:
+                result = self._verify_container_binding(test, target, operation, deadline_at=deadline_at)
+            else:
+                result = self.verify_runtime_binding(test, target)
             if time.monotonic() > deadline_at:
                 self._verified_definitions.pop(test_id, None)
                 result = {**result, 'status': 'failed', 'error': 'Selected diagnostic exceeded its execution deadline'}
@@ -459,11 +548,14 @@ class DiagnosticAdapter:
     """
 
     def __init__(self, outcome_mappings=None, *, freshness_max_seconds=15):
-        self.outcome_mappings = {"redis_runtime_state": {
-            "type": "field", "field": "status",
-            "values": {"running": "running", "exited": "stopped", "restarting": "restarting"}},
-            "worker_redis_connectivity": {"type": "field", "field": "outcome",
-                                          "values": {key: key for key in ("connected", "refused", "timeout")}}}
+        self.outcome_mappings = {
+            test_id: {'type': 'field', 'field': 'status', 'values': RUNTIME_OUTCOMES}
+            for test_id in ('redis_runtime_state', 'worker_runtime_state')
+        }
+        for test_id, outcomes in (('redis_service_health', ('healthy', 'unreachable', 'degraded')),
+                                  ('worker_redis_connectivity', TCP_OUTCOMES)):
+            self.outcome_mappings[test_id] = {'type': 'field', 'field': 'outcome',
+                                              'values': {outcome: outcome for outcome in outcomes}}
         if outcome_mappings is not None:
             self.outcome_mappings.update(outcome_mappings)
         if not finite_nonnegative(freshness_max_seconds) or freshness_max_seconds == 0:
@@ -716,6 +808,8 @@ class DiagnosticAdapter:
         expected_operation = OPERATIONS.get(test.identifier)
         if binding["operation"] != expected_operation:
             return finish(ExecutionStatus.FAILED, "test_binding_operation_mismatch")
+        if expected_operation == REDIS_PING_OPERATION and not _redis_ping_matches(execution_result, identity):
+            return finish(ExecutionStatus.FAILED, 'redis_ping_provenance_mismatch')
         if test.identifier == "worker_redis_connectivity":
             if not CollectorManager._connectivity_result_matches(execution_result, binding):
                 return finish(ExecutionStatus.FAILED, "probe_endpoint_or_namespace_mismatch")
@@ -755,6 +849,7 @@ class LiveInvestigationConfig:
     probe_config: dict | None = None
     maximum_duration_seconds: float = 30.0
     runtime_deadline_seconds: float = 3.0
+    test_ids: tuple[str, ...] = tuple(OPERATIONS)
 
     def __post_init__(self):
         for name in ('maximum_duration_seconds', 'runtime_deadline_seconds'):
@@ -774,8 +869,9 @@ def build_investigation_config(redis_target, worker_target, *, redis_host=None, 
     if not runtime_only:
         probe = dict(redis_host=redis_host, redis_port=redis_port, helper_image=helper_image,
                      connection_timeout=connection_timeout, execution_deadline=probe_deadline)
+    test_ids = ('redis_runtime_state', 'worker_redis_connectivity') if runtime_only else tuple(OPERATIONS)
     return LiveInvestigationConfig(redis_target, worker_target, probe, maximum_duration_seconds,
-                                   runtime_deadline_seconds)
+                                   runtime_deadline_seconds, test_ids)
 
 
 class VotingAppDiagnostics:
@@ -785,12 +881,17 @@ class VotingAppDiagnostics:
         self.manager = manager
         self.probe_config = config.probe_config
         self.normalizer = DiagnosticAdapter()
-        self.targets = {
+        targets = {
             'redis_runtime_state': config.redis_target,
+            'worker_runtime_state': config.worker_target,
+            'redis_service_health': config.redis_target,
             'worker_redis_connectivity': config.worker_target,
         }
+        self.targets = {test_id: targets[test_id] for test_id in config.test_ids}
         self.timeouts = {
             'redis_runtime_state': config.runtime_deadline_seconds,
+            'worker_runtime_state': config.runtime_deadline_seconds,
+            'redis_service_health': 5.0,
             'worker_redis_connectivity': (
                 self.probe_config['execution_deadline'] if valid_probe_config(self.probe_config) else 1.0
             ),
@@ -858,7 +959,7 @@ class VotingAppDiagnostics:
     def build_request(self, maximum_duration_seconds: float,
                       initial_evidence: Sequence[Evidence]) -> InvestigationRequest:
         catalogue = self.manager.catalogue
-        bindings = {tid: self._binding(catalogue.tests[tid]) for tid in OPERATIONS if tid in catalogue.tests}
+        bindings = {tid: self._binding(catalogue.tests[tid]) for tid in self.targets if tid in catalogue.tests}
         revalidated = []
         for evidence in initial_evidence:
             binding = (bindings.get(evidence.observation.test_identifier)

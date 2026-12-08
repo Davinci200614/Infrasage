@@ -71,7 +71,7 @@ def main(argv=None):
     parser.add_argument('--probe-deadline', type=float, default=8.0)
     parser.add_argument('--runtime-deadline', type=float, default=3.0)
     parser.add_argument('--deadline', type=float, default=30.0)
-    parser.add_argument('--max-tests', type=int, default=2)
+    parser.add_argument('--max-tests', type=int, default=len(OPERATIONS))
     parser.add_argument('--max-energy', type=float, default=1.0)
     parser.add_argument('--confidence', type=float, default=.95)
     parser.add_argument('--policy', choices=['ratio', 'information_gain', 'weighted', 'fixed'], default='ratio')
@@ -90,7 +90,7 @@ def main(argv=None):
             redis_host=args.redis_host, redis_port=args.redis_port, helper_image=args.helper_image,
             runtime_only=args.runtime_only, connection_timeout=args.connection_timeout, probe_deadline=args.probe_deadline,
             maximum_duration_seconds=args.deadline, runtime_deadline_seconds=args.runtime_deadline)
-        policy = DiagnosticPolicy(args.policy, tuple(OPERATIONS), .02, .01)
+        policy = DiagnosticPolicy(args.policy, config.test_ids, .02, .01)
         result = run_voting_app_investigation(
             loaded, manager, config, policy,
             StoppingConfig(confidence_threshold=args.confidence, max_tests=args.max_tests,

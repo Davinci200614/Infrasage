@@ -62,13 +62,19 @@ Start the Voting App
     → Return a diagnosis or ABSTAIN with a detailed JSON trace
 ```
 
-An investigation currently has two connected live checks:
+An investigation can select four live checks:
 
-- Is the Redis container running?
-- Can a disposable helper in the worker’s network namespace connect to Redis?
+- Redis container runtime state.
+- Worker container runtime state.
+- Redis PING over the canonical TCP listener inside the Redis container.
+- TCP reachability to the selected endpoint from the worker's network namespace.
+  This check reports `connected`, `refused`, `timeout`, `dns_error`, or
+  `network_unreachable` when the helper returns a verified sample.
 
-If Redis has no current IP address (for example, after it stops), investigation
-still checks its container state and skips the TCP check.
+If Redis has no current IP or the helper image is unavailable, the public
+launcher falls back to Redis runtime inspection. The public launcher probes the
+owned Redis endpoint. To investigate a suspected wrong endpoint, supply that
+endpoint explicitly to `scripts/demo_live_investigation.py`.
 
 The planner chooses the checks automatically once an investigation starts.
 The launcher runs one investigation and then exits. **Continuous monitoring,

@@ -1,3 +1,5 @@
+import pytest
+
 from backend.twin.injector import injector
 
 
@@ -82,3 +84,21 @@ def test_unknown_fault_is_refused():
         pass
     else:
         raise AssertionError("ad hoc faults outside the catalogue must not run")
+
+
+@pytest.mark.parametrize("project", [
+    "voting-app-demo", "", "prod", "infrasage-sbx-", "infrasage-sbx-../x", "infrasage-sbx-ABC123",
+    "infrasage-lab-extra", "infrasage-sbx-abc123 ",
+])
+def test_injection_outside_the_twin_and_sandboxes_is_refused_before_docker(lab_env, project):
+    for action in (injector.apply, injector.revert):
+        with pytest.raises(ValueError, match="fault injection refused"):
+            action("redis_process_stopped", project=project)
+    with pytest.raises(ValueError, match="fault injection refused"):
+        injector.container("redis", project)
+    assert lab_env.calls == []
+
+
+@pytest.mark.parametrize("project", ["infrasage-lab", "infrasage-sbx-abc123", "infrasage-sbx-0f9e8d7c"])
+def test_twin_lab_and_sandbox_projects_are_allowed(project):
+    assert injector.allowed_project(project) == project

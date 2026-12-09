@@ -3,11 +3,22 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime, timezone
 
 from backend.twin import LAB_PROJECT, catalogues, docker
 
 NETWORK_PEER = "redis"  # the partition separates the worker from this service
+# The only projects a fault may touch: the twin lab and a matched T1 sandbox.
+SANDBOX_PROJECT = re.compile(r"^infrasage-sbx-[a-z0-9]{4,32}$")
+
+
+def allowed_project(project: str) -> str:
+    """Refuse any Compose project that is not the twin lab or a sandbox, before any Docker call."""
+    if project == LAB_PROJECT or (isinstance(project, str) and SANDBOX_PROJECT.fullmatch(project)):
+        return project
+    raise ValueError(f"fault injection refused for project {project!r}: "
+                     f"only {LAB_PROJECT} or infrasage-sbx-<id> may be targeted")
 
 
 def _now() -> str:
@@ -33,6 +44,7 @@ def _check(proc, action: str):
 
 def container(service: str, project: str = LAB_PROJECT) -> str:
     """Resolve by Compose labels (guide §5.2). Returns full 64-char container ID."""
+    allowed_project(project)
     proc = docker.run(
         "ps",
         "-aq",
@@ -192,6 +204,7 @@ def _revert_chaos(fault: dict, project: str) -> tuple[str, str]:
 
 def apply(name: str, project: str = LAB_PROJECT) -> dict:
     """Inject, then verify. ``status`` is ``verified`` only if the container state changed."""
+    allowed_project(project)
     fault = _fault(name)
     method = fault["injection"]["method"]
 
@@ -239,6 +252,7 @@ def apply(name: str, project: str = LAB_PROJECT) -> dict:
 
 def revert(name: str, project: str = LAB_PROJECT) -> dict:
     """Undo an injection and verify the container is running again."""
+    allowed_project(project)
     fault = _fault(name)
     method = fault["revert"]["method"]
 

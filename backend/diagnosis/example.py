@@ -28,10 +28,9 @@ def synthetic_model() -> tuple[dict[str, float], list[DiagnosticTest]]:
 if __name__ == '__main__':
     from dataclasses import asdict
     import json
-    from backend.core.orchestrator import StoppingConfig, run_investigation
+    from backend.core.orchestrator import run_investigation
     from backend.optimization.planner import DiagnosticPolicy
     prior, tests = synthetic_model()
     result = run_investigation(prior, tests, DiagnosticPolicy('weighted', lambda_energy=0.02),
-                               ground_truth='redis_unavailable', seed=7, target_identifier='synthetic-voting-app',
-                               stopping=StoppingConfig(unknown_hypotheses=('other_unknown',)))
+                               ground_truth='redis_unavailable', seed=7)
     print(json.dumps(asdict(result), default=str, indent=2))

@@ -3,9 +3,11 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import StrEnum
 import math
-from typing import Any, Mapping, Protocol
+from typing import Mapping
 
 PROBABILITY_TOLERANCE = 1e-9
+# Live evidence older than this is rejected before it can update beliefs.
+MAX_EVIDENCE_AGE_SECONDS = 15
 
 
 def validate_distribution(values: Mapping[str, float], name: str = 'distribution') -> None:
@@ -65,6 +67,7 @@ class Observation:
     observed_outcome: str | None = None
     duration_seconds: float = 0.0
     measured_energy_joules: float | None = None
+    energy_method: str = "not_measured"
     timestamp: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
 
     def __post_init__(self) -> None:
@@ -75,6 +78,8 @@ class Observation:
         validate_cost(self.duration_seconds, 'duration')
         if self.measured_energy_joules is not None:
             validate_cost(self.measured_energy_joules, 'measured energy')
+        if self.energy_method not in ("measured", "estimated", "not_measured"):
+            raise ValueError(f'Invalid energy_method: {self.energy_method}')
 
 
 @dataclass(frozen=True)
@@ -113,78 +118,3 @@ class InvestigationResult:
     selections: list[TestSelection]
     total_estimated_energy_joules: float
     total_estimated_latency_seconds: float
-
-
-@dataclass(frozen=True)
-class CandidateBinding:
-    """A model test bound to an opaque adapter target and an evidence group."""
-
-    test: DiagnosticTest
-    target_reference: str
-    evidence_group: str | None
-    timeout_seconds: float
-    freshness_seconds: float | None = None
-
-    def __post_init__(self) -> None:
-        if not isinstance(self.target_reference, str) or not self.target_reference:
-            raise ValueError('A binding requires a target reference')
-        durations = [('timeout', self.timeout_seconds)]
-        if self.freshness_seconds is not None:
-            durations.append(('freshness', self.freshness_seconds))
-        for name, value in durations:
-            if (isinstance(value, bool) or not isinstance(value, (int, float))
-                    or not math.isfinite(value) or value <= 0):
-                raise ValueError(f'Binding {name} must be positive and finite')
-
-
-@dataclass(frozen=True)
-class Capability:
-    eligible: bool
-    reason: str
-
-
-@dataclass(frozen=True)
-class Evidence:
-    """Normalized observation and provenance from a trusted adapter or replay source.
-
-    A measurement ID identifies the underlying sample across aliases. An adapter
-    may resolve the requested target reference to a different canonical identity
-    in the observation, provided it verifies that resolution first.
-    """
-
-    observation: Observation
-    metadata: dict[str, Any]
-    measurement_id: tuple[str, ...] | None = None
-    target_reference: str | None = None
-
-
-@dataclass(frozen=True)
-class InvestigationRequest:
-    initial_beliefs: Mapping[str, float]
-    candidates: tuple[CandidateBinding, ...]
-    maximum_duration_seconds: float = 30.0
-    initial_evidence: tuple[Evidence, ...] = ()
-
-    def __post_init__(self) -> None:
-        if isinstance(self.maximum_duration_seconds, bool):
-            raise ValueError('Investigation deadline must be numeric')
-        validate_cost(self.maximum_duration_seconds, 'investigation deadline')
-
-
-class InvestigationAdapter(Protocol):
-    def check_capability(self, binding: CandidateBinding) -> Capability:
-        """Check configuration without provider I/O."""
-        ...
-
-    def execute(self, binding: CandidateBinding, *, deadline_seconds: float) -> Evidence:
-        """Execute one selected action and report verified evidence or acquisition failure."""
-        ...
-
-
-@dataclass
-class LiveInvestigationResult:
-    result: InvestigationResult
-    trace: list[dict[str, Any]]
-    evidence_records: list[Evidence]
-    rejected_evidence: list[dict[str, Any]]
-    elapsed_seconds: float

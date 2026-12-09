@@ -1,37 +1,47 @@
-.venv/
-__pycache__/
-.pytest_cache/
-*.pyc
-/.env
-# Machine-local identities for the explicitly provisioned Voting App lab.
-/lab/voting-app-manifest.json
-# Dashboard dependency/build outputs.
-/frontend/node_modules/
-/frontend/dist/
-/frontend/*.tsbuildinfo
-
-# Local cleanup audit inventory.
-/CLEANUP_MANIFEST.md
-
-# Local calibration traces and generated model.
-/experiments/data/*
-!/experiments/data/.gitkeep
-/backend/diagnosis/generated/probabilities.calibrated.json
-
-# Digital twin run records, ground truth and aggregates (never committed).
-/experiments/runs/
-/experiments/aggregates/
-/experiments/ground_truth/
-
-# Local secrets and editor/OS noise.
+# Environment & secrets
+.env
 .env.local
 *.env
-!.env.example
+
+# Experiment data (large, regenerated)
+experiments/runs/
+experiments/aggregates/
+experiments/ground_truth/
+experiments/data/
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache/
 .coverage
 htmlcov/
 *.egg-info/
+dist/
+build/
+
+# Node
 node_modules/
+npm-debug.log*
+
+# IDE
 .vscode/
 .idea/
 *.swp
+*.swo
+
+# OS
 .DS_Store
+Thumbs.db
+
+# Docker
+.docker/
+
+# Machine-local lab manifest
+/lab/voting-app-manifest.json
+
+# Frontend build outputs
+/frontend/dist/
+/frontend/*.tsbuildinfo

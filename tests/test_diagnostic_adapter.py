@@ -1,11 +1,9 @@
-from copy import deepcopy
 from datetime import datetime,timedelta,timezone
-from dataclasses import replace
 
 import pytest
 
 from backend.core.models import ExecutionStatus
-from lab.voting_app_diagnostics import DiagnosticAdapter
+from backend.core.diagnostic_adapter import DiagnosticAdapter
 from backend.diagnosis.catalogue_loader import load_catalogues
 from backend.diagnosis.bayesian import apply_observation
 

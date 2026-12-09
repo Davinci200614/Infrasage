@@ -8,7 +8,6 @@ import time
 from datetime import datetime, timezone
 
 PROTOCOL = 'infrasage-tcp-v1'
-TCP_OUTCOMES = ('connected', 'refused', 'timeout', 'dns_error', 'network_unreachable')
 
 
 class ProbeDeadline(RuntimeError):
@@ -23,16 +22,14 @@ def run_probe(config):
     try:
         addresses = socket.getaddrinfo(config['redis_host'], config['redis_port'],
                                        type=socket.SOCK_STREAM, proto=socket.IPPROTO_TCP)
-        if not addresses:
-            raise socket.gaierror('Empty DNS answer')
-        if len(addresses) > 16:
-            raise RuntimeError('Oversized DNS answer')
+        if not addresses or len(addresses) > 16:
+            raise RuntimeError('Empty or oversized DNS answer')
         deadline = time.monotonic() + config['connection_timeout']
-        failures = set()
+        outcome = 'refused'
         for family, socktype, proto, _, address in addresses:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
-                failures.add('timeout')
+                outcome = 'timeout'
                 break
             try:
                 with socket.socket(family, socktype, proto) as sock:
@@ -40,27 +37,20 @@ def run_probe(config):
                     sock.connect(address)
                 outcome = 'connected'
                 result['resolved_address'] = list(address)
-                result.update(status='completed', outcome=outcome)
                 break
-            except ConnectionRefusedError:
-                failures.add('refused')
             except (socket.timeout, TimeoutError):
-                failures.add('timeout')
+                outcome = 'timeout'
+                break
             except OSError as error:
                 if error.errno == errno.ECONNREFUSED:
-                    failures.add('refused')
-                elif error.errno == errno.ETIMEDOUT:
-                    failures.add('timeout')
-                elif error.errno in (errno.ENETUNREACH, errno.EHOSTUNREACH):
-                    failures.add('network_unreachable')
-                else:
-                    raise
-        if failures and 'outcome' not in result:
-            # A refusal proves a route responded even if other addresses timed out.
-            outcome = next(label for label in ('refused', 'timeout', 'network_unreachable') if label in failures)
-            result.update(status='completed', outcome=outcome)
-    except socket.gaierror:
-        result.update(status='completed', outcome='dns_error')
+                    continue
+                if error.errno == errno.ETIMEDOUT:
+                    outcome = 'timeout'
+                    break
+                raise
+        result.update(status='completed', outcome=outcome)
+    except socket.gaierror as error:
+        result.update(status='failed', error=f'DNS resolution failed: {error}')
     except ProbeDeadline:
         result.update(status='failed', error='Helper execution deadline exceeded without a reliable socket result')
     except Exception as error:

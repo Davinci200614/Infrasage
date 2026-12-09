@@ -1,211 +1,181 @@
-# InfraSage engineering contract
+# AGENTS.md
 
-## Project
+## What this repo is
 
-InfraSage is a domain-agnostic Bayesian fault-diagnosis engine (Core V1)
-with a Docker Voting App lab adapter. The supported launcher is
-`./infrasage.sh`. It runs one investigation and prints the result as JSON.
+InfraSage: a Bayesian troubleshooting system that diagnoses Linux/Docker
+infrastructure incidents and abstains when it cannot tell. The diagnostic
+backend and digital twin are integrated for prototype testing. Historical phase
+completion claims do not validate this merged version; see `docs/STATUS.md`.
+Check a file before assuming code exists, and
+build tooling rather than "fixing" something that looks broken.
 
-## Architecture
+## Read this first
 
-### Core V1
+`docs/DIGITAL_TWIN_DEVELOPMENT_GUIDE.md` is the normative brief for the
+digital twin (the Docker fault-injection lab that produces labeled calibration
+and evaluation data). Where it conflicts with the Architecture section below,
+stop and ask instead of choosing silently. Build in its §18 order; don't start a
+later step before the earlier one passes its checks.
 
-- `backend/core/models.py` defines hypotheses, tests, observations, candidate
-  bindings, evidence, and the investigation adapter protocol.
-- `backend/core/orchestrator.py` owns the sequential loop, evidence admission,
-  deduplication, budget accounting, and diagnosis or abstention.
-- Keep `backend/core/` pure Python. Docker, Voting App, and `lab/` imports
-  and domain-specific references are forbidden in this directory.
-- Pass runtime behavior through typed candidate bindings and the adapter.
-  Capability checks perform no provider I/O. A selected action executes once.
-- `backend/optimization/planner.py` scores eligible tests using information gain
-  and estimated costs. Keep planner inputs domain-agnostic.
+`docs/STATUS.md` is the phase tracker: what passed, the evidence, open
+findings, and the next session's scope. Update it when a phase passes.
 
-### Providers and diagnosis
+The agreed V0.1 integration contracts (one InvestigationOrchestrator,
+CollectorManager facade, three catalogues, DiagnosticAdapter/Normalizer) are
+summarized in the Architecture section below.
 
-- `backend/collectors/` contains reusable provider code. The `docker*.py`
-  modules handle Docker, `netdata.py` fetches Netdata snapshots, and
-  `collection_orchestrator.py` coordinates snapshot collection.
-- `tcp_probe.py` executes the bounded TCP helper defined in
-  `tcp_probe_helper.py`. The helper reports `connected`, `refused`, `timeout`,
-  `dns_error`, and `network_unreachable` as socket outcomes.
-- `backend/diagnosis/bayesian.py` owns posterior updates and information gain.
-- `backend/diagnosis/catalogue_loader.py` validates knowledge, tests, and
-  probabilities. Use this loader for runtime and offline validation.
-- `backend/diagnosis/catalogues/` contains the Voting App `knowledge.yaml`,
-  `tests.yaml`, and `probabilities.json`. Keep app semantics in the data
-  and the adapter.
-- `backend/diagnosis/probability_estimator.py` fits likelihoods offline from
-  labeled, admitted evidence. Preserve baseline priors and unmeasured rows.
-  Keep held-out runs outside the training fold used to score them.
+## Architecture (V0.1 target)
 
-### Voting App lab
+InfraSage runs as **one Python backend** with a single **InvestigationOrchestrator**
+owning the diagnostic lifecycle. A thin **CollectorManager** dispatches to
+providers (Netdata primary, Docker precision). A **DiagnosticAdapter** normalizes
+raw results to canonical test outcomes. The **Bayesian engine** updates beliefs;
+the **energy-aware planner** chooses the next test/stop/abstain. The **digital
+twin** (`backend/twin/`) runs offline calibration and later selective validation.
 
-- `lab/compose.yaml` defines the lab topology. `lab/voting_app.py` handles
-  ownership, lifecycle, fault scenarios, and restoration.
-- `lab/voting_app_diagnostics.py` resolves Docker targets and normalizes
-  probe evidence. It owns Redis and worker runtime checks, canonical Redis
-  PING, and the worker TCP binding.
-- `lab/voting_app_probes.py` holds the 13 extended probes across all five
-  services and the host: Postgres runtime and `pg_isready`, TCP between
-  services, vote and result HTTP, worker network attachment, exit reason and
-  log signature, and host CPU, memory and disk pressure. A `ProbeContext`
-  carries their manifest-owned identities. Each probe measures once and
-  never changes lab state.
-- `lab/investigation_service.py` resolves the probe context from the owned
-  lab. It reports a confident `no_fault` leader as `HEALTHY`; Core's
-  `Decision` values are unchanged.
-- `lab/voting-app-manifest.json` holds machine-local resource identities.
-  Confirm manifest ownership before operations that change lab state.
+Key invariants:
 
-### Tools and watchdog
+- **One orchestrator.** No second "collection orchestrator" with investigation
+  state. The teammate's `CollectionOrchestrator` (merged from
+  `feature/docker-collector`) is the batch collection implementation behind
+  `CollectorManager`.
+- **Three catalogues**, linked by stable IDs:
+  - `knowledge.yaml` — hypotheses + qualitative `supports`/`contradicts` relations
+  - `tests.yaml` — executable bindings: provider, operation, outcomes, costs
+  - `probabilities.json` — priors + likelihoods `P(outcome | hypothesis, test)`
+- **Netdata is primary observer.** Docker/precision probes fill verified gaps only.
+- **DiagnosticAdapter** separates raw collection from Bayes math. It produces
+  `Observation` objects whose `execution_status` is `completed` or `error` —
+  matching the `ExecutionStatus` type in `backend/api/investigate.py` — and never
+  converts errors into diagnostic outcomes. `UNAVAILABLE` is a target-design
+  value not yet in that enum; don't emit it until the type allows it.
+- **Planner decides, orchestrator executes.** The planner returns a test ID;
+  the orchestrator resolves it in `tests.yaml` and calls
+  `CollectorManager.execute_test()`.
+- **Ground truth isolation.** `backend/twin/` is never imported by diagnostic packages.
 
-- `backend/tools/` exposes 11 read-only, Pydantic-validated LLM tools;
-  `registry.dispatch()` returns failures as data with `warnings`.
-  - The evidence layer (`evidence.py`: `list_services`, `inspect_service`,
-    `get_logs`, `get_recent_events`, `test_connectivity`) returns bounded,
-    redacted facts. It never feeds likelihood updates, so it is compatible
-    with the catalogue. Never return container environment variables.
-  - The inference layer (`diagnosis.py`, `incident_tools.py`: `run_probe`,
-    `run_investigation`, `get_investigation`, `list_incidents`,
-    `get_incident`, `explain_hypothesis`) wraps Core V1 and the daemon log.
-  - `lab_access.py` owns manifest checks, `store.py` the thread-safe
-    investigation store, and `redaction.py` credential masking.
-  - `backend/` must not import from `scripts/`; shared launcher logic lives in
-    `lab/investigation_service.py`.
-- `backend/agent/` uses those tools for bounded chat and offline commands.
-  The local Codex CLI option explains tool results from the same command router.
-  `backend/agent/evaluation.py` and `scripts/eval_agent.py` score the agent on
-  synthetic replay scenarios in `tests/agent_eval/fixtures/`.
-- `backend/main.py` serves the FastAPI routes and zero-build browser console
-  in `backend/api/`. The web interface exposes the read-only diagnostic tools.
-- `backend/daemon/` is the read-only V2 watchdog. It verifies manifest
-  ownership, watches owned containers and network detaches through filtered
-  Docker events plus a fallback poll, and calls `run_investigation`. It never
-  injects faults, restores, starts or restarts lab services. Incidents are
-  appended to `experiments/data/daemon/incidents.jsonl`.
+## Collectors
 
-### CLI entry points
+`CollectorManager` (in `backend/collectors/`) exposes two methods — this is the
+whole contract the orchestrator and the twin use:
 
-- `scripts/launch_voting_app.py` resolves the owned targets for the launcher.
-- `scripts/demo_live_investigation.py` runs a bound live investigation.
-- `scripts/demo_real_observation.py` demonstrates a Netdata observation.
-- `scripts/run_voting_app_experiments.py` runs the experiment harness.
-- `scripts/watch_voting_app.py` runs the watchdog (`./infrasage.sh watch`).
-- `./infrasage.sh serve` starts the V2 web prototype on `127.0.0.1:8000`.
-- `scripts/validate_catalogues.py` validates the bundled or alternate model.
-
-### Digital twin
-
-- `backend/twin/` is the offline fault-injection lab that produces labelled
-  calibration and evaluation runs. `docs/DIGITAL_TWIN_DEVELOPMENT_GUIDE.md` is
-  normative for it, and `docs/STATUS.md` tracks its phases. Where the guide
-  conflicts with this file, stop and ask instead of choosing silently.
-- The twin lab is its own Compose project, `infrasage-lab`, built from the
-  Voting App source in `lab/{vote,result,worker,seed-data}/` with
-  `lab/compose.twin.yaml` and `lab/docker-compose.infrasage.yml`. It is separate
-  from the manifest-owned demo lab in `lab/compose.yaml`. The twin publishes
-  fixed loopback ports (8080, 8081, 6379, 5432, 19999) and the demo lab random
-  ones, so both can run; host-pressure probes then see their combined load.
-- The twin reaches diagnosis only through `backend/api/investigate.py`
-  (`investigate(LabTarget, energy_client=None, *, exhaustive=False)`). That
-  bridge resolves the five services by Compose labels and runs the same
-  calibrated engine, adapter and 17 live probes as the launcher. The twin lab
-  has a single `back-tier` network, so both probe network roles map to it; twin
-  results test how the model transfers rather than re-measure it.
-- Calibration-split runs use `exhaustive=True` (every bound probe, guide §14).
-  The split comes from the seed, never from the fault.
-- Ground-truth isolation: no diagnostic code (`backend/api`, `collectors`,
-  `core`, `diagnosis`, `optimization`, `energy`, `tools`, `agent`, `daemon`, and
-  the `lab/` adapter, probes and investigation service) may import
-  `backend.twin`. `backend/twin/tests/test_isolation.py` enforces this. The
-  fault label is written only after injection is verified and reaches the run
-  record only after the diagnosis is frozen.
-- One estimator: export verified runs with
-  `python3 -m backend.twin.scoring.export_traces` (to `experiments/data/twin/`)
-  and fit them with `backend.diagnosis.probability_estimator`, from the prior
-  file and to a separate output path. Evaluate twin data on its own before any
-  decision to merge it into the bundled model.
-- Energy measurement (`backend/energy/meter.py`, `backend/twin/energy_client.py`)
-  is optional and twin-only. Every energy value carries `energy_method`
-  (`measured`, `estimated` or `not_measured`); never present an estimate as a
-  measurement. The planner keeps estimated costs.
-- The injector refuses containers without the `infrasage-lab` project label.
-  One fault per run, one run at a time, full teardown between runs. Live twin
-  runs (`./test_twin.sh`, `backend.twin.runner.experiment.run()`) inject
-  faults and need an explicit request. Docker commands may need
-  `sg docker -c '<command>'` if the shell predates the `docker` group.
-
-## Version scope
-
-| Version | Scope |
-| --- | --- |
-| V1 | Core V1, Voting App adapter, offline likelihood calibration |
-| V2 | Continuous watchdog, FastAPI and chatbot prototype, digital twin calibration lab in `backend/twin/`; future topology graph and React UI in `frontend/` |
-| V3 | Energy metering in `backend/energy/meter.py` and twin self-healing |
-
-Keep V3 energy features out of current work. V1 uses estimated costs.
-Treat V2 and V3 placeholders as reserved until that work is explicitly scoped.
-The V2 continuous daemon is scoped as the read-only `backend/daemon/`
-watchdog. FastAPI and the chatbot are available as a local prototype.
-The topology graph and React UI remain reserved.
-
-- The catalogue has 16 hypotheses (15 faults plus the `no_fault` healthy
-  baseline) and 22 tests, 17 of them live probes. Add a probe or hypothesis
-  only with all of the following:
-  - a catalogue entry;
-  - a likelihood row in every test;
-  - an evidence group;
-  - an executor with a mocked unit test;
-  - either a fault-injection scenario in `lab/voting_app.py` or an explicit
-    "uncalibrated" marking in `probabilities.json` assumptions.
-- `probabilities.json` is the promoted model calibrated on 90 Voting App
-  fault-injection runs (Dirichlet fit, `alpha=0.1`, prior strength 5).
-  `probabilities.prior.json` is the engineering-estimate model it was fitted
-  from. Always refit from the prior file (`--baseline-probabilities`), never
-  from an already-calibrated model. The calibration covers this Voting App lab
-  only. The host-pressure, wrong-endpoint and Postgres-saturation rows remain
-  engineering estimates.
-- Default live investigation parameters for `./infrasage.sh investigate` should
-  use `max_attempts=8` and `confidence_threshold=0.80` (CLI-overridable via
-  `--max-attempts` and `--confidence-threshold`; `max_attempts` maps to
-  `StoppingConfig.max_tests`) with a 45 s deadline, so the planner can reach
-  the extended probes on multi-service faults.
-
-## Data and safety
-
-- Never commit `lab/voting-app-manifest.json`, anything under
-  `experiments/data/`, `experiments/runs/`, `experiments/ground_truth/` or
-  `experiments/aggregates/`, or the generated artifact
-  `backend/diagnosis/generated/probabilities.calibrated.json`. Ground truth
-  stays out of git; only `.env.example` is committed.
-- Require an explicit request for `--allow-fault-injection` and a
-  manifest-owned lab before injecting any fault.
-- Keep execution failures and unavailable checks out of likelihood updates.
-  Preserve provenance and evidence-group boundaries for completed observations.
-- Keep the bundled research catalogue intact during offline fitting. Use a
-  separate output path until promotion is explicitly requested. Validate a
-  candidate model before promotion, and keep held-out fault-pattern tests
-  passing after it.
-
-## Mandatory verification
-
-Activate the project virtual environment and run from the repository root.
-`pytest.ini` selects `tests/` and `backend/twin/tests/` and adds the root to
-the Python import path. `requirements.txt` includes the twin's `jsonschema`,
-`psutil` and `pyJoules`; CI (`.github/workflows/twin-tests.yml`) runs the same
-checks.
-
-```sh
-pytest
-python3 -m pytest
-python3 scripts/validate_catalogues.py
-rg -n "(docker|voting_app|lab\.)" backend/core/
-git diff --check
+```python
+collect_snapshot(target) -> dict          # batch: metrics + container state
+execute_test(test_definition, target)     # on-demand: one probe -> Observation
 ```
 
-Both pytest invocations must collect the same suite and pass. The prototype
-suite includes 750 tests (including the twin). The Core search must return zero matches
-(`rg` exit status 1). Catalogue validation and the whitespace check must pass.
-When generating a model, validate it with
-`python3 scripts/validate_catalogues.py --probabilities PATH`.
+Target providers: Netdata (primary metrics) and Docker (container state, health,
+ports, restarts, CPU/memory). Optional additions: `docker_logs.py` and
+`docker_events.py`.
+
+Logs are **on-demand only** — never part of the initial batch snapshot. They
+belong behind `execute_test()`, not `collect_snapshot()`. The events collector
+is deferred; confirm it adds discriminating evidence before building it.
+
+## Commands
+
+`requirements.txt` holds the twin's Python dependencies (pytest, PyYAML,
+psutil, pyJoules, docker, requests, jsonschema). The shared test command is:
+
+```sh
+.venv/bin/python -m pytest -q tests backend/twin/tests
+```
+
+(`python3 -m venv .venv && .venv/bin/pip install -r requirements.txt` to
+create it. `.venv/` is git-ignored.) There is a combined unit-test CI workflow but no linter, dependency
+lockfile, or implemented dashboard dev server — add a dependency to `requirements.txt` and record the
+new command here if you introduce one.
+
+Docker commands need the `docker` group. If your shell started before
+`usermod -aG docker`, wrap Docker commands:
+
+```sh
+sg docker -c '<command>'
+```
+
+The twin's CLI calls inherit the group from whichever process runs the test or
+run script.
+
+## Invariants that are easy to break
+
+- `backend/api`, `collectors`, `core`, `diagnosis`, `optimization`, `energy`
+  must never import `backend.twin` or the ground-truth store. Write the import
+  guard (`backend/twin/tests/test_isolation.py`) before connecting diagnostic
+  code to the twin.
+- The twin reuses the real collectors in `backend/collectors/`; no twin-only
+  probes that give the engine different evidence.
+- A collector or injector failure is `execution_status: error`, never an
+  observed outcome. The fault label is written only after injection is verified
+  and must never reach diagnosis (not even in logs) before the result is frozen.
+- Every energy value carries `energy_method`: `measured`, `estimated`, or
+  `not_measured`. Never present an estimate as a measurement.
+- One fault per run, one run at a time, full teardown
+  (`docker compose -p infrasage-lab down -v`) between runs.
+- Don't modify `frontend/` or the Voting App source for twin work; overrides go
+  in `lab/docker-compose.infrasage.yml`.
+
+## Live Tests
+
+Only 2 tests have `live: true` in `tests.yaml`:
+- `worker_runtime_state` — Docker `container_process_state`
+- `worker_redis_connectivity` — Docker `worker_to_redis_tcp` (TCP probe from the worker namespace)
+
+Both need a real lab run before you trust their results. All other tests stay
+`live: false` until a live record exists.
+
+## Calibration Policy
+
+- Old calibration data (pre-merge schema) gets `schema_version: "pre-merge"` and moves to `experiments/archive/`.
+- `other_unknown` is documented in `probabilities.json` with `usage_policy.live_diagnosis: false`. Live diagnosis abstains on unknown.
+
+## Safety
+
+- Lab work needs `/var/run/docker.sock`, i.e. host-level root. Run it on a
+  dedicated or disposable host, not a shared workstation or production machine.
+  See `docs/LAB.md` for host setup (storage cap, containerd root).
+- The injector must refuse any container lacking the `infrasage-lab` Compose
+  project label. Never point it at a real project.
+- `.gitignore` excludes `.env`, `.venv/`, `experiments/runs/`,
+  `experiments/aggregates/` and `experiments/ground_truth/`. Only `.env.example`
+  is meant to be committed. Ground truth stays out of git.
+- Never commit credentials. Copy `.env.example` → `.env` locally for lab ports
+  and hosts; it must stay out of git.
+
+## Unresolved, ask before inventing
+
+- The investigation entry point is `backend/api/investigate.py`
+  (`investigate(LabTarget) -> InvestigationResult`), now fully implemented.
+- The other §21 open questions (lab host, Netdata, `alpha`, timeouts) apply to
+  whatever part you touch.
+
+## Layout
+
+- Artifact locations (catalogues, runner, injector, ground truth, scoring, run
+  schema) are fixed in brief §17.1. Follow them; don't invent parallel paths.
+- `experiments/` holds data only; code that produces it lives in
+  `backend/twin/`.
+
+## To start the lab
+
+```sh
+docker compose -p infrasage-lab -f lab/compose.twin.yaml -f lab/docker-compose.infrasage.yml up -d
+```
+
+The lab runs on localhost ports (bound to `127.0.0.1` in the override). Verify
+health before injecting any fault: all five services running, Redis reachable,
+PostgreSQL accepting connections, and a test vote appears in the `result`
+output.
+
+## Subagents
+
+When writing code or advancing the project, spawn a relevant subagent for
+verification tasks:
+
+- **tester**: write/run tests for new code (do not change application code)
+- **reviewer**: review changes for bugs, safety, performance (read-only)
+- **explorer**: fast search across the codebase for patterns, symbols, refs
+- **general**: multi-step research or parallel tasks
+
+Use the `subagent` tool with `background=false` (default) for sequential work.
+Each subagent runs in a fresh context — include all relevant context in the
+prompt. Subagents are ephemeral; they exit on completion.

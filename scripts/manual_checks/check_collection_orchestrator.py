@@ -7,7 +7,7 @@ if __package__ in (None, ''):
 
 
 def main():
-    from backend.collectors.collection_orchestrator import CollectionOrchestrator
+    from backend.core.collection_orchestrator import CollectionOrchestrator
 
 
     orchestrator = CollectionOrchestrator()

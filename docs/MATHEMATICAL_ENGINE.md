@@ -1,6 +1,6 @@
 # InfraSage mathematical engine
 
-A compact, infrastructure-independent Bayesian diagnostic prototype for Python 3.12.
+A compact, infrastructure-independent Bayesian diagnostic prototype for Python 3.12+.
 No Docker daemon, frontend, database, hardware meter, or network is required at runtime.
 Collector and digital-twin modules remain untouched.
 
@@ -95,8 +95,8 @@ policies do not establish globally minimum total investigation energy.
 
 ## Collector integration contract
 
-For a future provider-independent integration, `ObservationCollector` is a
-proposed Python interface:
+A collector adapter should implement this Python interface (no shared collector
+file needs modifying for the engine):
 
 ```python
 from typing import Protocol
@@ -119,62 +119,27 @@ Map `test.identifier` to collector-specific commands **outside** the engine. Ret
 Use `apply_observation(beliefs, test, observation)` to validate the test identity
 and update only completed evidence. Failed/unavailable observations return a copy
 of the unchanged prior. Validate target identity at the integration boundary, as
-predefined runner mode does. `run_investigation` handles simulation and replay.
-For exact recorded scenarios, pass a mapping
+predefined runner mode does. Live orchestration should preserve the same attempt
+tracking, affordability and stopping checks as the runner; the current runner is
+intentionally simulation-only. For exact recorded scenarios, pass a mapping
 `predefined_observations={test_id: observation}` to `run_investigation`, with the
 matching `target_identifier`. Supply every test the policy may select. No ground
 truth is required in predefined mode. Use `belief_history`, `observations`, and
 `selections` for future dashboard explanations.
 
-The separate [live runner](../backend/core/orchestrator.py) consumes an
-`InvestigationRequest` and `InvestigationAdapter`. It checks capabilities
-without provider I/O, then executes only the selected binding. The
-[Voting App adapter](../lab/voting_app_diagnostics.py) provides Docker target
-resolution, outcome normalization, and evidence provenance. Live and replay
-share selection, cost accounting, evidence-group handling, and stopping rules.
-Set `StoppingConfig.unknown_hypotheses` to the model's abstention labels.
-The live CLI returns the verdict, verified
-observations, skipped checks, and failed checks alongside the full investigation
-trace.
+## Calibration and future work
 
-## Offline likelihood calibration
-
-Run the estimator in the project virtual environment:
-
-```bash
-python3 -m backend.diagnosis.probability_estimator --input experiments/data/p2-calibration-2026-12-08
-```
-
-The [estimator](../backend/diagnosis/probability_estimator.py) uses the experiment's
-recorded ground-truth hypothesis and admitted observations. Unavailable attempts
-stay outside the outcome counts. Healthy controls with a null hypothesis and
-catalogue hypotheses in the `open_world` category are excluded from fitting.
-Observed fault/test rows use symmetric Dirichlet smoothing with
-`P(o|h,t) = (count(o) + alpha) / (samples + alpha × outcomes)`.
-Priors and unmeasured rows are copied unchanged. The artifact records row counts,
-the source dataset fingerprint, `alpha`, and the split configuration.
-
-The default is `--alpha 1.0 --folds 3 --seed 42`, plus a one-third
-scenario-stratified holdout. Use `--leave-one-out` in place of `--folds` for
-leave-one-out evaluation. Each model receives the same recorded admitted evidence.
-The benchmark measures posterior ranking and calibration on modeled labels and
-applies the Core terminal diagnosis rule at 95% over all runs. Multiclass Brier
-is the sum of squared class errors averaged over runs. Log-loss uses natural
-logarithms and floors true-class probabilities at `1e-15`. Healthy controls without
-a modeled label contribute to diagnosis and false-positive rates. The generated
-file fits the full dataset after evaluation and remains offline. Use
-`scripts/validate_catalogues.py --probabilities PATH` to validate it against the
-same knowledge and test definitions as the bundled model.
-
-## Future work
-
-Assess calibration on independent environments and preserve the distinction
-between estimated and measured costs. The digital twin, energy meter, continuous
-daemon, API and dashboard remain unimplemented.
+Replace each hypothetical likelihood row with outcome frequencies estimated from
+labeled incidents or controlled isolated experiments. Define outcome categories
+before collecting data, retain unknown examples, smooth sparse counts, validate on
+held-out incidents, and version the model and calibration dataset. Assess posterior
+calibration and stopping thresholds separately from classification accuracy. Replace
+estimated scalar energy/latency with calibrated predictions from the future energy
+module; distinguish predictions from measurements in exported results.
 
 Current limitations include finite discrete outcomes, a fixed model, no measurement
-uncertainty, no automated retries, no correlation model,
-and heuristic stopping. Future work includes dependent observation models, Bayesian
+uncertainty, no automated retries, no correlation model, no live execution loop in
+this standalone engine (the orchestrator supplies one), and heuristic stopping. Future work includes dependent observation models, Bayesian
 networks, learned likelihoods with parameter uncertainty, calibration under drift,
 explicit abstention losses and decision-theoretic stopping, and long-horizon belief
 state optimization. Collector execution failures may themselves have operational

@@ -24,16 +24,6 @@
       "license_note": "Check upstream attribution/license when importing rule text"
     }
   ],
-  "data_provenance": "Baseline associations and probabilities are engineering proposals based on topology and monitoring categories. Offline likelihood estimates have separate experiment provenance.",
-  "reproducibility": "The live baseline remains provisional. The offline estimator records the dataset fingerprint, outcome counts and evaluation configuration in its generated model.",
-  "offline_calibration": {
-    "input": "experiments/data/p2-calibration-2026-12-08",
-    "command": "python3 -m backend.diagnosis.probability_estimator --input experiments/data/p2-calibration-2026-12-08",
-    "output": "backend/diagnosis/generated/probabilities.calibrated.json",
-    "runs": 24,
-    "healthy_controls": 6,
-    "unknown_controls": 0,
-    "fitted_likelihood_distributions": 11,
-    "scope": "One lab project and image set. Stratified holdout and three-fold replay, with the baseline priors and unmeasured rows preserved."
-  }
+  "data_provenance": "All hypothesis-to-outcome associations are engineering proposals based on service topology and documented monitoring categories; no automated import of source rules and no Netdata discovery occurred",
+  "reproducibility": "Model numbers are made for software integration, not incident probability calibration"
 }

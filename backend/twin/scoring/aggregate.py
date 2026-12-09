@@ -1,9 +1,4 @@
-"""Aggregation of run records into descriptive per-fault calibration/evaluation summaries.
-
-Likelihoods are not fitted here. Export verified runs with
-``python3 -m backend.twin.scoring.export_traces`` and fit them with
-``backend.diagnosis.probability_estimator``, the project's one estimator.
-"""
+"""Aggregation of run records into per-fault calibration/evaluation summaries."""
 
 from __future__ import annotations
 
@@ -71,6 +66,38 @@ def aggregate_by_fault(runs: list[dict]) -> dict:
     return {k: dict(v) for k, v in by_fault.items()}
 
 
+def compute_likelihood_tables(runs: list[dict]) -> dict:
+    """Compute P(outcome | cause, test) from calibration runs (guide §14)."""
+    from backend.diagnosis.catalogue_loader import load_catalogues
+    catalogue = load_catalogues(research_mode=True)
+    counts = defaultdict(lambda: defaultdict(lambda: defaultdict(int)))
+    for run in runs:
+        if (run.get("split") != "calibration" or run.get("lab_status") != "valid"
+                or run.get("injection", {}).get("status") != "verified"):
+            continue
+        label = run.get("ground_truth_label")
+        if not label or label == "other_unknown":
+            continue
+        for test in run.get("diagnosis", {}).get("tests", []):
+            tid, outcome = test.get("test_id"), test.get("outcome")
+            if (test.get("execution_status") != "completed" or tid not in catalogue.tests
+                    or outcome not in catalogue.tests[tid].outcomes):
+                continue
+            counts[label][tid][outcome] += 1
+    alpha = 1.0
+    likelihoods = {}
+    for cause, tests in counts.items():
+        likelihoods[cause] = {}
+        for tid, outcomes in tests.items():
+            vocabulary = catalogue.tests[tid].outcomes
+            total = sum(outcomes.values())
+            likelihoods[cause][tid] = {
+                outcome: (outcomes[outcome] + alpha) / (total + len(vocabulary) * alpha)
+                for outcome in vocabulary}
+
+    return likelihoods
+
+
 def main():
     AGGREGATES_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -85,15 +112,18 @@ def main():
     cal_agg = aggregate_by_fault(cal_runs)
     eval_agg = aggregate_by_fault(eval_runs)
 
+    # Compute likelihoods from calibration
+    likelihoods = compute_likelihood_tables(cal_runs)
+
     # Save aggregates
     with open(AGGREGATES_DIR / "calibration.json", "w") as f:
         json.dump(cal_agg, f, indent=2)
     with open(AGGREGATES_DIR / "evaluation.json", "w") as f:
         json.dump(eval_agg, f, indent=2)
+    with open(AGGREGATES_DIR / "likelihoods.json", "w") as f:
+        json.dump(likelihoods, f, indent=2)
 
     print(f"Saved aggregates to {AGGREGATES_DIR}")
-    print("Fit likelihoods with: python3 -m backend.twin.scoring.export_traces, then "
-          "python3 -m backend.diagnosis.probability_estimator --input experiments/data/twin ...")
     print("\nCalibration summary:")
     for fault, agg in cal_agg.items():
         print(f"  {fault}: total={agg['total']}, valid={agg['valid']}, correct={agg['correct']}, abstained={agg['abstained']}")

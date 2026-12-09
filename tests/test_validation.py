@@ -111,8 +111,7 @@ def test_no_evidence_overrides_confident_prior_by_default():
 
 def test_tie_decision_and_result_use_same_leader():
     p = {'other_unknown': .5, 'known': .5}  # Deliberately opposite insertion order.
-    config = StoppingConfig(confidence_threshold=.5, minimum_successful_observations=0,
-                            unknown_hypotheses=('other_unknown',))
+    config = StoppingConfig(confidence_threshold=.5, minimum_successful_observations=0)
     result = run_investigation(p, [], DiagnosticPolicy(), 'known', stopping=config)
     assert result.decision == Decision.DIAGNOSED
     assert result.diagnosed_hypothesis == 'known'
@@ -172,8 +171,7 @@ def test_metrics_denominators_and_ood_mapping():
          'other_unknown': {'a': .5, 'b': .5}}, 1, 2)
     def result(p, outcome):
         obs = Observation('t', 'synthetic-voting-app', ExecutionStatus.COMPLETED, outcome)
-        return run_investigation(p, [test], DiagnosticPolicy(), predefined_observations={'t': obs},
-                                 target_identifier='synthetic-voting-app')
+        return run_investigation(p, [test], DiagnosticPolicy(), predefined_observations={'t': obs})
     correct = result({'a': .5, 'b': .5, 'other_unknown': 0}, 'a')
     wrong = result({'a': .5, 'b': .5, 'other_unknown': 0}, 'a')
     abstain = replace(correct, decision=Decision.ABSTAIN, diagnosed_hypothesis=None,
@@ -252,8 +250,7 @@ def test_exhaustive_matched_joint_model_terminal_posteriors_and_calibration(budg
             total_probability += world_mass
             result = run_investigation(model.assumed_prior, model.assumed_tests,
                 DiagnosticPolicy(method, tuple(t.identifier for t in model.assumed_tests), .02, .01),
-                stopping=StoppingConfig(max_energy_joules=budget, unknown_hypotheses=('other_unknown',)),
-                predefined_observations=observations, target_identifier='synthetic-voting-app')
+                stopping=StoppingConfig(max_energy_joules=budget), predefined_observations=observations)
             prefix_mass = dict(prior)
             for observation in result.observations:
                 prefix_mass = {h: p * likelihoods[observation.test_identifier][h][observation.observed_outcome]

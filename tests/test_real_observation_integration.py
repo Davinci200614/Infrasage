@@ -78,7 +78,7 @@ def test_identity_and_outcome_validation():
         apply_observation(loaded.initial_prior,test,replace(obs,observed_outcome='hot'))
 
 
-def test_cli_uses_existing_collector_and_reports_model_status(monkeypatch, capsys, netdata_response):
+def test_cli_uses_existing_collector_and_reports_synthetic(monkeypatch, capsys, netdata_response):
     # Match retrieval time to the deterministic recorded CPU row. No live I/O.
     class Clock:
         @staticmethod
@@ -87,7 +87,7 @@ def test_cli_uses_existing_collector_and_reports_model_status(monkeypatch, capsy
     monkeypatch.setattr('scripts.demo_real_observation.datetime',Clock)
     assert main([]) == 0
     output = json.loads(capsys.readouterr().out)
-    assert output['model']['status'] == 'calibrated'
+    assert output['model']['status'] == 'synthetic_provisional_not_calibrated'
     assert output['live_execution_enabled'] is False
     assert output['monitoring']['cpu_utilization_percent'] == pytest.approx(23.2)
     assert output['updated_posterior'] != output['initial_prior']

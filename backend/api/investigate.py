@@ -1,61 +1,32 @@
-"""Public diagnostic entry point shared with the offline digital twin.
+"""Public diagnostic entry point shared with the offline twin.
 
-Only target identities enter this API: a Compose project name and its service
-labels. Ground truth and fault injection stay in the caller, and diagnostic
-packages never import the twin. The investigation runs the same calibrated
-engine, Voting App adapter and live probes as ``./infrasage.sh investigate``.
-
-The twin lab (``lab/compose.twin.yaml``) puts Redis, PostgreSQL and the worker
-on one ``back-tier`` network, while the calibrated demo lab has separate
-``redis-tier`` and ``db-tier`` networks. When a project has no network for a
-role, both roles map to ``back-tier``; results on that topology are a transfer
-test of the calibrated model, not a re-measurement of it.
+Only target identities enter this API. Ground truth and fault injection remain
+in the caller; diagnostic packages never import the twin.
 """
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
-import ipaddress
-import json
+from dataclasses import dataclass, field
 import math
 import time
-from typing import Any, Literal
+from typing import Literal
 
 import docker
 
-from backend.core.orchestrator import StoppingConfig
-from backend.diagnosis.catalogue_loader import load_catalogues
-from backend.optimization.planner import DiagnosticPolicy
-from lab.investigation_service import (
-    DEFAULT_CONFIDENCE, DEFAULT_DEADLINE, DEFAULT_MAX_ATTEMPTS, DEFAULT_MAX_ENERGY, NULL_HYPOTHESES, helper_image,
-)
-from lab.voting_app_diagnostics import (
-    CollectorManager, VOTING_APP_CATALOGUE_DIR, build_investigation_config, run_voting_app_investigation,
-)
-from lab.voting_app_probes import ProbeContext
+from backend.collectors.tcp_probe import helper_source_sha
 
 Outcome = str  # Native catalogue vocabulary: runtime state is not TCP status.
 ExecutionStatus = Literal['completed', 'error']
 EnergyMethod = Literal['measured', 'estimated', 'not_measured']
 
-SERVICES = ('vote', 'redis', 'worker', 'db', 'result')
-ROLE_NETWORKS = ('redis-tier', 'db-tier')
-SHARED_NETWORK = 'back-tier'
-EXHAUSTIVE_DEADLINE_SECONDS = 120.0
-COLLECTOR_VERSION = 'voting-app-adapter-v2'
-
 
 @dataclass(frozen=True)
 class LabTarget:
     compose_project: str = 'infrasage-lab'
-    services: tuple[str, ...] = SERVICES
-    # Redis address captured by the caller before any change to the lab. A stopped Redis
-    # loses its IP, and the TCP probes must keep testing the endpoint the worker used.
-    redis_host: str | None = None
+    services: tuple[str, ...] = ('vote', 'redis', 'worker', 'db', 'result')
 
 
 @dataclass(frozen=True)
 class TestResult:
-    __test__ = False  # Not a pytest test class.
     test_id: str
     outcome: Outcome
     execution_status: ExecutionStatus
@@ -76,9 +47,6 @@ class InvestigationResult:
     tests: list[TestResult] = field(default_factory=list)
     total_tests: int = 0
     elapsed_seconds: float = 0.0
-    # Full JSON-safe engine payload (observations and evidence records) for calibration
-    # export. The twin's run record picks its fields explicitly and never stores this.
-    payload: dict[str, Any] | None = field(default=None, compare=False, repr=False)
 
 
 def _resolve_container(client, project, service):
@@ -95,68 +63,23 @@ def _resolve_container(client, project, service):
     return container
 
 
-def _resolve_network(client, project, name):
-    matches = client.networks.list(filters={'label': [
-        f'com.docker.compose.project={project}', f'com.docker.compose.network={name}']})
-    if len(matches) > 1:
-        raise ValueError(f'Ambiguous {name} network in project {project}')
-    return matches[0] if matches else None
-
-
-def _role_networks(client, project) -> dict[str, Any]:
-    """Map each probe network role to a project network, falling back to the shared tier."""
-    shared = _resolve_network(client, project, SHARED_NETWORK)
-    roles = {}
-    for role in ROLE_NETWORKS:
-        network = _resolve_network(client, project, role) or shared
-        if network is None:
-            raise ValueError(f'Project {project} has neither a {role} nor a {SHARED_NETWORK} network')
-        roles[role] = network
-    return roles
-
-
-def _network_ip(container, network) -> str | None:
-    attachments = (container.attrs.get('NetworkSettings') or {}).get('Networks') or {}
-    endpoints = [value for value in attachments.values() if value.get('NetworkID') == network.id]
-    if len(endpoints) > 1:
-        raise ValueError(f'Ambiguous {network.name} endpoint')
-    return (endpoints[0].get('IPAddress') or None) if endpoints else None
-
-
-def _loopback_url(container) -> str | None:
-    if container.attrs.get('State', {}).get('Status') != 'running':
+def _probe_config(client, redis):
+    # No endpoint means runtime-only. Missing/outdated helpers must not prevent
+    # reading container state. No image pulls occur during an investigation.
+    networks = redis.attrs.get('NetworkSettings', {}).get('Networks') or {}
+    if not any(n.get('IPAddress') for n in networks.values()):
         return None
-    bindings = (container.attrs.get('NetworkSettings') or {}).get('Ports', {}).get('80/tcp') or []
-    loopback = [b for b in bindings if b.get('HostIp') == '127.0.0.1' and str(b.get('HostPort', '')).isdigit()]
-    return f'http://127.0.0.1:{loopback[0]["HostPort"]}/' if len(loopback) == 1 else None
-
-
-def _probe_context(client, target: LabTarget, helper_id: str | None) -> tuple[dict, ProbeContext, str | None]:
-    containers = {service: _resolve_container(client, target.compose_project, service) for service in SERVICES}
-    networks = _role_networks(client, target.compose_project)
-    endpoints = {}
-    redis_ip = target.redis_host or _network_ip(containers['redis'], networks['redis-tier'])
-    if redis_ip is not None:
-        ipaddress.ip_address(redis_ip)
-    if redis_ip:
-        endpoints['redis'] = (redis_ip, 6379)
-    db_ip = _network_ip(containers['db'], networks['db-tier'])
-    if db_ip:
-        endpoints['db'] = (db_ip, 5432)
-    urls = {service: url for service in ('vote', 'result') if (url := _loopback_url(containers[service]))}
-    context = ProbeContext({service: c.id for service, c in containers.items()},
-                           {role: network.id for role, network in networks.items()},
-                           endpoints, urls, helper_id)
-    return containers, context, redis_ip
-
-
-def _stopping(test_count: int, exhaustive: bool) -> StoppingConfig:
-    if exhaustive:
-        # Calibration needs every probe's outcome (guide section 14: fixed core test set).
-        return StoppingConfig(confidence_threshold=1.0, max_tests=test_count,
-                              max_energy_joules=100.0, minimum_information_gain_bits=0.0)
-    return StoppingConfig(confidence_threshold=DEFAULT_CONFIDENCE, max_tests=DEFAULT_MAX_ATTEMPTS,
-                          max_energy_joules=DEFAULT_MAX_ENERGY)
+    try:
+        helper = client.images.get('infrasage-tcp-probe:phase2b1')
+    except docker.errors.ImageNotFound:
+        return None
+    labels = helper.attrs.get('Config', {}).get('Labels') or {}
+    if (labels.get('org.infrasage.tcp-probe') != 'v1'
+            or labels.get('org.infrasage.tcp-probe.sha256') != helper_source_sha()):
+        return None
+    # Resolve the same service name the worker uses, in its network namespace.
+    return dict(redis_host='redis', redis_port=6379, connection_timeout=1.0,
+                execution_deadline=8.0, helper_image=helper.id)
 
 
 def _measure_action(energy_client, test_func):
@@ -182,57 +105,38 @@ def _measure_action(energy_client, test_func):
     return raw, None, 'not_measured'
 
 
-def investigate(target: LabTarget, energy_client=None, *, exhaustive: bool = False) -> InvestigationResult:
-    """Investigate one Compose project with the calibrated engine and every bindable live probe.
+def investigate(target: LabTarget, energy_client=None) -> InvestigationResult:
+    """Investigate one project through the existing verified evidence pipeline."""
+    from backend.core.orchestrator import run_live_investigation, LiveInvestigationConfig, StoppingConfig
+    from backend.core.collector_manager import CollectorManager
+    from backend.diagnosis.catalogue_loader import load_catalogues
+    from backend.optimization.planner import DiagnosticPolicy
 
-    ``exhaustive`` runs every bound probe without stopping early; callers set it from
-    the run's split (calibration), never from the fault.
-    """
     started = time.monotonic()
-    catalogues = load_catalogues(VOTING_APP_CATALOGUE_DIR, research_mode=True)
+    catalogues = load_catalogues(research_mode=True)
     client = None
     manager = None
     try:
         client = docker.from_env(timeout=3)
-        helper_id, _ = helper_image(client)
-        containers, context, redis_ip = _probe_context(client, target, helper_id)
-        runtime_only = redis_ip is None or helper_id is None
-        config = build_investigation_config(
-            {'container_id': containers['redis'].id}, {'container_id': containers['worker'].id},
-            redis_host=redis_ip, helper_image=helper_id, runtime_only=runtime_only,
-            maximum_duration_seconds=EXHAUSTIVE_DEADLINE_SECONDS if exhaustive else DEFAULT_DEADLINE,
-            probe_context=context)
-        manager = CollectorManager(catalogues)
-        methods: dict[str, str] = {}
-
-        def measure(test_id, action):
-            raw, joules, method = _measure_action(energy_client, action)
-            methods[test_id] = method
-            return raw, joules, method
-
-        stopping = _stopping(len(config.test_ids), exhaustive)
-        live = run_voting_app_investigation(
-            catalogues, manager, config, DiagnosticPolicy('ratio', config.test_ids, .02, .01), stopping,
-            energy_measure=measure if energy_client is not None else None)
+        redis = _resolve_container(client, target.compose_project, 'redis')
+        worker = _resolve_container(client, target.compose_project, 'worker')
+        config = LiveInvestigationConfig(
+            redis_target={'container_id': redis.id}, worker_target={'container_id': worker.id},
+            probe_config=_probe_config(client, redis), include_worker_runtime=True)
+        manager = CollectorManager(catalogue=catalogues)
+        callback = (lambda tid, action: _measure_action(energy_client, action)) if energy_client else None
+        live = run_live_investigation(catalogues, manager, config, DiagnosticPolicy('ratio'),
+                                      StoppingConfig(max_tests=3), energy_measure=callback)
         tests = [TestResult(
             test_id=obs.test_identifier, outcome=_map_outcome(obs.observed_outcome),
             execution_status=_map_execution_status(obs.execution_status),
             latency_ms=int(obs.duration_seconds * 1000), observed_at=obs.timestamp.isoformat(),
-            collector_version=COLLECTOR_VERSION, energy_joules=obs.measured_energy_joules,
-            energy_method=methods.get(obs.test_identifier, 'not_measured') if obs.measured_energy_joules is not None
-            else 'not_measured',
-            target_identifier=obs.target_identifier,
+            collector_version='docker-collector-v1', energy_joules=obs.measured_energy_joules,
+            energy_method=obs.energy_method, target_identifier=obs.target_identifier,
         ) for obs in live.result.observations]
-        diagnosed = live.result.diagnosed_hypothesis
-        decision = diagnosed if diagnosed is not None else 'abstain'
-        payload = json.loads(json.dumps({
-            'model': {k: catalogues.metadata['model'][k] for k in ('model_id', 'version', 'status')},
-            'stopping': asdict(stopping) | {'exhaustive': exhaustive},
-            'healthy': diagnosed in NULL_HYPOTHESES,
-            'investigation': asdict(live),
-        }, default=str, allow_nan=False))
+        decision = live.result.diagnosed_hypothesis or 'abstain'
         return InvestigationResult(decision, decision == 'abstain', dict(live.result.final_beliefs),
-                                   tests, len(tests), time.monotonic() - started, payload)
+                                   tests, len(tests), time.monotonic() - started)
     finally:
         if manager is not None:
             manager.close()

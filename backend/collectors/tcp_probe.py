@@ -12,7 +12,7 @@ import uuid
 from docker.errors import NotFound
 from docker.types import LogConfig
 
-from backend.collectors.tcp_probe_helper import PROTOCOL, TCP_OUTCOMES
+from backend.collectors.tcp_probe_helper import PROTOCOL
 
 CONFIG_KEYS = ('redis_host', 'redis_port', 'connection_timeout', 'execution_deadline', 'helper_image')
 CLEANUP_RESERVE_SECONDS = 2.0
@@ -29,10 +29,15 @@ def valid_probe_config(config):
     if not isinstance(host, str) or not host or len(host) > 253:
         return False
     try:
-        ipaddress.ip_address(host)
+        if not ipaddress.ip_address(host).is_private:
+            return False
     except ValueError:
         if not all(re.fullmatch(r'[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?', label)
                    for label in host.split('.')):
+            return False
+        # A dotted name can resolve to any address. Single-label names are Docker
+        # service names that resolve inside the worker's network namespace only.
+        if '.' in host:
             return False
     port, timeout, deadline = (config.get(k) for k in ('redis_port', 'connection_timeout', 'execution_deadline'))
     if type(port) is not int or not 1 <= port <= 65535:
@@ -44,17 +49,6 @@ def valid_probe_config(config):
     return (math.isfinite(timeout) and math.isfinite(deadline)
             and isinstance(config.get('helper_image'), str)
             and re.fullmatch(r'sha256:[0-9a-f]{64}', config['helper_image']) is not None)
-
-
-def _docker_time(value):
-    """Parse a Docker RFC 3339 timestamp; None for missing, zero or naive values."""
-    if not isinstance(value, str) or value.startswith('0001-01-01'):
-        return None
-    try:
-        parsed = datetime.fromisoformat(value)
-    except ValueError:
-        return None
-    return parsed if parsed.tzinfo is not None and parsed.utcoffset() is not None else None
 
 
 def run_worker_probe(collector, target, config, *, deadline_at=None):
@@ -138,7 +132,7 @@ def run_worker_probe(collector, target, config, *, deadline_at=None):
             raise RuntimeError('Malformed or mismatched helper result')
         result['probe_result'] = payload
         if (waited.get('StatusCode') != 0 or payload.get('status') != 'completed'
-                or payload.get('outcome') not in TCP_OUTCOMES or payload.get('error')):
+                or payload.get('outcome') not in ('connected', 'refused', 'timeout') or payload.get('error')):
             raise RuntimeError(payload.get('error', 'Probe failed without a valid socket result'))
         stamp = datetime.fromisoformat(payload['observed_at'])
         now = datetime.now(timezone.utc)
@@ -148,24 +142,11 @@ def run_worker_probe(collector, target, config, *, deadline_at=None):
         before = datetime.fromisoformat(inspection['observed_at'])
         if not before <= stamp <= now:
             raise RuntimeError('Missing, stale or future probe sample timestamp')
-        # The worker must be the same container instance (identity and start time)
-        # that owned the namespace when the socket attempt ran.
+        # The worker must still be the same running target after the socket attempt.
         after = call(collector.inspect_runtime, container_id=worker_id)
-        if (after['status'] != 'completed' or after.get('target') != inspection['target']
-                or after['data'].get('started_at') != inspection['data'].get('started_at')):
+        if (after['status'] != 'completed' or after['data']['status'] != 'running'
+                or after.get('target') != inspection['target']):
             raise RuntimeError('Worker changed or became unavailable during probe')
-        result['worker_state_after'] = {key: after['data'].get(key)
-                                        for key in ('status', 'started_at', 'finished_at', 'exit_code')}
-        if after['data']['status'] != 'running':
-            # A worker that stops releases its network endpoints, so the shared
-            # namespace no longer reflects its routes. Only a socket attempt that
-            # finished before the worker exited is evidence about that worker.
-            exited_at = _docker_time(after['data'].get('finished_at'))
-            if exited_at is None or exited_at <= stamp:
-                result.update(status='unavailable',
-                              error='Worker exited before the socket attempt completed; '
-                                    'namespace evidence is not attributable to the worker')
-                return result
         result.update(status='completed', observed_at=payload['observed_at'],
                       namespace='container:' + worker_id, helper_image=image.id,
                       data={'id': worker_id, 'name': inspection['target']['container_name'],

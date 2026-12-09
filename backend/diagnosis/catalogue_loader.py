@@ -75,15 +75,13 @@ class LoadedCatalogues:
 
 
 def load_catalogues(directory: str | Path = DEFAULT_CATALOGUE_DIR, *,
-                    research_mode: bool = False,
-                    probabilities_path: str | Path | None = None) -> LoadedCatalogues:
+                    research_mode: bool = False) -> LoadedCatalogues:
     """Load all three files without enabling any diagnostic execution.
 
     Requires explicit ``research_mode=True``. Production inference is intentionally
     unsupported in this phase, even if an input file claims calibration. Full
     catalogue/model provenance is retained in metadata; execution details stay out
-    of protected mathematical dataclasses. An optional probability artifact uses
-    the same schema and cross-file validation as the bundled model.
+    of protected mathematical dataclasses. Raises CatalogueError or PermissionError.
     """
     if type(research_mode) is not bool:
         raise CatalogueError('research_mode must be a boolean')
@@ -91,8 +89,7 @@ def load_catalogues(directory: str | Path = DEFAULT_CATALOGUE_DIR, *,
         base = Path(directory)
         knowledge = yaml.load((base / 'knowledge.yaml').read_text(), Loader=_UniqueSafeLoader)
         definitions = yaml.load((base / 'tests.yaml').read_text(), Loader=_UniqueSafeLoader)
-        model_path = base / 'probabilities.json' if probabilities_path is None else Path(probabilities_path)
-        model = json.loads(model_path.read_text(), object_pairs_hook=_unique_pairs)
+        model = json.loads((base / 'probabilities.json').read_text(), object_pairs_hook=_unique_pairs)
         documents = {'knowledge': knowledge, 'tests': definitions, 'model': model}
         for label, doc in documents.items():
             _mapping(doc, label)

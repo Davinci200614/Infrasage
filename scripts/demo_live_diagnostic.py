@@ -9,9 +9,10 @@ import sys
 if __package__ in (None, ''):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from backend.core.collector_manager import CollectorManager
+from backend.core.diagnostic_adapter import DiagnosticAdapter
 from backend.core.models import ExecutionStatus
 from backend.diagnosis.catalogue_loader import load_catalogues
-from lab.voting_app_diagnostics import CollectorManager, DiagnosticAdapter, VOTING_APP_CATALOGUE_DIR
 
 
 def main(argv=None):
@@ -25,7 +26,7 @@ def main(argv=None):
               if key in ('container_name', 'container_id') and value is not None}
     manager = None
     try:
-        loaded = load_catalogues(VOTING_APP_CATALOGUE_DIR, research_mode=True)
+        loaded = load_catalogues(research_mode=True)
         test = loaded.tests['redis_runtime_state']
         manager = CollectorManager(loaded)
         verification = manager.verify_runtime_binding(test, target)

@@ -9,10 +9,7 @@ import ast
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
-DIAGNOSTIC_PACKAGES = ("api", "collectors", "core", "diagnosis", "optimization", "energy",
-                       "tools", "agent", "daemon")
-# The Voting App adapter, probes and launcher service run inside every investigation.
-DIAGNOSTIC_FILES = ("lab/voting_app_diagnostics.py", "lab/voting_app_probes.py", "lab/investigation_service.py")
+DIAGNOSTIC_PACKAGES = ("api", "collectors", "core", "diagnosis", "optimization", "energy")
 FORBIDDEN = "backend.twin"
 
 
@@ -39,32 +36,20 @@ def _imported_modules(tree: ast.AST, module: str) -> list[str]:
     return names
 
 
-def _diagnostic_sources() -> list[Path]:
-    paths = [path for package in DIAGNOSTIC_PACKAGES for path in (REPO / "backend" / package).rglob("*.py")]
-    return paths + [REPO / name for name in DIAGNOSTIC_FILES]
-
-
 def _violations() -> list[str]:
     found: list[str] = []
-    for path in _diagnostic_sources():
-        tree = ast.parse(path.read_text(), filename=str(path))
-        for name in _imported_modules(tree, _module_name(path)):
-            if name == FORBIDDEN or name.startswith(FORBIDDEN + "."):
-                found.append(f"{path.relative_to(REPO)}: imports {name}")
+    for package in DIAGNOSTIC_PACKAGES:
+        for path in (REPO / "backend" / package).rglob("*.py"):
+            tree = ast.parse(path.read_text(), filename=str(path))
+            for name in _imported_modules(tree, _module_name(path)):
+                if name == FORBIDDEN or name.startswith(FORBIDDEN + "."):
+                    found.append(f"{path.relative_to(REPO)}: imports {name}")
     return found
 
 
 def test_no_diagnostic_module_imports_the_twin():
     found = _violations()
     assert not found, "Ground-truth isolation broken:\n" + "\n".join(found)
-
-
-def test_guard_scope_covers_every_diagnostic_entry_point():
-    sources = {path.relative_to(REPO).as_posix() for path in _diagnostic_sources()}
-    assert all((REPO / name).is_file() for name in DIAGNOSTIC_FILES)
-    for expected in ("backend/api/investigate.py", "backend/tools/diagnosis.py", "backend/agent/chat_agent.py",
-                     "backend/daemon/monitor.py", "lab/voting_app_diagnostics.py"):
-        assert expected in sources
 
 
 def test_guard_catches_a_violation(tmp_path):

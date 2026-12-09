@@ -5,40 +5,23 @@ ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 cd "$ROOT"
 usage() {
     cat <<'HELP'
-Usage: ./infrasage.sh [setup|start|investigate|watch|status|serve|help] [OPTIONS]
+Usage: ./infrasage.sh [setup|start|investigate|status|stop|help]
   setup        Install Python dependencies and build the Docker TCP probe image.
   start        Create/start the owned Voting App, verify a vote, then investigate.
   investigate  Run one investigation against the existing app, without restarting it.
-  watch        Read-only watchdog: investigate when an owned container fails.
   status       Show owned container states and Voting App URLs.
-  serve        Launch the prototype web console.
+  stop         Remove the owned Voting App containers, networks and volumes.
   help         Show this help.
-Options for start/investigate/watch:
-  --max-attempts N            Maximum diagnostic attempts (default 5).
-  --confidence-threshold P    Posterior required to diagnose, in (0, 1] (default 0.80).
-  --policy NAME               ratio (default), information_gain, weighted or fixed.
-Options for watch:
-  --interval S                Event window and fallback poll interval (default 5).
-  --cooldown S                Delay before an identical failure is re-investigated (default 30).
-  --once | --max-cycles N     Stop after one or N monitoring cycles.
-Options for serve:
-  --host HOST                HTTP bind address (default 127.0.0.1).
-  --port PORT                HTTP port (default 8000).
 Default: start. Requires Python 3.12+, Docker Engine and Docker Compose v2.
 HELP
 }
+if (( $# > 1 )); then usage >&2; exit 2; fi
 ACTION="${1:-start}"
 case "$ACTION" in
     help|-h|--help) usage; exit 0 ;;
-    start|investigate|watch|serve) ;;
-    setup|status) if (( $# > 1 )); then usage >&2; exit 2; fi ;;
+    setup|start|investigate|status|stop) ;;
     *) usage >&2; exit 2 ;;
 esac
-OPTIONS=("${@:2}")
-if [[ "$ACTION" == serve ]]; then
-    [[ -x .venv/bin/python ]] || { echo 'Install requirements.txt into .venv first.' >&2; exit 1; }
-    exec .venv/bin/python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000 "${OPTIONS[@]}"
-fi
 command -v docker >/dev/null || { echo 'Install Docker Engine and Docker Compose v2 first.' >&2; exit 1; }
 docker info >/dev/null || { echo 'Docker is unavailable. Start Docker and check your Docker permissions.' >&2; exit 1; }
 if [[ "$ACTION" == setup ]]; then
@@ -62,7 +45,4 @@ if [[ "$ACTION" == start ]]; then
         .venv/bin/python scripts/setup_voting_app_lab.py --create
     fi
 fi
-if [[ "$ACTION" == watch ]]; then
-    exec .venv/bin/python scripts/watch_voting_app.py "${OPTIONS[@]}"
-fi
-exec .venv/bin/python scripts/launch_voting_app.py "$ACTION" "${OPTIONS[@]}"
+exec .venv/bin/python scripts/launch_voting_app.py "$ACTION"

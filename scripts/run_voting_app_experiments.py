@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def investigate_via_launcher(redis_id, worker_id, redis_ip):
     """Exercise the public entry point; do not pass the pre-fault endpoint to it."""
     completed = subprocess.run([str(ROOT / 'infrasage.sh'), 'investigate'],
-                               cwd=ROOT, text=True, capture_output=True, timeout=90)
+                               cwd=ROOT, text=True, capture_output=True, timeout=45)
     if completed.returncode:
         raise RuntimeError('Public launcher failed: ' + completed.stderr.strip())
     payload = json.loads(completed.stdout[completed.stdout.index('{'):])
@@ -35,15 +35,12 @@ def main(argv=None):
     p.add_argument('--scenario',choices=[*SCENARIOS,'all'],default='healthy')
     p.add_argument('--allow-fault-injection',action='store_true')
     p.add_argument('--restore-only',action='store_true',help='Restore only the manifest-owned lab and verify a full vote')
-    p.add_argument('--output',type=Path,default=Path('experiments/data/phaseB'))
-    p.add_argument('--repeat',type=int,default=1,help='Runs per scenario (rounds cycle through every scenario)')
+    p.add_argument('--output',type=Path,default=Path('experiments/data/phase2c'))
     p.add_argument('--via-launcher', action='store_true',
                    help='Test ./infrasage.sh investigate rather than calling the engine directly')
     args=p.parse_args(argv)
     if args.via_launcher and args.manifest.resolve() != ROOT / 'lab/voting-app-manifest.json':
         p.error('--via-launcher uses the default lab manifest only')
-    if not 1<=args.repeat<=50:
-        p.error('--repeat must be between 1 and 50')
     if (args.scenario!='healthy' or args.restore_only) and not args.allow_fault_injection:
         p.error('Fault injection/restoration requires --allow-fault-injection')
     client=docker.from_env(timeout=10)
@@ -62,12 +59,9 @@ def main(argv=None):
             before=lab.snapshot()
             print(json.dumps(lab.restore(before,restart_worker=True),indent=2,default=str))
             return 0
-        scenarios=list(SCENARIOS) if args.scenario=='all' else [args.scenario]
-        # Interleave rounds so slow drift (host load, image caches) spreads across scenarios.
-        for round_index,scenario in ((r,s) for r in range(args.repeat) for s in scenarios):
+        for scenario in SCENARIOS if args.scenario=='all' else [args.scenario]:
             result=lab.run_scenario(scenario,allow_fault_injection=args.allow_fault_injection)
-            print(json.dumps({'round':round_index+1,'scenario':scenario,'artifact':result['artifact_path'],
-                              'evaluation':result.get('evaluation'),
+            print(json.dumps({'scenario':scenario,'artifact':result['artifact_path'],'evaluation':result.get('evaluation'),
                               'experiment_error':result.get('experiment_error'),
                               'restoration_success':result['restoration']['success'],
                               'restoration_error':result['restoration'].get('error')},indent=2),flush=True)

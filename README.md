@@ -64,6 +64,9 @@ read-only diagnostics. Chat supports the offline commands `status`,
 `trace`, `incidents`, `incident`, and `explain [hypothesis]`.
 
 The chat agent uses 15 read-only tools. None of them changes lab state.
+With `INFRASAGE_AGENT_TWIN_VALIDATION=1` in `.env`, it also gets `validate_in_twin`, which
+reproduces a suspected cause in a disposable sandbox copy (never the real lab) and
+reports whether the sandbox shows the same probe pattern.
 
 | Layer | Tool | Returns |
 | --- | --- | --- |

@@ -71,7 +71,7 @@ The adapter binds these probes at runtime, so the catalogue keeps
 | `backend/optimization/` | Planner that picks the next probe. |
 | `backend/collectors/` | Reusable Docker, TCP and Netdata collection code. |
 | `lab/` | The Voting App: Compose file, fault scenarios, adapter and probes. |
-| `backend/tools/` | The 15 read-only tools the agent uses. |
+| `backend/tools/` | The 15 read-only tools the agent uses, plus the opt-in sandbox tool `validate_in_twin`. |
 | `backend/agent/` | The chat agent and its evaluation. |
 | `backend/api/`, `backend/main.py` | FastAPI server and the web console. |
 | `backend/daemon/` | The watchdog that investigates failures without being asked. |

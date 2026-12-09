@@ -119,6 +119,12 @@ observed pattern." That is new evidence, gathered without touching production.
   likelihood update as if it were an independent probe.
 - The engine must still abstain when no candidate matches.
 
+**On agent request (2026-12-09).** The agent's opt-in `validate_in_twin` tool runs
+`backend.twin.agent_validation` in a separate process to validate one or two named
+causes, including a confident diagnosis, not only an abstention. Live smoke:
+`redis_process_stopped` diagnosed at 0.9623 on the demo lab was reproduced in a
+sandbox in 55.6 s (`confirmed`, no differing probes).
+
 **Built.** `backend/twin/confirmation.py` runs one fresh sandbox per suspect,
 with a warm-up vote, and compares the probe pattern.
 `scripts/confirm_sandbox.py` requires `--allow-fault-injection`.

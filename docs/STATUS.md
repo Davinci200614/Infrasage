@@ -2,6 +2,43 @@
 
 Open work and the next step live in `docs/INTEGRATION_GAPS.md`.
 
+**Agent twin validation, live — 2026-12-09 (measured):**
+`scripts/agent_validation_smoke.py --scenario redis_stopped` on the demo lab, with the
+configured LLM. The agent chose list_services, get_recent_events, inspect_service (×2),
+get_logs, run_investigation (DIAGNOSED `redis_process_stopped` 0.9623, runner-up
+`worker_redis_endpoint_wrong` 0.0146), assess_investigation (accept, margin 0.9477)
+and validate_in_twin: `confirmed`, reproduced in a sandbox in 55.6 s with no
+differing probes. The reply kept the sandbox evidence separate from the posterior and
+named the 12 skipped probes as collection gaps. The demo lab was restored with a
+verified baseline vote; no sandbox was left.
+
+**Evaluation campaign — 2026-12-09 (6 runs, seed 301, measured):**
+`run_sandbox_calibration.py --start-seed 301 --count 1`: 6/6 runs valid, evaluation
+split, launcher stopping, one fresh sandbox each. Frozen verdicts:
+
+| Fault | Decision | Top posterior | Result |
+| --- | --- | --- | --- |
+| `redis_process_stopped` | `redis_process_stopped` | 0.962 | correct |
+| `postgres_unavailable` | `postgres_process_stopped` | 0.944 | correct |
+| `worker_process_stopped` | `worker_process_stopped` | 0.865 | correct |
+| `redis_network_unreachable` | `worker_redis_network_failure` | 0.882 | correct |
+| `connectivity_or_endpoint` | HEALTHY (`no_fault`) | 0.815 | missed; latent by design |
+| `other_unknown` (worker SIGSTOP) | HEALTHY (`no_fault`) | 0.815 | **missed** |
+
+`scripts/score_held_out.py` on these 6 traces: bundled model 4/5 fault runs correct
+(0.80), unknown-control false positive 1/1; the engineering prior diagnoses 1/5 and
+abstains on the rest. The twin-fitted model was not scored here (it lives under
+`experiments/data/`, outside this session's read scope).
+
+**Finding: the planner never reaches the silent-failure probes in launcher mode.**
+Both misses ran 7 probes and stopped at HEALTHY 0.815 without selecting
+`worker_process_state` or `worker_redis_endpoint`, the two probes that see a frozen
+worker and a wrong endpoint. They work when run (exhaustive and smoke checks).
+
+**Agent evaluation on the new runs:** the 6 runs exported as scenarios scored 5/6 with
+`deepseek/deepseek-v4.1-flash-1017`; the failure quoted one number (2.825) absent from
+tool output. The stale 15-scenario set scored 11/15.
+
 **Adaptive-loop hardening — 2026-12-09 (code and tests; no live action):**
 On `feat/adaptive-hardening`. All offline; 897 tests pass.
 

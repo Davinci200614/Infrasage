@@ -80,7 +80,7 @@ HTML files.
 | Diagnosis engine (Core, planner) | 9/10 | Pure and tested. Open-world abstention, and resumed rounds give the same posterior as one run (tested, closed and open world). |
 | Probes on this lab | 8.5/10 | 19 probes; frozen worker and wrong endpoint visible. No signal for a stalled (running, not consuming) worker. |
 | Calibration | 7/10 | 90 demo-lab runs plus a 30-run sandbox fit (not promoted). Host-pressure, Postgres-saturation, endpoint and `frozen` rows are estimates. |
-| LLM toolkit and agent | 8.5/10 | 15 read-only tools. `assess_investigation` makes the critique deterministic; rounds record their assessment and every chat is traced. Twin validation is not in the loop yet. |
+| LLM toolkit and agent | 9/10 | 15 read-only tools plus the opt-in sandbox tool `validate_in_twin`. Deterministic critique, twin validation in the loop (live: confirmed in 55.6 s), every round and chat traced. 5/6 on fresh twin scenarios. |
 | Web console | 8/10 | Live timelines, names from the API. No login. |
 | Safety guardrails | 8.5/10 | Injector limited to the twin lab and sandboxes; one live action at a time across all entry points. |
 | Watchdog | 6.5/10 | Works, but has only been tested against the demo lab. |
@@ -89,15 +89,15 @@ HTML files.
 
 ## Recommended next steps
 
-1. **Twin validation in the agent loop.** A pending, human-approved validation job
-   that runs T2 on a diagnosed or abstained result and returns labelled evidence.
-   It needs a contract decision, because it injects faults (in a sandbox).
-2. **Evaluation-split campaign** (6 sandbox runs, explicit approval): transfer
-   number, twin-model decision and fresh agent fixtures.
+1. **HEALTHY before the silent-failure probes.** The evaluation campaign missed a
+   frozen worker and a wrong endpoint because the planner stops at HEALTHY 0.815
+   before selecting `worker_process_state` and `worker_redis_endpoint`.
+2. **Decide the twin-fitted model** with the new evaluation runs.
 3. **A second application** behind its own descriptor and adapter, to prove the
    generality claim.
 4. Fire one live watchdog incident.
 
 Done since the first review: names from one adapter descriptor, frozen-worker
 detection, the sandbox calibration campaign, `assess_investigation`, resume
-equivalence, the injector allowlist and the shared live-action lock.
+equivalence, the injector allowlist, the shared live-action lock, twin validation in
+the agent loop (opt-in, sandbox-only) and the evaluation campaign.

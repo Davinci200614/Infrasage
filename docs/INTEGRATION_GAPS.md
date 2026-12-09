@@ -4,7 +4,20 @@ This file lists what still separates the twin, the model, the chatbot and the
 watchdog from one integrated product. Nothing here blocks the current
 prototype. The order is by value for the next step.
 
-## 1. One campaign of 6 runs closes three gaps
+## 0. HEALTHY is declared before the silent-failure probes run (new, highest value)
+
+**What.** In launcher mode the planner reaches `no_fault` 0.815 after 7 probes and
+stops, without selecting `worker_process_state` or `worker_redis_endpoint`. A frozen
+worker and a wrong endpoint are then reported HEALTHY (evaluation runs, seed 301).
+
+**Options.** Have `assess_investigation` recommend a refine before accepting HEALTHY
+while an unused live probe could refute `no_fault`; or raise the HEALTHY threshold;
+or give those probes a planner bonus. The first keeps the engine unchanged and fits
+the agent loop.
+
+**Blocks shipping.** No, but it is the largest remaining accuracy gap.
+
+## 1. One campaign of 6 runs closes three gaps (done 2026-12-09, see STATUS.md)
 
 **What.** Run 6 faults on the matched sandbox with odd seeds, one fresh sandbox
 per run. The evaluation split stops like the launcher and stores a verdict.
@@ -172,13 +185,15 @@ belong in a release artifact.
 
 | Item | State |
 | --- | --- |
+| Evaluation campaign (gap 1) | 6/6 valid; bundled model 4/5 faults correct; agent 5/6 on fresh scenarios |
+| Twin validation in the agent loop | `validate_in_twin`, opt-in; live smoke confirmed `redis_process_stopped` in 55.6 s |
 | Agent critique | `assess_investigation`: deterministic margin, contradictions, next probes and action |
 | Resume equivalence | Same posterior in one run or across rounds, open world included |
 | Injector scope | Only `infrasage-lab` and `infrasage-sbx-<id>` |
 | Live-action lock | One investigation or probe at a time, every entry point |
 | Application names | One adapter descriptor; guard test against literals |
 | Bound probes | 19, `worker_redis_endpoint` added this session |
-| Tests | 897 pass |
+| Tests | 929 pass |
 | Catalogue validation | passes |
 | Sandbox calibration | 30 valid runs, 25 traces |
 | T1 healthy parity | 19/19 |

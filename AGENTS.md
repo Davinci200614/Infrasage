@@ -63,7 +63,8 @@ with a Docker Voting App lab adapter. The supported launcher is
 
 ### Tools and watchdog
 
-- `backend/tools/` exposes 15 read-only, Pydantic-validated LLM tools;
+- `backend/tools/` exposes 15 read-only, Pydantic-validated LLM tools plus one
+  opt-in sandbox action tool, `validate_in_twin`. No tool changes the real lab.
   `registry.dispatch()` returns failures as data with `warnings`.
   Application names come only from the adapter descriptor
   `lab/voting_app_descriptor.py` (`VOTING_APP`): services and UI services from
@@ -71,8 +72,20 @@ with a Docker Voting App lab adapter. The supported launcher is
   default probes. Tool schemas, tool descriptions, the agent prompt, the offline
   router and the console (`GET /api/adapter`) read it. Do not add a second list;
   `tests/test_adapter_descriptor.py` fails on new name literals there.
-  `run_investigation` and `run_probe` share one process-wide lock, so only one
-  live action runs at a time; a busy call returns failure data.
+  `run_investigation`, `run_probe` and `validate_in_twin` share one
+  process-wide lock, so only one live action runs at a time; a busy call
+  returns failure data.
+  - The sandbox action layer (`twin_validation.py`: `validate_in_twin`) exists
+    only when the operator sets `INFRASAGE_AGENT_TWIN_VALIDATION=1` (process
+    environment or `.env`); otherwise the model never sees it and dispatch
+    refuses it. That setting is the standing explicit request for sandbox fault
+    injection. It injects catalogued faults only into disposable `infrasage-sbx-*`
+    copies, through `python -m backend.twin.agent_validation` in a separate
+    process, so no diagnostic module imports `backend.twin`. The report carries
+    only the hypotheses the agent named and probe outcomes, is labelled
+    `sandbox_validation`, and never enters the likelihood update. It returns
+    `confirmed`, `refuted` (with `differing_probes`), `not_testable` or
+    `inconclusive`.
   - The evidence layer (`evidence.py`: `list_services`, `inspect_service`,
     `get_logs`, `get_recent_events`, `test_connectivity`, `explain_path`,
     `get_config_diff`) returns bounded, redacted facts. It never feeds likelihood
@@ -96,8 +109,12 @@ with a Docker Voting App lab adapter. The supported launcher is
   `run_investigation` reads the decision, the leaders, `failed_checks` and
   `skipped_checks`, calls `assess_investigation`, then accepts, refines,
   broadens (evidence tools) or abstains. A refine calls
-  `run_investigation(resume_from=<id>, include_tests=[...])`. One message allows
-  at most 3 rounds, 24 probes and 120 seconds.
+  `run_investigation(resume_from=<id>, include_tests=[...])`. When the sandbox
+  tool is enabled, the agent validates an accepted fault diagnosis, or an
+  abstention narrowed to one or two suspects, with `validate_in_twin`; a refuted
+  validation leads to a refine on `differing_probes`. One message allows at
+  most 3 rounds, 24 probes, 1 validation and 120 seconds of investigation time;
+  sandbox time is not counted, and no message exceeds 900 seconds.
   - `InvestigationRequest.excluded_tests` and `excluded_groups` keep a resumed
     round on the stored posterior, and `open_world_prior` (the catalogue prior)
     keeps the open-world re-open identical across rounds: resuming gives the
@@ -158,7 +175,12 @@ with a Docker Voting App lab adapter. The supported launcher is
   the probe pattern with the real one. The evidence is labelled and never
   enters the likelihood update. A suspect with no catalogued fault is reported,
   not guessed. `scripts/confirm_sandbox.py` runs it and requires
-  `--allow-fault-injection`.
+  `--allow-fault-injection`. `confirm(hypotheses=[...])` validates named causes,
+  including a diagnosed leader; `backend/twin/agent_validation.py` is the
+  JSON-over-stdout entry point the agent tool uses.
+  `scripts/agent_validation_smoke.py --allow-fault-injection` breaks the demo
+  lab once, lets the agent investigate and validate, then restores it.
+  `scripts/score_held_out.py` scores fixed models on held-out traces.
 - The twin reaches diagnosis only through `backend/api/investigate.py`
   (`investigate(LabTarget, energy_client=None, *, exhaustive=False)`). That
   bridge resolves the five services by Compose labels and runs the same
@@ -296,7 +318,7 @@ git diff --check
 ```
 
 Both pytest invocations must collect the same suite and pass. The prototype
-suite includes 897 tests (including the twin). The Core search must return zero matches
+suite includes 929 tests (including the twin). The Core search must return zero matches
 (`rg` exit status 1). Catalogue validation and the whitespace check must pass.
 When generating a model, validate it with
 `python3 scripts/validate_catalogues.py --probabilities PATH`.

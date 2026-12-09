@@ -243,6 +243,17 @@ def test_generated_twin_success_and_failure_records_validate(tmp_path, monkeypat
                         format_checker=jsonschema.FormatChecker())
 
 
+def test_run_record_schema_accepts_every_catalogue_outcome():
+    import yaml
+
+    root = Path(__file__).resolve().parents[1]
+    schema = json.loads((root / 'experiments/schema/run_record.schema.json').read_text())
+    enum = schema['properties']['diagnosis']['properties']['tests']['items']['properties']['outcome']['enum']
+    catalogue = yaml.safe_load((root / 'backend/diagnosis/catalogues/tests.yaml').read_text())['tests']
+    outcomes = {outcome for test in catalogue.values() for outcome in test.get('outcomes') or []}
+    assert outcomes - set(enum) == set()
+
+
 # --- twin runs feed the single estimator -------------------------------------------------------
 
 def _twin_run(runs, run_id, *, label='redis_process_stopped', outcome='stopped', split='calibration',

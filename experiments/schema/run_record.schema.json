@@ -58,7 +58,8 @@
     "environment": {
       "type": "string",
       "enum": [
-        "voting-app-v0.1"
+        "voting-app-v0.1",
+        "voting-app-sandbox-v1"
       ],
       "description": "Target environment identifier"
     },
@@ -225,7 +226,16 @@
                   "inconsistent",
                   "redis_error",
                   "postgres_error",
-                  "other_error"
+                  "other_error",
+                  "dns_error",
+                  "network_unreachable",
+                  "attached",
+                  "redis_tier_detached",
+                  "db_tier_detached",
+                  "frozen",
+                  "clean_stop",
+                  "crashed",
+                  "oom_killed"
                 ],
                 "description": "Normalized diagnostic outcome"
               },

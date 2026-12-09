@@ -77,13 +77,13 @@ _SPECS = (
         ConfigDiffArgs, get_config_diff, 'evidence'),
     # Inference layer: catalogued probes and Bayesian ranking.
     ToolSpec('run_probe', (
-        'Execute one catalogued Bayesian probe once (17 live probes): runtime state, Redis PING, pg_isready, '
+        'Execute one catalogued Bayesian probe once (18 live probes): runtime state, Redis PING, pg_isready, '
         'TCP reachability between services, vote/result HTTP, worker network attachment, exit reason and log '
         'signature, and host CPU, memory and disk pressure. Returns the observation and the single-probe '
         'posterior; not a diagnosis.'),
         RunProbeArgs, run_probe, 'inference'),
     ToolSpec('run_investigation', (
-        'Bayesian ranking over 16 catalogued hypotheses (15 faults plus no_fault) using 17 live probes that '
+        'Bayesian ranking over 16 catalogued hypotheses (15 faults plus no_fault) using 18 live probes that '
         'cover all five services and the host. Returns HEALTHY when no_fault reaches the threshold, DIAGNOSED '
         'with a fault hypothesis when it does, otherwise ABSTAIN (insufficient evidence). Research model '
         'calibrated on 90 Voting App fault-injection runs; host-pressure, wrong-endpoint and Postgres-saturation '

@@ -259,6 +259,6 @@ def test_experiment_investigation_binds_every_probe_and_never_stops_early(manife
     config,stopping=seen['config'],seen['stopping']
     assert set(config.probe_context.containers)=={'redis','worker','db','vote','result'}
     assert config.probe_context.endpoints['redis']==('172.20.0.3',6379)
-    assert len(config.test_ids)==17
-    assert stopping.confidence_threshold==1.0 and stopping.max_tests==17
+    assert len(config.test_ids)==18
+    assert stopping.confidence_threshold==1.0 and stopping.max_tests==18
     assert stopping.minimum_information_gain_bits==0.0

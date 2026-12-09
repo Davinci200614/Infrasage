@@ -249,6 +249,7 @@ def test_catalogue_vocabularies_cover_probe_outcomes():
         'vote_to_redis_connectivity': set(probes.TCP_EXTENDED),
         'result_postgres_connectivity': set(probes.TCP_EXTENDED),
         'worker_network_attachment': {'attached', 'redis_tier_detached', 'db_tier_detached'},
+        'worker_process_state': {'running', 'frozen', 'stopped', 'restarting'},
         'worker_exit_reason': {'running', 'clean_stop', 'crashed', 'oom_killed'},
         'worker_error_signature': {'none', 'redis_error', 'postgres_error', 'other_error'},
     }
@@ -258,6 +259,39 @@ def test_catalogue_vocabularies_cover_probe_outcomes():
         assert outcomes <= set(loaded.tests[test_id].outcomes), test_id
     groups = [loaded.test_metadata[test_id]['evidence_group'] for test_id in EXTENDED_PROBES]
     assert len(groups) == len(set(groups))
+
+
+def test_worker_process_state_distinguishes_frozen_from_running(lab):
+    containers, collector, context = lab
+    containers['worker'].exec_reply = SimpleNamespace(
+        exit_code=0, output=b'Name:\tdotnet\nState:\tT (stopped)\n')
+    frozen = run('worker_process_state', collector, context)
+    assert frozen['status'] == 'completed'
+    assert frozen['data']['outcome'] == 'frozen'
+    containers['worker'].exec_reply = SimpleNamespace(
+        exit_code=0, output=b'Name:\tdotnet\nState:\tS (sleeping)\n')
+    running = run('worker_process_state', collector, context)
+    assert running['data']['outcome'] == 'running'
+
+
+def test_worker_process_state_reports_stopped_without_exec(lab):
+    containers, collector, context = lab
+    containers['worker'].status = 'exited'
+    result = run('worker_process_state', collector, context)
+    assert result['data']['outcome'] == 'stopped'
+    assert not any(call[0] == 'exec_run' for call in containers['worker'].calls)
+
+
+def test_worker_process_state_keeps_a_failed_read_out_of_the_update(lab):
+    containers, collector, context = lab
+    containers['worker'].exec_reply = SimpleNamespace(exit_code=1, output=b'')
+    result = run('worker_process_state', collector, context)
+    assert result['status'] == 'failed' and result['data'] is None
+
+
+def test_worker_process_state_is_a_live_probe():
+    assert EXTENDED_PROBES['worker_process_state'].service == 'worker'
+    assert 'worker_process_state' in probes.LIVE_PROBES
 
 
 def test_http_request_errors_remain_acquisition_failures(lab, monkeypatch):

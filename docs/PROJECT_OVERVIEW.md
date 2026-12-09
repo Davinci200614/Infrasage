@@ -20,7 +20,7 @@ For how much of the project is tied to this application, and capability ratings,
 
 1. **Catalogue.** `backend/diagnosis/catalogues/` holds the model:
    - `knowledge.yaml`: 16 hypotheses (15 faults plus `no_fault`);
-   - `tests.yaml`: 22 tests, 17 of them runtime-bound probes. `availability.live`
+   - `tests.yaml`: 23 tests, 18 of them runtime-bound probes. `availability.live`
      stays false because the adapter binds these probes at runtime;
    - `probabilities.json`: for each test and each hypothesis, how likely every outcome
      is. It was calibrated on 90 fault-injection runs.
@@ -48,7 +48,7 @@ For how much of the project is tied to this application, and capability ratings,
 | Host | `host_cpu_saturation`, `host_memory_pressure`, `host_disk_pressure` |
 | Other | `other_unknown`, `no_fault` (healthy) |
 
-### The 17 runtime-bound probes
+### The 18 runtime-bound probes
 
 The adapter binds these probes at runtime, so the catalogue keeps
 `availability.live: false` for them.
@@ -57,7 +57,7 @@ The adapter binds these probes at runtime, so the catalogue keeps
 |---|---|
 | Redis | `redis_runtime_state`, `redis_service_health` (PING) |
 | Postgres | `postgres_runtime_state`, `postgres_service_health` (`pg_isready`) |
-| Worker | `worker_runtime_state`, `worker_network_attachment`, `worker_exit_reason`, `worker_error_signature` |
+| Worker | `worker_process_state` (PID 1, so SIGSTOP is visible), `worker_network_attachment`, `worker_exit_reason`, `worker_error_signature` |
 | Connections | `worker_redis_connectivity`, `worker_postgres_connectivity`, `vote_to_redis_connectivity`, `result_postgres_connectivity` |
 | Web front ends | `vote_http_check`, `result_http_check` |
 | Host | `host_cpu_pressure`, `host_memory_pressure`, `host_disk_pressure` |
@@ -169,7 +169,7 @@ The tools fall into two layers:
 
 | Tool | Arguments | What it returns | When the agent uses it |
 |---|---|---|---|
-| `run_probe` | `probe_name` (one of the 17 probes); `target_service` (optional; must match the probe) | One probe's observation and the probabilities after that single probe. Not a diagnosis. | To check one catalogued signal. |
+| `run_probe` | `probe_name` (one of the 18 probes); `target_service` (optional; must match the probe) | One probe's observation and the probabilities after that single probe. Not a diagnosis. | To check one catalogued signal. |
 | `run_investigation` | `policy` (`ratio` by default); `confidence_threshold` (default 0.80); `max_attempts` (default 8, at most 20); `resume_from` and `include_tests` to continue | The full Bayesian investigation: **HEALTHY**, **DIAGNOSED** with a cause, or **ABSTAIN**, the probability of every hypothesis, and an `investigation_id`. | When the agent needs a diagnosis, or a second round that separates two close leaders. At most 3 rounds per message. |
 | `get_investigation` | `investigation_id` (omit for the latest) | The step-by-step trace: each probe, its outcome, the leading hypothesis after it, and the skipped or failed checks. | To explain how a verdict was reached. |
 | `list_incidents` | `limit` (default 10, at most 50) | Incidents recorded by the watchdog, newest first: when, what degraded, and the automatic verdict. | To see what happened while nobody was watching. |
@@ -280,7 +280,7 @@ so do not use them to change lab state. Fault injection stays in
 
 ## Current status
 
-- **Works on this lab:** the engine, 17 probes, the calibrated model (90/90 on held-out
+- **Works on this lab:** the engine, 18 probes, the calibrated model (90/90 on held-out
   runs, 18/18 live), the HEALTHY verdict, the 14 tools, the chat agent (9/9 on its
   evaluation), the console and the watchdog.
 - **Known gaps:**

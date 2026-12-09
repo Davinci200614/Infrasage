@@ -140,6 +140,48 @@ def exit_reason(test_id, service):
     return run
 
 
+def process_state(test_id, service):
+    """running, frozen (SIGSTOP), stopped or restarting. Docker state cannot see SIGSTOP."""
+    def run(collector, context, deadline_at):
+        started = time.monotonic()
+        inspection = _inspect(collector, context.containers[service])
+        if inspection.get('status') != 'completed':
+            return _not_completed(test_id, inspection, started)
+        status = inspection['data']['status']
+        if status in ('exited', 'dead', 'stopped'):
+            return _completed(test_id, inspection, 'stopped', started)
+        if status == 'restarting':
+            return _completed(test_id, inspection, 'restarting', started)
+        if status == 'paused':
+            return _completed(test_id, inspection, 'frozen', started, process_state='paused')
+        if status != 'running':
+            return _record(test_id, 'docker', 'unavailable', target=inspection['target'],
+                           error=f'No process-state mapping for {status}', started=started)
+        container = collector.client.containers.get(context.containers[service])
+        try:
+            reply = container.exec_run(['cat', '/proc/1/status'])
+        except Exception as error:
+            return _record(test_id, 'docker', 'failed', target=inspection['target'],
+                           error=f'Cannot read PID 1 state: {error}', started=started)
+        if reply.exit_code != 0:
+            return _record(test_id, 'docker', 'failed', target=inspection['target'],
+                           error=f'Cannot read PID 1 state: exit {reply.exit_code}', started=started)
+        output = reply.output.decode('utf-8', errors='replace')
+        state = next((line.split(':', 1)[1].strip() for line in output.splitlines()
+                      if line.startswith('State:')), None)
+        if state is None:
+            return _record(test_id, 'docker', 'failed', target=inspection['target'],
+                           error='PID 1 status has no State line', started=started)
+        after = _inspect(collector, context.containers[service])
+        if (after.get('status') != 'completed' or after['data']['status'] != 'running'
+                or after['data']['started_at'] != inspection['data']['started_at']):
+            return _record(test_id, 'docker', 'failed', target=inspection['target'],
+                           error='Worker changed or stopped during the process-state read', started=started)
+        outcome = 'frozen' if state.startswith(('T', 't')) else 'running'
+        return _completed(test_id, inspection, outcome, started, process_state=state)
+    return run
+
+
 def network_attachment(test_id, service):
     """attached, or which owned tier the service is detached from (survives container exit)."""
     def run(collector, context, deadline_at):
@@ -329,6 +371,8 @@ EXTENDED_PROBES: dict[str, ProbeSpec] = {
                                               tcp_between('result_postgres_connectivity', 'result', 'db'), 'db'),
     'vote_http_check': ProbeSpec('vote', 'http', 3.0, http_health('vote_http_check', 'vote')),
     'result_http_check': ProbeSpec('result', 'http', 3.0, http_health('result_http_check', 'result')),
+    'worker_process_state': ProbeSpec('worker', 'docker', 2.0,
+                                      process_state('worker_process_state', 'worker')),
     'worker_error_signature': ProbeSpec('worker', 'docker', 3.0, log_signature('worker_error_signature', 'worker')),
     'worker_network_attachment': ProbeSpec('worker', 'docker', 3.0,
                                            network_attachment('worker_network_attachment', 'worker')),

@@ -21,7 +21,8 @@
     "Phase B probe rows (TCP dns_error/network_unreachable columns, worker_network_attachment, worker_exit_reason) are synthetic engineering estimates pending fault-injection calibration.",
     "Calibration scope: Voting App lab only (one host, pinned images), 90 fault-injection runs over 9 scenarios. Rows fitted for: no_fault, postgres_process_stopped, redis_process_stopped, redis_service_degraded, result_frontend_unavailable, vote_frontend_unavailable, worker_postgres_network_failure, worker_process_stopped, worker_redis_network_failure. Rows still engineering estimates: host_cpu_saturation, host_disk_pressure, host_memory_pressure, other_unknown, postgres_connection_saturation, worker_postgres_endpoint_wrong, worker_redis_endpoint_wrong.",
     "Fitted rows use a Dirichlet prior of 5 pseudo-runs shaped as probabilities.prior.json plus alpha=0.1, so outcomes unseen in training keep a share of the engineering estimate.",
-    "alpha and prior strength were selected on the same 3-fold cross-validation used to report accuracy; a fresh run set gives an unbiased check."
+    "alpha and prior strength were selected on the same 3-fold cross-validation used to report accuracy; a fresh run set gives an unbiased check.",
+    "worker_process_state rows are engineering estimates added 2026-12-09. The frozen outcome is not measured on the demo lab."
   ],
   "source_dataset": "experiments/data/phaseB",
   "training_counts": {
@@ -3211,6 +3212,104 @@
         "clean_stop": 0.012987012987012988,
         "crashed": 0.011363636363636362,
         "oom_killed": 0.008116883116883116
+      }
+    },
+    "worker_process_state": {
+      "redis_process_stopped": {
+        "running": 0.32835,
+        "frozen": 0.005,
+        "stopped": 0.32835,
+        "restarting": 0.3383
+      },
+      "redis_service_degraded": {
+        "running": 0.32835,
+        "frozen": 0.005,
+        "stopped": 0.32835,
+        "restarting": 0.3383
+      },
+      "worker_process_stopped": {
+        "running": 0.32835,
+        "frozen": 0.005,
+        "stopped": 0.32835,
+        "restarting": 0.3383
+      },
+      "postgres_process_stopped": {
+        "running": 0.32835,
+        "frozen": 0.005,
+        "stopped": 0.32835,
+        "restarting": 0.3383
+      },
+      "postgres_connection_saturation": {
+        "running": 0.32835,
+        "frozen": 0.005,
+        "stopped": 0.32835,
+        "restarting": 0.3383
+      },
+      "worker_redis_network_failure": {
+        "running": 0.32835,
+        "frozen": 0.005,
+        "stopped": 0.32835,
+        "restarting": 0.3383
+      },
+      "worker_postgres_network_failure": {
+        "running": 0.32835,
+        "frozen": 0.005,
+        "stopped": 0.32835,
+        "restarting": 0.3383
+      },
+      "worker_redis_endpoint_wrong": {
+        "running": 0.32835,
+        "frozen": 0.005,
+        "stopped": 0.32835,
+        "restarting": 0.3383
+      },
+      "worker_postgres_endpoint_wrong": {
+        "running": 0.32835,
+        "frozen": 0.005,
+        "stopped": 0.32835,
+        "restarting": 0.3383
+      },
+      "host_cpu_saturation": {
+        "running": 0.32835,
+        "frozen": 0.005,
+        "stopped": 0.32835,
+        "restarting": 0.3383
+      },
+      "host_memory_pressure": {
+        "running": 0.32835,
+        "frozen": 0.005,
+        "stopped": 0.32835,
+        "restarting": 0.3383
+      },
+      "host_disk_pressure": {
+        "running": 0.32835,
+        "frozen": 0.005,
+        "stopped": 0.32835,
+        "restarting": 0.3383
+      },
+      "vote_frontend_unavailable": {
+        "running": 0.32835,
+        "frozen": 0.005,
+        "stopped": 0.32835,
+        "restarting": 0.3383
+      },
+      "result_frontend_unavailable": {
+        "running": 0.32835,
+        "frozen": 0.005,
+        "stopped": 0.32835,
+        "restarting": 0.3383
+      },
+      "other_unknown": {
+        "running": 0.066,
+        "frozen": 0.8,
+        "stopped": 0.066,
+        "restarting": 0.068
+      },
+      "no_fault": {
+        "running": 0.32835,
+        "frozen": 0.005,
+        "stopped": 0.32835,
+        "restarting": 0.3383
       }
     }
   },

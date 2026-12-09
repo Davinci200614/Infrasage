@@ -1,8 +1,20 @@
 # Integration status — 2026-12-09
 
+**Worker process-state probe — 2026-12-09 (code, tests and healthy live check):**
+`worker_process_state` reads PID 1 state, so a `SIGSTOP`ped worker is visible
+where Docker state still says `running`. The outcomes are `running`, `frozen`,
+`stopped` and `restarting`. It runs alongside `worker_runtime_state` with its
+own evidence group. The running, stopped and restarting rows are deliberately
+neutral, so the only evidence is the frozen outcome. The `frozen` rows are
+engineering estimates (0.80 for `other_unknown`, 0.005 elsewhere); calibration
+is pending.
+
+Live healthy check: the demo lab returns `worker_process_state = running`, both
+worker-state probes run, and `other_unknown` stays near zero.
+
 **Agent names from the adapter — 2026-12-09 (done):**
 `backend/tools/schemas.py` derives the five service names from
-`lab/compose.yaml` and the 17 probe names from
+`lab/compose.yaml` and the 18 probe names from
 `lab.voting_app_probes.LIVE_PROBES`. The console builds its service list from
 the `/api/status` response instead of a fixed array. No second list remains in
 the validation path. The prompt keeps the Voting App pipeline description; it

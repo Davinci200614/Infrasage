@@ -225,6 +225,16 @@ relationships:
       contradicts: running
   review_status: proposed_unvalidated
   basis: causal engineering assumption; verify by controlled fault injection
+- test_id: worker_process_state
+  hypothesis_outcomes:
+    worker_process_stopped:
+      supports: stopped
+      contradicts: running
+    other_unknown:
+      supports: frozen
+      contradicts: running
+  review_status: proposed_unvalidated
+  basis: PID 1 state separates a SIGSTOPped worker from a running one; Docker state cannot
 - test_id: postgres_runtime_state
   hypothesis_outcomes:
     postgres_process_stopped:

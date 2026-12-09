@@ -1972,6 +1972,104 @@
         "crashed": 0.015,
         "oom_killed": 0.005
       }
+    },
+    "worker_process_state": {
+      "redis_process_stopped": {
+        "running": 0.32835,
+        "frozen": 0.005,
+        "stopped": 0.32835,
+        "restarting": 0.3383
+      },
+      "redis_service_degraded": {
+        "running": 0.32835,
+        "frozen": 0.005,
+        "stopped": 0.32835,
+        "restarting": 0.3383
+      },
+      "worker_process_stopped": {
+        "running": 0.32835,
+        "frozen": 0.005,
+        "stopped": 0.32835,
+        "restarting": 0.3383
+      },
+      "postgres_process_stopped": {
+        "running": 0.32835,
+        "frozen": 0.005,
+        "stopped": 0.32835,
+        "restarting": 0.3383
+      },
+      "postgres_connection_saturation": {
+        "running": 0.32835,
+        "frozen": 0.005,
+        "stopped": 0.32835,
+        "restarting": 0.3383
+      },
+      "worker_redis_network_failure": {
+        "running": 0.32835,
+        "frozen": 0.005,
+        "stopped": 0.32835,
+        "restarting": 0.3383
+      },
+      "worker_postgres_network_failure": {
+        "running": 0.32835,
+        "frozen": 0.005,
+        "stopped": 0.32835,
+        "restarting": 0.3383
+      },
+      "worker_redis_endpoint_wrong": {
+        "running": 0.32835,
+        "frozen": 0.005,
+        "stopped": 0.32835,
+        "restarting": 0.3383
+      },
+      "worker_postgres_endpoint_wrong": {
+        "running": 0.32835,
+        "frozen": 0.005,
+        "stopped": 0.32835,
+        "restarting": 0.3383
+      },
+      "host_cpu_saturation": {
+        "running": 0.32835,
+        "frozen": 0.005,
+        "stopped": 0.32835,
+        "restarting": 0.3383
+      },
+      "host_memory_pressure": {
+        "running": 0.32835,
+        "frozen": 0.005,
+        "stopped": 0.32835,
+        "restarting": 0.3383
+      },
+      "host_disk_pressure": {
+        "running": 0.32835,
+        "frozen": 0.005,
+        "stopped": 0.32835,
+        "restarting": 0.3383
+      },
+      "vote_frontend_unavailable": {
+        "running": 0.32835,
+        "frozen": 0.005,
+        "stopped": 0.32835,
+        "restarting": 0.3383
+      },
+      "result_frontend_unavailable": {
+        "running": 0.32835,
+        "frozen": 0.005,
+        "stopped": 0.32835,
+        "restarting": 0.3383
+      },
+      "other_unknown": {
+        "running": 0.066,
+        "frozen": 0.8,
+        "stopped": 0.066,
+        "restarting": 0.068
+      },
+      "no_fault": {
+        "running": 0.32835,
+        "frozen": 0.005,
+        "stopped": 0.32835,
+        "restarting": 0.3383
+      }
     }
   }
 }

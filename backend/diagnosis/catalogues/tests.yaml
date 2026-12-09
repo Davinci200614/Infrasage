@@ -100,6 +100,39 @@ tests:
     - voting_app_topology
     evidence_group: worker_state
     review_status: proposed_unvalidated
+  worker_process_state:
+    description: PID 1 state in the worker, which Docker state cannot show (SIGSTOP)
+    component: worker
+    target_selector:
+      application: voting-app
+      component: worker
+    provider: docker
+    execution:
+      mode: on_demand_probe
+      logical_operation: read_worker_process_state
+      live_binding: null
+      binding_status: runtime_verification_required
+      requires_configuration: true
+    outcomes:
+    - running
+    - frozen
+    - stopped
+    - restarting
+    normal_outcome: running
+    availability:
+      simulation: true
+      live: false
+      reason: Explicit target must be verified in the current research run
+    freshness_max_seconds: 15
+    synthetic_cost_for_planner_simulation:
+      energy_j: 0.02
+      latency_ms: 20
+      status: illustrative_unmeasured
+    source_basis:
+    - voting_app_topology
+    - proposed_precision_probe
+    evidence_group: worker_process_state
+    review_status: proposed_unvalidated
   postgres_runtime_state:
     description: PostgreSQL container/process state
     component: db

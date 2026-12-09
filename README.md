@@ -134,12 +134,12 @@ Start the Voting App
     → Return HEALTHY, a diagnosis, or ABSTAIN with a detailed JSON trace
 ```
 
-An investigation can select 17 runtime-bound checks across all five services
+An investigation can select 18 runtime-bound checks across all five services
 and the host:
 
 | Area | Checks |
 | --- | --- |
-| Runtime | Redis, worker and Postgres container state; worker exit reason (clean stop, crash, OOM kill) |
+| Runtime | Redis, worker and Postgres container state; worker PID 1 state (so a frozen worker is visible); worker exit reason (clean stop, crash, OOM kill) |
 | Service health | Redis PING; `pg_isready` inside the db container |
 | Connectivity | TCP from worker to Redis and to db, vote to Redis, and result to db, each from the source container's network namespace (`connected`, `refused`, `timeout`, `dns_error`, `network_unreachable`) |
 | Topology | Worker attachment to the owned Redis and db networks (survives a worker exit) |
@@ -148,7 +148,7 @@ and the host:
 | Host | CPU load, available memory and Docker-root disk usage |
 
 The catalogue keeps `availability.live: false` and `live_binding: null` for
-these 17 probes. The Voting App adapter binds them at runtime. In this
+these 18 probes. The Voting App adapter binds them at runtime. In this
 repository, `live: true` means a statically verified binding, not a probe that
 can run.
 
@@ -189,7 +189,7 @@ fitted without it:
 
 Limits:
 
-- These scores replay all 17 probes; a live investigation stops after at
+- These scores replay all 18 probes; a live investigation stops after at
   most 8.
 - The smoothing settings were chosen on the same cross-validation.
 - The calibration covers one host and the pinned images only.
@@ -258,7 +258,7 @@ Each run follows the same sequence:
 3. Inject one fault from `backend/twin/catalogues/faults.yaml` and verify it.
 4. Write the ground-truth label to a write-once store.
 5. Diagnose through `backend/api/investigate.py`, which uses the same calibrated
-   engine and 17 runtime-bound probes as `./infrasage.sh investigate`.
+   engine and 18 runtime-bound probes as `./infrasage.sh investigate`.
 6. Score the run, revert the fault and tear the lab down.
 
 Calibration-split runs execute every bound probe. Nothing in the diagnostic

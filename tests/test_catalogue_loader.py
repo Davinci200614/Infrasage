@@ -25,7 +25,7 @@ def edit(directory, name, mutation):
 
 def test_load_existing_catalogues():
     result = load_catalogues(research_mode=True)
-    assert len(result.hypotheses) == 16 and len(result.tests) == 22
+    assert len(result.hypotheses) == 16 and len(result.tests) == 23
     assert all(isinstance(h, Hypothesis) for h in result.hypotheses)
     assert all(isinstance(t, DiagnosticTest) for t in result.tests.values())
     assert result.tests['host_cpu_pressure'].expected_latency_seconds == .045

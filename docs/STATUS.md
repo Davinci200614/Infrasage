@@ -2,6 +2,14 @@
 
 Open work and the next step live in `docs/INTEGRATION_GAPS.md`.
 
+**HEALTHY check — 2026-12-09 (code, tests, one live check without a fault):**
+`assess_investigation` no longer accepts HEALTHY while an unused bindable probe could
+refute `no_fault`; it suggests a `run_all_included` refine over all of them. On the
+healthy demo lab: 7 probes → HEALTHY 0.815, then 12 more in 20.3 s → HEALTHY 0.995 →
+accept. Resumed chains now carry consumed probes across every round (a third round
+could previously target a first-round probe). The frozen-worker campaign rerun that
+would measure the miss rate is pending an explicit fault-injection request.
+
 **Agent twin validation, live — 2026-12-09 (measured):**
 `scripts/agent_validation_smoke.py --scenario redis_stopped` on the demo lab, with the
 configured LLM. The agent chose list_services, get_recent_events, inspect_service (×2),

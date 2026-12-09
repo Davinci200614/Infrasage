@@ -99,7 +99,10 @@ with a Docker Voting App lab adapter. The supported launcher is
     runner-up and margin, entropy, contradicting observations, collection
     failures, unused separating probes and a rule-based `recommended_action`
     (accept, refine, broaden or abstain). It runs no probe and computes no new
-    probability.
+    probability. A HEALTHY result is not accepted while `healthy_unchecked_probes`
+    lists an unused probe that could refute `no_fault`; the suggested refine sets
+    `run_all_included`, so the threshold cannot stop that round before each listed
+    probe reports (`StoppingConfig.minimum_successful_observations`).
   - `lab_access.py` owns manifest checks, `store.py` the thread-safe
     investigation store, and `redaction.py` credential masking.
   - `backend/` must not import from `scripts/`; shared launcher logic lives in
@@ -118,8 +121,9 @@ with a Docker Voting App lab adapter. The supported launcher is
   - `InvestigationRequest.excluded_tests` and `excluded_groups` keep a resumed
     round on the stored posterior, and `open_world_prior` (the catalogue prior)
     keeps the open-world re-open identical across rounds: resuming gives the
-    same posterior as one run over the same evidence. A consumed probe or
-    evidence group never reports twice. The planner and the Bayesian engine stay the only decision
+    same posterior as one run over the same evidence. Each resumed payload records
+    the chain's consumed tests and groups, so a consumed probe or evidence group
+    never reports twice, whatever round is resumed. The planner and the Bayesian engine stay the only decision
     makers, and the model never computes a probability.
   - The offline keyword router is the no-provider fallback only. The local Codex
     CLI option explains tool results from that router.
@@ -318,7 +322,7 @@ git diff --check
 ```
 
 Both pytest invocations must collect the same suite and pass. The prototype
-suite includes 929 tests (including the twin). The Core search must return zero matches
+suite includes 934 tests (including the twin). The Core search must return zero matches
 (`rg` exit status 1). Catalogue validation and the whitespace check must pass.
 When generating a model, validate it with
 `python3 scripts/validate_catalogues.py --probabilities PATH`.

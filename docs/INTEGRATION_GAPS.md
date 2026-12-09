@@ -4,7 +4,13 @@ This file lists what still separates the twin, the model, the chatbot and the
 watchdog from one integrated product. Nothing here blocks the current
 prototype. The order is by value for the next step.
 
-## 0. HEALTHY is declared before the silent-failure probes run (new, highest value)
+## 0. HEALTHY is declared before the silent-failure probes run (fixed 2026-12-09)
+
+**Fix.** `assess_investigation` lists `healthy_unchecked_probes` and recommends a
+refine with `run_all_included` until none remain. Live on the healthy demo lab: round
+1 HEALTHY 0.815 after 7 probes (1.7 s); the refine ran the other 12, including
+`worker_process_state` and `worker_redis_endpoint`, in 20.3 s with no failure, and
+reached HEALTHY 0.995, then accept. Not yet measured on an injected frozen worker.
 
 **What.** In launcher mode the planner reaches `no_fault` 0.815 after 7 probes and
 stops, without selecting `worker_process_state` or `worker_redis_endpoint`. A frozen
@@ -193,7 +199,7 @@ belong in a release artifact.
 | Live-action lock | One investigation or probe at a time, every entry point |
 | Application names | One adapter descriptor; guard test against literals |
 | Bound probes | 19, `worker_redis_endpoint` added this session |
-| Tests | 929 pass |
+| Tests | 934 pass |
 | Catalogue validation | passes |
 | Sandbox calibration | 30 valid runs, 25 traces |
 | T1 healthy parity | 19/19 |

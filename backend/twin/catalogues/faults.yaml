@@ -69,7 +69,7 @@ faults:
         wrong_ip: "10.255.255.1"
     revert:
       method: dns_override_revert
-    expected_symptom: "worker resolves redis to wrong IP, connection refused"
+    expected_symptom: "worker resolves redis to the wrong IP; latent while the cached connection lives, so runtime probes stay healthy and worker_redis_endpoint reads incorrect"
     label_component: configuration
     label_cause: worker_redis_endpoint_wrong
     applicable_to_v0_1: true

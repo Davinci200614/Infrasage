@@ -225,12 +225,14 @@ def verdict(decision, diagnosed_hypothesis):
     return decision
 
 
-def run_live_investigation_payload(args, resume=None, include_tests=None):
+def run_live_investigation_payload(args, resume=None, include_tests=None, run_all_included=False):
     """Run one bound investigation and return the JSON-serializable launcher payload.
 
     ``resume`` continues a stored run: it carries the posterior to start from and
     the tests and evidence groups that already reported. ``include_tests`` binds
-    only those probes for this round.
+    only those probes for this round. ``run_all_included`` keeps the confidence
+    threshold from stopping the round before each included probe has reported
+    (``StoppingConfig.minimum_successful_observations``); the posterior is unchanged.
     """
     resume = resume or {}
     manager = None
@@ -254,7 +256,9 @@ def run_live_investigation_payload(args, resume=None, include_tests=None):
         result = run_voting_app_investigation(
             loaded, manager, config, policy,
             StoppingConfig(confidence_threshold=args.confidence, max_tests=args.max_tests,
-                           max_energy_joules=args.max_energy),
+                           max_energy_joules=args.max_energy,
+                           minimum_successful_observations=(
+                               len(config.test_ids) if include_tests and run_all_included else 1)),
             initial_beliefs=resume.get('initial_beliefs'),
             excluded_tests=tuple(resume.get('excluded_tests') or ()),
             excluded_groups=tuple(resume.get('excluded_groups') or ()),

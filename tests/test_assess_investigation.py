@@ -63,16 +63,6 @@ def test_close_leaders_recommend_a_targeted_refine_without_consumed_probes():
         data['suggested_call']['arguments'])
 
 
-def test_a_clean_healthy_result_is_accepted():
-    probe = 'worker_runtime_state'
-    identifier = store('HEALTHY', beliefs(no_fault=0.9), [(probe, supporting('no_fault', probe))],
-                       diagnosed='no_fault')
-    data = assess(identifier)
-    assert data['recommended_action'] == 'accept'
-    assert data['contradictions'] == [] and data['leader_is_open_world'] is False
-    assert data['suggested_call'] is None
-
-
 def test_an_open_world_leader_asks_to_broaden_the_evidence():
     data = assess(store('ABSTAIN', beliefs(other_unknown=0.9), []))
     assert data['recommended_action'] == 'broaden'
@@ -119,3 +109,63 @@ def test_assessment_never_changes_the_stored_posterior():
     identifier = store('ABSTAIN', dict(final), [])
     assess(identifier)
     assert INVESTIGATIONS.get(identifier)['investigation']['result']['final_beliefs'] == final
+
+
+def healthy_beliefs():
+    return beliefs(no_fault=0.85)
+
+
+def test_healthy_with_unused_refuting_probes_is_refined_with_all_of_them():
+    probe = 'worker_runtime_state'
+    identifier = store('HEALTHY', healthy_beliefs(), [(probe, supporting('no_fault', probe))],
+                       skipped=[{'test_id': 'worker_redis_connectivity', 'reason': 'Redis has no current IP'},
+                                {'test_id': 'worker_process_state', 'reason': 'scripted'}],
+                       failed=[{'test_id': 'host_disk_pressure', 'status': 'failed', 'reason': 'x'}],
+                       diagnosed='no_fault')
+    data = assess(identifier)
+    assert data['recommended_action'] == 'refine'
+    unchecked = [row['test_id'] for row in data['healthy_unchecked_probes']]
+    # The frozen-worker probe is reachable only through the open-world row.
+    assert 'worker_process_state' in unchecked
+    assert next(r for r in data['healthy_unchecked_probes']
+                if r['test_id'] == 'worker_process_state')['could_reveal'] == 'other_unknown'
+    assert 'worker_redis_endpoint' in unchecked
+    # Consumed, unbindable and failed probes are not asked for again.
+    assert probe not in unchecked and 'worker_redis_connectivity' not in unchecked
+    assert 'host_disk_pressure' not in unchecked
+    arguments = data['suggested_call']['arguments']
+    assert arguments == {'resume_from': identifier, 'include_tests': unchecked,
+                         'run_all_included': True, 'max_attempts': len(unchecked)}
+    assert registry.TOOL_REGISTRY['run_investigation'].args_model.model_validate(arguments)
+
+
+def test_healthy_after_every_refuting_probe_ran_is_accepted():
+    loaded = diagnosis._catalogue()
+    observed = [(probe, loaded.test_metadata[probe]['normal_outcome']) for probe in diagnosis.LIVE_PROBES]
+    data = assess(store('HEALTHY', healthy_beliefs(), observed, diagnosed='no_fault'))
+    assert data['recommended_action'] == 'accept' and data['healthy_unchecked_probes'] == []
+    assert data['contradictions'] == [] and data['leader_is_open_world'] is False
+    assert data['suggested_call'] is None
+
+
+def test_a_resumed_chain_never_offers_a_probe_from_an_earlier_round():
+    first = store('HEALTHY', healthy_beliefs(), [('worker_runtime_state', 'running')], diagnosed='no_fault')
+    second = store('HEALTHY', healthy_beliefs(), [('redis_runtime_state', 'running')], diagnosed='no_fault')
+    earlier = diagnosis._resume_state(diagnosis._catalogue(), first)
+    INVESTIGATIONS.get(second)['resumed_consumed'] = {'tests': earlier['excluded_tests'],
+                                                      'groups': earlier['excluded_groups']}
+    state = diagnosis._resume_state(diagnosis._catalogue(), second)
+    assert {'worker_runtime_state', 'redis_runtime_state'} <= set(state['excluded_tests'])
+    assert 'worker_state' in state['excluded_groups']
+    unchecked = [row['test_id'] for row in assess(second)['healthy_unchecked_probes']]
+    assert 'worker_runtime_state' not in unchecked and 'redis_runtime_state' not in unchecked
+
+
+def test_run_all_included_needs_included_probes_within_max_attempts():
+    model = registry.TOOL_REGISTRY['run_investigation'].args_model
+    with pytest.raises(ValueError):
+        model.model_validate({'run_all_included': True})
+    with pytest.raises(ValueError):
+        model.model_validate({'run_all_included': True, 'include_tests': list(diagnosis.LIVE_PROBES)[:9],
+                              'max_attempts': 8})
+    assert model.model_validate({'run_all_included': True, 'include_tests': ['worker_process_state']})

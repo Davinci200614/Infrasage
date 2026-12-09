@@ -436,3 +436,43 @@ def test_a_second_live_action_is_refused_while_one_runs(lab_env, monkeypatch):
     release.set()
     assert 'scripted end' in registry.dispatch('run_investigation', {}).error
     assert runs == [1, 1]
+
+
+def test_a_third_round_never_repeats_a_probe_from_the_first(lab_env, outcomes):
+    scripted, calls = outcomes
+    scripted[PING] = 'healthy'
+    ran, previous, first_round = set(), None, None
+    for _ in range(3):
+        arguments = {'max_attempts': 1, 'confidence_threshold': 0.99}
+        if previous:
+            arguments['resume_from'] = previous
+        calls.clear()
+        result = registry.dispatch('run_investigation', arguments)
+        assert result.ok, result.error
+        assert not ran & set(calls)
+        ran |= set(calls)
+        first_round = first_round or set(calls)
+        previous = result.data['investigation_id']
+        if len(ran) == 2:
+            # Targeting a first-round probe from the second round is refused.
+            repeated = registry.dispatch('run_investigation', {
+                'resume_from': previous, 'include_tests': sorted(first_round)})
+            assert not repeated.ok and 'already ran' in repeated.error
+    assert len(ran) == 3
+
+
+def test_run_all_included_runs_every_included_probe_past_the_threshold(lab_env, outcomes):
+    scripted, calls = outcomes
+    scripted[PING] = 'healthy'
+    first = registry.dispatch('run_investigation', {'max_attempts': 1, 'confidence_threshold': 0.01})
+    assert first.ok, first.error
+    unused = [row['test_id'] for row in first.data['skipped_checks']
+              if row['reason'] == first.data['reason']][:2]
+    assert len(unused) == 2
+    for run_all, expected in ((False, 1), (True, 2)):
+        calls.clear()
+        result = registry.dispatch('run_investigation', {
+            'resume_from': first.data['investigation_id'], 'include_tests': unused,
+            'run_all_included': run_all, 'max_attempts': 2, 'confidence_threshold': 0.01})
+        assert result.ok, result.error
+        assert len(calls) == expected and set(calls) <= set(unused)

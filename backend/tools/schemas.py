@@ -2,7 +2,7 @@
 import re
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StrictInt, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, model_validator
 
 from lab.voting_app_descriptor import VOTING_APP
 
@@ -98,6 +98,17 @@ class RunInvestigationArgs(ToolArgs):
         description='Continue this investigation: keep its posterior and skip the probes it ran.')
     include_tests: list[ProbeName] | None = Field(
         None, description='Run only these probes in this round. Omit to let the planner choose.')
+    run_all_included: StrictBool = Field(
+        False, description=('With include_tests: run every included probe before the confidence '
+                            'threshold may stop the round (used to check a HEALTHY result).'))
+
+    @model_validator(mode='after')
+    def _run_all_needs_tests(self):
+        if self.run_all_included and not self.include_tests:
+            raise ValueError('run_all_included requires include_tests')
+        if self.include_tests and self.run_all_included and len(self.include_tests) > self.max_attempts:
+            raise ValueError('max_attempts must cover every included probe when run_all_included is set')
+        return self
 
 
 class CompareHypothesesArgs(ToolArgs):

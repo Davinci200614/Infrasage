@@ -90,10 +90,15 @@ def _resume_state(loaded, investigation_id: str) -> dict[str, Any]:
     if payload is None:
         raise LookupError(f'Unknown or expired investigation: {investigation_id}')
     result = payload['investigation']['result']
-    attempted = list(dict.fromkeys(row['test_identifier'] for row in result['observations']))
-    groups = sorted({group for test_id in attempted
-                     for group in [loaded.test_metadata.get(test_id, {}).get('evidence_group')]
-                     if isinstance(group, str)})
+    # A resumed round's result lists only its own observations; the chain's earlier
+    # rounds are carried in 'resumed_consumed' so no probe or group reports twice.
+    earlier = payload.get('resumed_consumed') or {}
+    attempted = list(dict.fromkeys([*(earlier.get('tests') or ()),
+                                    *(row['test_identifier'] for row in result['observations'])]))
+    groups = sorted({*(earlier.get('groups') or ()),
+                     *(group for test_id in attempted
+                       for group in [loaded.test_metadata.get(test_id, {}).get('evidence_group')]
+                       if isinstance(group, str))})
     return {'initial_beliefs': result['final_beliefs'],
             'excluded_tests': attempted, 'excluded_groups': groups}
 
@@ -114,7 +119,10 @@ def _run_investigation(args: RunInvestigationArgs) -> dict[str, Any]:
         if repeated:
             raise ValueError(f'probes already ran in {args.resume_from}: {repeated}')
     payload = json_safe(run_live_investigation_payload(
-        options, resume=resume, include_tests=args.include_tests))
+        options, resume=resume, include_tests=args.include_tests, run_all_included=args.run_all_included))
+    if resume is not None:
+        payload['resumed_consumed'] = {'tests': list(resume['excluded_tests']),
+                                       'groups': list(resume['excluded_groups'])}
     investigation_id = INVESTIGATIONS.put(payload)
     result = payload['investigation']['result']
     excluded = set(resume['excluded_tests']) if resume else set()
@@ -307,7 +315,39 @@ def explain_hypothesis(args: ExplainHypothesisArgs) -> dict[str, Any]:
 CONTRADICTION_LIKELIHOOD = 0.05
 CLOSE_MARGIN = 0.2
 ASSESS_PROBES = 3
+# A HEALTHY verdict is checked against every unused live probe whose catalogue row
+# under some other hypothesis differs from the no_fault row by at least this much.
+REFUTE_SEPARATION = 0.5
 BROADEN_TOOLS = ('get_logs', 'get_config_diff', 'explain_path', 'get_recent_events')
+
+
+def _unbindable(payload) -> set[str]:
+    """Skipped probes the lab could not bind (a reason other than the round's stopping reason)."""
+    stopped = payload['investigation']['result'].get('reason', payload.get('reason'))
+    return {check['test_id'] for check in payload['skipped_checks'] if check.get('reason') != stopped}
+
+
+def _healthy_refuters(loaded, consumed, unavailable) -> list[dict[str, Any]]:
+    """Unused live probes that could refute no_fault: some hypothesis predicts another outcome."""
+    null = NULL_HYPOTHESES[0]
+    others = [h for h in loaded.initial_prior if h not in NULL_HYPOTHESES]
+    rows = []
+    for probe in LIVE_PROBES:
+        group = loaded.test_metadata.get(probe, {}).get('evidence_group')
+        if probe in consumed['excluded_tests'] or group in consumed['excluded_groups'] or probe in unavailable:
+            continue
+        healthy = loaded.tests[probe].likelihoods[null]
+        best, against = 0.0, None
+        for hypothesis in others:
+            row = loaded.tests[probe].likelihoods[hypothesis]
+            separation = 0.5 * sum(abs(healthy[o] - row[o]) for o in healthy)
+            if (separation, hypothesis) > (best, against or ''):
+                best, against = separation, hypothesis
+        if best >= REFUTE_SEPARATION:
+            rows.append({'test_id': probe, 'target_service': PROBE_SERVICES[probe],
+                         'separation': round(best, 3), 'could_reveal': against})
+    rows.sort(key=lambda row: (-row['separation'], row['test_id']))
+    return rows  # All of them: ranking would drop the probes only an open-world cause explains.
 
 
 def assess_investigation(args: AssessInvestigationArgs) -> dict[str, Any]:
@@ -346,6 +386,9 @@ def assess_investigation(args: AssessInvestigationArgs) -> dict[str, Any]:
     next_probes = _separating(loaded, leader['hypothesis'], runner_up['hypothesis'],
                               consumed['excluded_tests'], consumed['excluded_groups'])[:ASSESS_PROBES]
     decision = payload['decision']
+    unchecked = (_healthy_refuters(loaded, consumed, _unbindable(payload) | {
+                     check['test_id'] for check in payload['failed_checks'] if 'test_id' in check})
+                 if decision == 'HEALTHY' and leader['hypothesis'] in NULL_HYPOTHESES else [])
     reasons = []
     if open_world:
         action = 'broaden'
@@ -355,6 +398,10 @@ def assess_investigation(args: AssessInvestigationArgs) -> dict[str, Any]:
         action = 'broaden'
         reasons.append(f"{len(contradictions)} observation(s) are unlikely under the leader "
                        f"{leader['hypothesis']}; gather facts before trusting it.")
+    elif unchecked:
+        action = 'refine'
+        reasons.append(f"HEALTHY at {leader['posterior']}, but {len(unchecked)} unused probe(s) could still "
+                       'refute it (a silent fault shows only there); run them all before accepting.')
     elif decision in ('DIAGNOSED', 'HEALTHY'):
         action = 'accept'
         reasons.append(f"{decision} with {leader['hypothesis']} at {leader['posterior']} and no "
@@ -384,8 +431,13 @@ def assess_investigation(args: AssessInvestigationArgs) -> dict[str, Any]:
                      'collection_failures': payload['failed_checks']},
         'contradictions': contradictions,
         'next_probes': next_probes,
+        'healthy_unchecked_probes': unchecked,
         'recommended_action': action,
         'suggested_call': ({'tool': 'run_investigation', 'arguments': {
+            'resume_from': investigation_id, 'include_tests': [row['test_id'] for row in unchecked],
+            'run_all_included': True, 'max_attempts': len(unchecked)}}
+            if unchecked and action == 'refine' else
+            {'tool': 'run_investigation', 'arguments': {
             'resume_from': investigation_id, 'include_tests': [row['test_id'] for row in next_probes]}}
             if action == 'refine' else {'tools': list(BROADEN_TOOLS)} if action == 'broaden' else None),
         'reasons': reasons,

@@ -125,8 +125,8 @@ tests:
       reason: Explicit target must be verified in the current research run
     freshness_max_seconds: 15
     synthetic_cost_for_planner_simulation:
-      energy_j: 0.02
-      latency_ms: 20
+      energy_j: 0.1
+      latency_ms: 120
       status: illustrative_unmeasured
     source_basis:
     - voting_app_topology

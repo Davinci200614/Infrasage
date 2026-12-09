@@ -30,6 +30,9 @@ with a Docker Voting App lab adapter. The supported launcher is
   `tcp_probe_helper.py`. The helper reports `connected`, `refused`, `timeout`,
   `dns_error`, and `network_unreachable` as socket outcomes.
 - `backend/diagnosis/bayesian.py` owns posterior updates and information gain.
+  An outcome below the open-world threshold re-opens
+  `StoppingConfig.unknown_hypotheses` at their initial prior. Healthy outcomes
+  reserve no mass for them.
 - `backend/diagnosis/catalogue_loader.py` validates knowledge, tests, and
   probabilities. Use this loader for runtime and offline validation.
 - `backend/diagnosis/catalogues/` contains the Voting App `knowledge.yaml`,
@@ -276,7 +279,7 @@ git diff --check
 ```
 
 Both pytest invocations must collect the same suite and pass. The prototype
-suite includes 852 tests (including the twin). The Core search must return zero matches
+suite includes 858 tests (including the twin). The Core search must return zero matches
 (`rg` exit status 1). Catalogue validation and the whitespace check must pass.
 When generating a model, validate it with
 `python3 scripts/validate_catalogues.py --probabilities PATH`.

@@ -1,6 +1,14 @@
 # Integration status — 2026-12-09
 
-**Worker process-state probe — 2026-12-09 (code, tests and healthy live check):**
+**Open-world evidence — 2026-12-09 (done):**
+`backend/diagnosis/bayesian.py` re-opens the hypotheses named in
+`StoppingConfig.unknown_hypotheses` at their initial prior when the observed
+outcome is below 0.01 under the prior-weighted mixture of named causes.
+Healthy outcomes reserve no mass for the open-world causes, so the calibrated
+healthy and fault posteriors are unchanged. The rule is domain-agnostic: the
+adapter declares the names (`other_unknown` for the Voting App).
+
+**Worker process-state probe — 2026-12-09 (code, tests and live checks):**
 `worker_process_state` reads PID 1 state, so a `SIGSTOP`ped worker is visible
 where Docker state still says `running`. The outcomes are `running`, `frozen`,
 `stopped` and `restarting`. It runs alongside `worker_runtime_state` with its
@@ -13,11 +21,9 @@ Live healthy check: the demo lab returns `worker_process_state = running`, both
 worker-state probes run, and `other_unknown` stays near zero.
 
 Live frozen check: a `SIGSTOP` in the sandbox gave
-`worker_process_state = frozen` while `worker_runtime_state = running`. The
-probe is correct, but the posterior still favoured `no_fault` (0.9905) over
-`other_unknown` (0.0044). The 17 healthy probes crush the open-set bucket, so
-the false HEALTHY needs an open-world evidence change in Core, not only a new
-probe.
+`worker_process_state = frozen` while `worker_runtime_state = running`. With
+the open-world rule above, `other_unknown` reached 1.0 and `no_fault` 0.0, so
+the false HEALTHY is gone.
 
 **Agent names from the adapter — 2026-12-09 (done):**
 `backend/tools/schemas.py` derives the five service names from

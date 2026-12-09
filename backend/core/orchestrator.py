@@ -75,6 +75,7 @@ class _InvestigationState:
             test.__post_init__()
             if set(test.likelihoods) != set(prior):
                 raise ValueError('Each test must cover exactly the belief hypotheses')
+        self.initial_beliefs = dict(prior)
         self.beliefs = dict(prior)
         self.history = [BeliefState(dict(prior))]
         self.policy = policy
@@ -160,7 +161,9 @@ def run_investigation(initial_beliefs: dict[str, float], tests: Sequence[Diagnos
                                       outcome, test.expected_latency_seconds,
                                       timestamp=datetime(2000, 1, 1, tzinfo=timezone.utc)
                                       + timedelta(seconds=state.latency))
-        updated = apply_observation(state.beliefs, test, observation)
+        updated = apply_observation(state.beliefs, test, observation,
+                                    open_world=state.config.unknown_hypotheses or (),
+                                    open_world_prior=state.initial_beliefs)
         posterior = updated if observation.execution_status == ExecutionStatus.COMPLETED else None
         state.account(test, observation, groups[test.identifier], posterior=posterior)
 
@@ -224,7 +227,9 @@ def run_live_investigation(request: InvestigationRequest, adapter: Investigation
             reason = f'malformed observation or provenance: {error}'
         if reason is None:
             try:
-                posterior = apply_observation(state.beliefs, test, observation)
+                posterior = apply_observation(state.beliefs, test, observation,
+                                              open_world=state.config.unknown_hypotheses or (),
+                                              open_world_prior=state.initial_beliefs)
                 validate_distribution(posterior)
             except (ValueError, ArithmeticError) as error:
                 posterior = None

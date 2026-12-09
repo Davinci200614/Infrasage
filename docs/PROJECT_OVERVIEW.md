@@ -71,7 +71,7 @@ The adapter binds these probes at runtime, so the catalogue keeps
 | `backend/optimization/` | Planner that picks the next probe. |
 | `backend/collectors/` | Reusable Docker, TCP and Netdata collection code. |
 | `lab/` | The Voting App: Compose file, fault scenarios, adapter and probes. |
-| `backend/tools/` | The 11 read-only tools the agent uses. |
+| `backend/tools/` | The 14 read-only tools the agent uses. |
 | `backend/agent/` | The chat agent and its evaluation. |
 | `backend/api/`, `backend/main.py` | FastAPI server and the web console. |
 | `backend/daemon/` | The watchdog that investigates failures without being asked. |
@@ -123,7 +123,7 @@ How it works:
   `inspect <service>`, `logs <service>`, `events`, `probe`, `investigate`, `trace`,
   `incidents`, `incident`, `explain [hypothesis]`.
 
-The agent works adaptively. It receives the goal and all 11 tools, chooses the order,
+The agent works adaptively. It receives the goal and all 14 tools, chooses the order,
 and reads each result before it chooses again:
 
 1. **Decide what is uncertain.** Evidence tools, when the symptom is unclear.
@@ -141,7 +141,7 @@ changed the lab.
 
 ## The agent's tools
 
-All 11 tools are **read-only**: none of them starts, stops, restarts or reconfigures
+All 14 tools are **read-only**: none of them starts, stops, restarts or reconfigures
 anything. They only work on the containers recorded in the lab manifest, and they
 never return container environment variables. Credentials in logs are masked
 (`backend/tools/redaction.py`).
@@ -162,6 +162,8 @@ The tools fall into two layers:
 | `get_logs` | `service`; `tail` (1–500, default 100); `since_seconds` (default 900); `contains` (a plain substring); `stream` (`both`, `stdout`, `stderr`) | Recent log lines, newest last, credentials masked, at most 8,000 characters. | To find the application error behind a crash or a failed connection. |
 | `get_recent_events` | `since_seconds` (default 600, at most 3,600); `service`; `limit` (default 50) | Docker events: die, stop, kill, oom, restart, start, health changes, network connect and disconnect. | To learn what changed and in which order. |
 | `test_connectivity` | `from_service`, `to_service` (must differ), `port` (must be exposed by the target) | One TCP connection from inside the source container: `connected`, `refused`, `timeout`, `dns_error`, `network_unreachable`, or `no_shared_network` (detected without probing). | To check one specific connection, such as worker to Redis on 6379. |
+| `explain_path` | `from_service`, `to_service` (must differ), optional `port` | Static path from Docker metadata: each side's networks and IPs, the shared networks, the target's exposed ports, and whether the path can work. It opens no connection. | To check whether two services can reach each other before a real TCP test. |
+| `get_config_diff` | optional `service` (omit for all five) | Each container against its image defaults and the manifest: image identity, an overridden command, and environment keys added, removed or changed. Values are never returned. | To find a wrong endpoint or a replaced image that no probe can see. |
 
 ### Inference tools
 
@@ -173,6 +175,7 @@ The tools fall into two layers:
 | `list_incidents` | `limit` (default 10, at most 50) | Incidents recorded by the watchdog, newest first: when, what degraded, and the automatic verdict. | To see what happened while nobody was watching. |
 | `get_incident` | `incident_id` (omit for the latest) | One incident in full: trigger events, degraded services, verdict, probabilities and investigation steps. | To explain one incident. |
 | `explain_hypothesis` | `hypothesis_id` (omit to list all) | Catalogue knowledge. Without an ID: all 16 hypotheses with their starting probabilities and whether the probes can observe them. With an ID: description, starting probability, likelihoods for every probe, the outcome pattern that supports it, and related causes. | To explain what a cause means, without touching the lab. |
+| `compare_hypotheses` | `hypothesis_a`, `hypothesis_b` (must differ) | The catalogue probes that separate the two most, the most different outcome for each, its probability under each hypothesis, and whether each cause is observable live. No posterior is computed. | To choose the next targeted probe when two causes are close. |
 
 ### Example: Redis is stopped
 
@@ -278,7 +281,7 @@ so do not use them to change lab state. Fault injection stays in
 ## Current status
 
 - **Works on this lab:** the engine, 17 probes, the calibrated model (90/90 on held-out
-  runs, 18/18 live), the HEALTHY verdict, the 11 tools, the chat agent (9/9 on its
+  runs, 18/18 live), the HEALTHY verdict, the 14 tools, the chat agent (9/9 on its
   evaluation), the console and the watchdog.
 - **Known gaps:**
   - a frozen worker is missed (needs a vote round-trip probe);

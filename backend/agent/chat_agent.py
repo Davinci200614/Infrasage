@@ -46,6 +46,7 @@ uncertainty that matters now, read the result, then choose again.
    - failed_checks are collection problems, not faults. skipped_checks lists probes
      that did not run and why.
    - explain_hypothesis says whether a hypothesis is observable by the live probes.
+   - compare_hypotheses ranks the probes that separate two leaders.
 4. Decide one of three actions:
    - accept, when the decision and the evidence support it;
    - refine, with run_investigation(resume_from=<id>, include_tests=[probes]) using

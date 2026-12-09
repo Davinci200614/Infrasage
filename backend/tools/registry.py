@@ -10,16 +10,17 @@ from typing import Any, Callable
 from pydantic import BaseModel, ValidationError
 
 from backend.tools.diagnosis import (
-    explain_hypothesis, get_investigation, last_investigation_explanation, run_investigation, run_probe,
+    compare_hypotheses, explain_hypothesis, get_investigation, last_investigation_explanation, run_investigation,
+    run_probe,
 )
 from backend.tools.evidence import (
-    check_connectivity, get_logs, get_recent_events, inspect_service, list_services,
+    check_connectivity, explain_path, get_config_diff, get_logs, get_recent_events, inspect_service, list_services,
 )
 from backend.tools.incident_tools import get_incident, list_incidents
 from backend.tools.schemas import (
-    ConnectivityArgs, ExplainHypothesisArgs, GetIncidentArgs, GetInvestigationArgs, GetLogsArgs,
-    InspectServiceArgs, ListIncidentsArgs, ListServicesArgs, RecentEventsArgs, RunInvestigationArgs,
-    RunProbeArgs, ToolResult, to_openai_tool,
+    CompareHypothesesArgs, ConfigDiffArgs, ConnectivityArgs, ExplainHypothesisArgs, ExplainPathArgs,
+    GetIncidentArgs, GetInvestigationArgs, GetLogsArgs, InspectServiceArgs, ListIncidentsArgs, ListServicesArgs,
+    RecentEventsArgs, RunInvestigationArgs, RunProbeArgs, ToolResult, to_openai_tool,
 )
 
 __all__ = ['TOOL_REGISTRY', 'ToolSpec', 'dispatch', 'last_investigation_explanation', 'openai_tools']
@@ -64,6 +65,16 @@ _SPECS = (
         'dns_error, network_unreachable, or no_shared_network without probing. A fact check only; it never '
         'changes the Bayesian posterior.'),
         ConnectivityArgs, check_connectivity, 'evidence'),
+    ToolSpec('explain_path', (
+        'Static network path between two owned services: their attached networks and IPs, the shared '
+        'networks, the destination exposed TCP ports and whether the path can work. It reads Docker '
+        'metadata only and opens no connection. Use test_connectivity for a real TCP check.'),
+        ExplainPathArgs, explain_path, 'evidence'),
+    ToolSpec('get_config_diff', (
+        'Compare each owned container with its image defaults and the manifest: image identity, an '
+        'overridden command, and environment keys added, removed or changed. Environment values are '
+        'never returned. Use it to find a wrong endpoint or a replaced image that no probe can see.'),
+        ConfigDiffArgs, get_config_diff, 'evidence'),
     # Inference layer: catalogued probes and Bayesian ranking.
     ToolSpec('run_probe', (
         'Execute one catalogued Bayesian probe once (17 live probes): runtime state, Redis PING, pg_isready, '
@@ -99,6 +110,11 @@ _SPECS = (
         'them. With an ID: description, prior, likelihoods for every live probe, the outcome pattern that would '
         'support it, and catalogue relationships.'),
         ExplainHypothesisArgs, explain_hypothesis, 'inference'),
+    ToolSpec('compare_hypotheses', (
+        'Catalogue-only comparison of two hypotheses: the live probes that separate them most, the '
+        'likelihood of the most different outcome under each, and whether each one is observable live. '
+        'Use it to choose the next targeted probe. It computes no posterior.'),
+        CompareHypothesesArgs, compare_hypotheses, 'inference'),
 )
 TOOL_REGISTRY: dict[str, ToolSpec] = {spec.name: spec for spec in _SPECS}
 

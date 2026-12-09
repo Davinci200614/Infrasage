@@ -60,15 +60,17 @@ with a Docker Voting App lab adapter. The supported launcher is
 
 ### Tools and watchdog
 
-- `backend/tools/` exposes 11 read-only, Pydantic-validated LLM tools;
+- `backend/tools/` exposes 14 read-only, Pydantic-validated LLM tools;
   `registry.dispatch()` returns failures as data with `warnings`.
   - The evidence layer (`evidence.py`: `list_services`, `inspect_service`,
-    `get_logs`, `get_recent_events`, `test_connectivity`) returns bounded,
-    redacted facts. It never feeds likelihood updates, so it is compatible
-    with the catalogue. Never return container environment variables.
+    `get_logs`, `get_recent_events`, `test_connectivity`, `explain_path`,
+    `get_config_diff`) returns bounded, redacted facts. It never feeds likelihood
+    updates, so it is compatible with the catalogue. Never return container
+    environment variables; `get_config_diff` reports environment key names only.
   - The inference layer (`diagnosis.py`, `incident_tools.py`: `run_probe`,
     `run_investigation`, `get_investigation`, `list_incidents`,
-    `get_incident`, `explain_hypothesis`) wraps Core V1 and the daemon log.
+    `get_incident`, `explain_hypothesis`, `compare_hypotheses`) wraps Core V1 and
+    the daemon log.
   - `lab_access.py` owns manifest checks, `store.py` the thread-safe
     investigation store, and `redaction.py` credential masking.
   - `backend/` must not import from `scripts/`; shared launcher logic lives in
@@ -254,7 +256,7 @@ git diff --check
 ```
 
 Both pytest invocations must collect the same suite and pass. The prototype
-suite includes 777 tests (including the twin). The Core search must return zero matches
+suite includes 788 tests (including the twin). The Core search must return zero matches
 (`rg` exit status 1). Catalogue validation and the whitespace check must pass.
 When generating a model, validate it with
 `python3 scripts/validate_catalogues.py --probabilities PATH`.

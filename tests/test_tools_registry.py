@@ -20,8 +20,8 @@ from tests.test_live_investigation import (
 PROBE_ARGS = ['--redis-id', RID, '--worker-id', WID, '--redis-host', 'redis',
               '--redis-port', '6379', '--helper-image', HELPER, *EXTENDED_ARGS]
 TOOL_NAMES = ['list_services', 'inspect_service', 'get_logs', 'get_recent_events', 'test_connectivity',
-              'run_probe', 'run_investigation', 'get_investigation', 'list_incidents', 'get_incident',
-              'explain_hypothesis']
+              'explain_path', 'get_config_diff', 'run_probe', 'run_investigation', 'get_investigation',
+              'list_incidents', 'get_incident', 'explain_hypothesis', 'compare_hypotheses']
 
 
 def walk(node):
@@ -133,6 +133,9 @@ def test_probe_literals_match_adapter_operations():
     ('run_investigation', {'unexpected': 1}),
     ('run_investigation', {'resume_from': 'not-hex'}),
     ('run_investigation', {'include_tests': ['not_a_probe']}),
+    ('compare_hypotheses', {'hypothesis_a': 'Bad Id', 'hypothesis_b': 'no_fault'}),
+    ('compare_hypotheses', {'hypothesis_a': 'no_fault'}),
+    ('explain_path', {'from_service': 'redis', 'to_service': 'redis'}),
     ('list_services', {'verbose': True}),
     ('explain_hypothesis', {'hypothesis_id': 'Bad Id'}),
     ('get_investigation', {'investigation_id': 'not-hex'}),
@@ -283,6 +286,19 @@ def test_store_evicts_oldest_and_is_thread_safe():
     assert len(set(identifiers)) == 200 and len(concurrent) == 20
     with pytest.raises(ValueError):
         InvestigationStore(capacity=0)
+
+
+def test_compare_hypotheses_ranks_the_probes_that_separate_two_leaders():
+    result = registry.dispatch('compare_hypotheses', {
+        'hypothesis_a': 'redis_process_stopped', 'hypothesis_b': 'redis_service_degraded'})
+    assert result.ok, result.error
+    probes = [row['test_id'] for row in result.data['separating_probes']]
+    assert 'redis_runtime_state' in probes[:2]
+    assert all(0 < row['separation'] <= 1 for row in result.data['separating_probes'])
+    assert result.data['observable_live']['redis_process_stopped'] is True
+    repeated = registry.dispatch('compare_hypotheses', {
+        'hypothesis_a': 'no_fault', 'hypothesis_b': 'no_fault'})
+    assert not repeated.ok and 'different hypotheses' in repeated.error
 
 
 def test_explain_hypothesis_lists_catalogue_with_observability():

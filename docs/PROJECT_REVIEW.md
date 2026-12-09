@@ -55,7 +55,7 @@ HTML files.
 - The 17 runtime-bound probes, with failed acquisitions kept out of the likelihood updates.
 - The calibrated `HEALTHY` verdict.
 - The calibrated model: 90/90 on held-out runs and 18/18 live.
-- The 11 read-only LLM tools and the chat agent, with an offline fallback.
+- The 14 read-only LLM tools and the chat agent, with an offline fallback.
 - The web console: chat history, diagnosis panel, account area, light and dark theme.
 - The read-only watchdog.
 

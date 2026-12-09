@@ -231,3 +231,61 @@ def test_redaction_masks_credentials(text, secret):
 ])
 def test_redaction_leaves_prose_alone(text):
     assert redact(text) == (text, 0)
+
+
+def test_explain_path_uses_metadata_without_probing(lab_env):
+    result = registry.dispatch('explain_path', {'from_service': 'worker', 'to_service': 'redis', 'port': 6379})
+    assert result.ok, result.error
+    data = result.data
+    assert data['shared_networks'] == ['redis-tier']
+    assert data['to_exposed_ports'] == [6379]
+    assert data['port_exposed'] is True and data['reachable'] is True
+    assert data['from_networks'] == {'redis-tier': '172.19.0.3', 'db-tier': '172.18.0.3'}
+
+
+def test_explain_path_reports_no_shared_network(lab_env):
+    result = registry.dispatch('explain_path', {'from_service': 'db', 'to_service': 'vote'})
+    assert result.ok, result.error
+    assert result.data['shared_networks'] == []
+    assert result.data['reachable'] is False
+
+
+def test_get_config_diff_flags_an_overridden_endpoint_without_values(lab_env, tmp_path, monkeypatch):
+    client, lab, containers = lab_env
+    compose = tmp_path / 'compose.yaml'
+    compose.write_text('services:\n  worker:\n    networks: [redis-tier, db-tier]\n')
+    monkeypatch.setattr(evidence, 'COMPOSE_PATH', compose)
+    containers['worker'].attrs['Config']['Env'] = ['REDIS_HOST=wrong-host', 'POSTGRES_PASSWORD=supersecret']
+    containers['worker'].attrs['Config']['Cmd'] = ['worker', '--verbose']
+    client.images.get.return_value.attrs = {'Config': {
+        'Env': ['REDIS_HOST=redis', 'POSTGRES_PASSWORD=supersecret'],
+        'Cmd': ['worker'], 'Entrypoint': None}}
+    result = registry.dispatch('get_config_diff', {'service': 'worker'})
+    assert result.ok, result.error
+    record = result.data['services']['worker']
+    assert record['env_overridden'] == ['REDIS_HOST']
+    assert record['env_added'] == [] and record['env_removed'] == []
+    assert record['env_unexpected'] == ['REDIS_HOST']
+    assert record['command_overridden'] is True and record['command_drift'] is True
+    assert record['networks_match'] is True
+    assert result.data['drift'] is True
+    assert 'wrong-host' not in str(result.data) and 'supersecret' not in str(result.data)
+
+
+def test_get_config_diff_treats_declared_config_as_expected(lab_env, tmp_path, monkeypatch):
+    client, lab, containers = lab_env
+    compose = tmp_path / 'compose.yaml'
+    compose.write_text('services:\n  redis:\n    networks: [redis-tier]\n'
+                       '    command: [redis-server, --save, ""]\n'
+                       '    environment:\n      REDIS_PASSWORD: x\n')
+    monkeypatch.setattr(evidence, 'COMPOSE_PATH', compose)
+    containers['redis'].attrs['Config']['Cmd'] = ['redis-server', '--save', '']
+    containers['redis'].attrs['Config']['Env'] = ['REDIS_PASSWORD=x']
+    client.images.get.return_value.attrs = {'Config': {'Env': ['REDIS_PASSWORD=y'],
+                                                       'Cmd': ['redis-server'], 'Entrypoint': None}}
+    result = registry.dispatch('get_config_diff', {'service': 'redis'})
+    assert result.ok, result.error
+    record = result.data['services']['redis']
+    assert record['command_overridden'] is True and record['command_drift'] is False
+    assert record['env_overridden'] == ['REDIS_PASSWORD'] and record['env_unexpected'] == []
+    assert result.data['drift'] is False

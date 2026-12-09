@@ -11,14 +11,18 @@ from backend.collectors.docker import DockerCollector
 from backend.collectors.docker_logs import DockerLogsCollector
 from backend.collectors.tcp_probe import run_worker_probe
 from backend.daemon.monitor import EVENT_FILTERS, is_owned_event, normalize_event
-from backend.tools.lab_access import attached_networks, exposed_tcp_ports, network_roles, owned_lab
+from backend.tools.lab_access import (
+    ROOT, attached_networks, exposed_tcp_ports, network_roles, owned_lab,
+)
 from backend.tools.redaction import redact
 from backend.tools.schemas import (
-    ConnectivityArgs, GetLogsArgs, InspectServiceArgs, ListServicesArgs, RecentEventsArgs,
+    ConfigDiffArgs, ConnectivityArgs, ExplainPathArgs, GetLogsArgs, InspectServiceArgs, ListServicesArgs,
+    RecentEventsArgs,
 )
 from lab.investigation_service import helper_image
 
 UI_SERVICES = ('vote', 'result')
+COMPOSE_PATH = ROOT / 'lab/compose.yaml'
 MAX_LINE_CHARS = 1_000
 MAX_LOG_CHARS = 8_000
 MAX_FILTER_SCAN = 2_000
@@ -190,6 +194,122 @@ def get_recent_events(args: RecentEventsArgs) -> dict[str, Any]:
     warnings = [f'Showing the newest {len(newest)} of {len(events)} events.'] if len(newest) < len(events) else []
     return {'since_seconds': args.since_seconds, 'service': args.service, 'total': len(events),
             'events': newest, '_warnings': warnings}
+
+
+def explain_path(args: ExplainPathArgs) -> dict[str, Any]:
+    """Static network path between two services. Reads metadata only and opens nothing."""
+    with owned_lab() as (lab, _client):
+        roles = network_roles(lab)
+        source = lab.owned_container(args.from_service)
+        destination = lab.owned_container(args.to_service)
+        source_networks = attached_networks(source.attrs or {}, roles)
+        destination_networks = attached_networks(destination.attrs or {}, roles)
+        shared = sorted(set(source_networks) & set(destination_networks))
+        ports = exposed_tcp_ports(destination.attrs or {})
+        source_running = ((source.attrs or {}).get('State') or {}).get('Status') == 'running'
+        destination_running = ((destination.attrs or {}).get('State') or {}).get('Status') == 'running'
+        port_exposed = None if args.port is None else args.port in ports
+        return {
+            'from_service': args.from_service, 'to_service': args.to_service,
+            'from_networks': source_networks, 'to_networks': destination_networks,
+            'shared_networks': shared, 'to_exposed_ports': ports,
+            'port': args.port, 'port_exposed': port_exposed,
+            'from_running': source_running, 'to_running': destination_running,
+            'reachable': bool(shared) and source_running and destination_running and port_exposed is not False,
+            'note': 'Static path from Docker metadata. Use test_connectivity to open a TCP connection.',
+        }
+
+
+def _env_map(values: Any) -> dict[str, str]:
+    pairs = {}
+    for entry in values or ():
+        key, _, value = str(entry).partition('=')
+        if key:
+            pairs[key] = value
+    return pairs
+
+
+def _command(config: dict[str, Any]) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    return (tuple(config.get('Entrypoint') or ()), tuple(config.get('Cmd') or ()))
+
+
+def _declared_services() -> dict[str, Any]:
+    """The demo lab's declared service configuration, or an empty map if it is unavailable."""
+    try:
+        import yaml
+    except ImportError:
+        return {}
+    try:
+        data = yaml.safe_load(COMPOSE_PATH.read_text(encoding='utf-8')) or {}
+    except (OSError, yaml.YAMLError):
+        return {}
+    services = data.get('services') if isinstance(data, dict) else None
+    return services if isinstance(services, dict) else {}
+
+
+def _declared_env_keys(entry: dict[str, Any]) -> set[str]:
+    environment = entry.get('environment')
+    if isinstance(environment, dict):
+        return set(environment)
+    if isinstance(environment, list):
+        return {str(item).partition('=')[0] for item in environment}
+    return set()
+
+
+def get_config_diff(args: ConfigDiffArgs) -> dict[str, Any]:
+    """Running configuration against the image defaults, the manifest and the declared compose."""
+    with owned_lab() as (lab, client):
+        roles = network_roles(lab)
+        declared_services = _declared_services()
+        services = [args.service] if args.service else sorted(lab.manifest['services'])
+        records, drift = {}, False
+        for service in services:
+            container = lab.owned_container(service)
+            attrs = container.attrs or {}
+            config = attrs.get('Config') or {}
+            image_id = attrs.get('Image')
+            manifest_image = (lab.manifest.get('images') or {}).get(service) or {}
+            declared = declared_services.get(service) if isinstance(declared_services.get(service), dict) else {}
+            declared_networks = declared.get('networks') if isinstance(declared.get('networks'), list) else []
+            record: dict[str, Any] = {
+                'image_id': image_id,
+                'declared_image': manifest_image.get('reference'),
+                # None means the manifest has no entry, so identity is not judged.
+                'image_matches_manifest': (image_id == manifest_image.get('id')) if manifest_image else None,
+                'networks': attached_networks(attrs, roles),
+                'networks_match': (set(attached_networks(attrs, roles)) == set(declared_networks)
+                                   if declared_networks else None),
+            }
+            try:
+                image_config = client.images.get(image_id).attrs.get('Config') or {}
+            except Exception:
+                record.update(image_available=False, command_overridden=None, command_drift=None,
+                              env_added=[], env_removed=[], env_overridden=[], env_unexpected=[])
+            else:
+                running_env, image_env = _env_map(config.get('Env')), _env_map(image_config.get('Env'))
+                added = sorted(set(running_env) - set(image_env))
+                overridden = sorted(key for key in set(running_env) & set(image_env)
+                                    if running_env[key] != image_env[key])
+                declared_env = _declared_env_keys(declared)
+                command_overridden = _command(config) != _command(image_config)
+                declared_command = declared.get('command')
+                declared_command = tuple(declared_command) if isinstance(declared_command, list) else ()
+                record.update(
+                    image_available=True,
+                    command_overridden=command_overridden,
+                    # A command or key the compose also declares is configuration, not drift.
+                    command_drift=command_overridden and tuple(config.get('Cmd') or ()) != declared_command,
+                    env_added=added,
+                    env_removed=sorted(set(image_env) - set(running_env)),
+                    env_overridden=overridden,
+                    env_unexpected=[key for key in added + overridden if key not in declared_env],
+                )
+            records[service] = record
+            drift = drift or record['image_matches_manifest'] is False or record['networks_match'] is False or any(
+                record.get(key) for key in ('command_drift', 'env_unexpected'))
+        return {'services': records, 'drift': drift,
+                'note': ('Compared with the image defaults, the manifest and the declared compose. '
+                         'Environment key names only; values are never returned.')}
 
 
 def check_connectivity(args: ConnectivityArgs) -> dict[str, Any]:

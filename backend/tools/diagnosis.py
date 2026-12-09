@@ -8,7 +8,8 @@ from backend.diagnosis.catalogue_loader import load_catalogues
 from backend.optimization.planner import DiagnosticPolicy
 from backend.tools.lab_access import json_safe, owned_lab, top_beliefs
 from backend.tools.schemas import (
-    PROBE_SERVICES, ExplainHypothesisArgs, GetInvestigationArgs, RunInvestigationArgs, RunProbeArgs,
+    PROBE_SERVICES, CompareHypothesesArgs, ExplainHypothesisArgs, GetInvestigationArgs, RunInvestigationArgs,
+    RunProbeArgs,
 )
 from backend.tools.store import INVESTIGATIONS
 from lab.investigation_service import (
@@ -20,6 +21,7 @@ from lab.voting_app_diagnostics import (
 
 LIVE_PROBES = tuple(PROBE_SERVICES)
 OBSERVABLE_LIKELIHOOD_RATIO = 2.0
+COMPARE_PROBES = 6
 
 
 def _resolve(lab_context):
@@ -187,6 +189,43 @@ def _observability(loaded, hypothesis):
                             'likelihood_ratio': round(ratios[outcome], 3)}
         strongest = max(strongest, ratios[outcome])
     return signature, strongest >= OBSERVABLE_LIKELIHOOD_RATIO
+
+
+def compare_hypotheses(args: CompareHypothesesArgs) -> dict[str, Any]:
+    """Catalogue-only: the live probes that separate two hypotheses, and the expected outcome."""
+    loaded = _catalogue()
+    left_id, right_id = args.hypothesis_a, args.hypothesis_b
+    for identifier in (left_id, right_id):
+        if identifier not in loaded.initial_prior:
+            raise KeyError(f'Unknown hypothesis: {identifier}')
+    if left_id == right_id:
+        raise ValueError('Choose two different hypotheses')
+    rows = []
+    for probe in LIVE_PROBES:
+        left = loaded.tests[probe].likelihoods[left_id]
+        right = loaded.tests[probe].likelihoods[right_id]
+        separation = 0.5 * sum(abs(left[outcome] - right[outcome]) for outcome in left)
+        if separation <= 0:
+            continue
+        outcome = max(left, key=lambda name: (abs(left[name] - right[name]), name))
+        rows.append({
+            'test_id': probe,
+            'target_service': PROBE_SERVICES[probe],
+            'separation': round(separation, 3),
+            'most_different_outcome': outcome,
+            'likelihood_a': round(left[outcome], 4),
+            'likelihood_b': round(right[outcome], 4),
+        })
+    rows.sort(key=lambda row: (-row['separation'], row['test_id']))
+    return json_safe({
+        'source': 'catalogue', 'hypothesis_a': left_id, 'hypothesis_b': right_id,
+        'observable_live': {left_id: _observability(loaded, left_id)[1],
+                            right_id: _observability(loaded, right_id)[1]},
+        'separating_probes': rows[:COMPARE_PROBES],
+        'note': ('Catalogue likelihoods only, no posterior. Separation is the total variation between '
+                 'the two rows: 0 means the probe cannot tell them apart, 1 is decisive. Run one with '
+                 'run_investigation(resume_from=<id>, include_tests=[...]).'),
+    })
 
 
 def explain_hypothesis(args: ExplainHypothesisArgs) -> dict[str, Any]:

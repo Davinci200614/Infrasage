@@ -50,6 +50,23 @@ class RecentEventsArgs(ToolArgs):
     limit: StrictInt = Field(50, ge=1, le=100, description='Most recent events to return.')
 
 
+class ExplainPathArgs(ToolArgs):
+    from_service: ServiceName = Field(description='Service that would open the connection.')
+    to_service: ServiceName = Field(description='Destination service.')
+    port: StrictInt | None = Field(
+        None, ge=1, le=65_535, description='Optional destination TCP port to check against the exposed ports.')
+
+    @model_validator(mode='after')
+    def _distinct_services(self):
+        if self.from_service == self.to_service:
+            raise ValueError('from_service and to_service must differ')
+        return self
+
+
+class ConfigDiffArgs(ToolArgs):
+    service: ServiceName | None = Field(None, description='One owned service; omit for all five.')
+
+
 class ConnectivityArgs(ToolArgs):
     from_service: ServiceName = Field(description='Service whose network namespace opens the connection.')
     to_service: ServiceName = Field(description='Destination service.')
@@ -85,6 +102,11 @@ class RunInvestigationArgs(ToolArgs):
         description='Continue this investigation: keep its posterior and skip the probes it ran.')
     include_tests: list[ProbeName] | None = Field(
         None, description='Run only these probes in this round. Omit to let the planner choose.')
+
+
+class CompareHypothesesArgs(ToolArgs):
+    hypothesis_a: str = Field(pattern=r'^[a-z][a-z0-9_]*$', description='First catalogue hypothesis id.')
+    hypothesis_b: str = Field(pattern=r'^[a-z][a-z0-9_]*$', description='Second catalogue hypothesis id.')
 
 
 class GetInvestigationArgs(ToolArgs):

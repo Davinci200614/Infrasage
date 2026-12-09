@@ -63,7 +63,7 @@ read-only diagnostics. Chat supports the offline commands `status`,
 `inspect <service>`, `logs <service>`, `events`, `probe`, `investigate`,
 `trace`, `incidents`, `incident`, and `explain [hypothesis]`.
 
-The chat agent uses 11 read-only tools. None of them changes lab state.
+The chat agent uses 14 read-only tools. None of them changes lab state.
 
 | Layer | Tool | Returns |
 | --- | --- | --- |
@@ -72,11 +72,14 @@ The chat agent uses 11 read-only tools. None of them changes lab state.
 | Evidence | `get_logs` | Bounded, redacted log lines with a substring filter |
 | Evidence | `get_recent_events` | Owned container and network lifecycle events |
 | Evidence | `test_connectivity` | One TCP connect between services on a shared network |
+| Evidence | `explain_path` | Static network path between two services; opens no connection |
+| Evidence | `get_config_diff` | Container versus image config: image identity, command and environment key names |
 | Inference | `run_probe` | One catalogued Bayesian probe and its posterior |
 | Inference | `run_investigation` | Bayesian verdict (HEALTHY, DIAGNOSED or ABSTAIN) and an `investigation_id`; `resume_from` continues a run from its stored posterior |
 | Inference | `get_investigation` | Step-by-step trace of a stored investigation |
 | Inference | `list_incidents`, `get_incident` | Watchdog incidents and their verdicts |
 | Inference | `explain_hypothesis` | Catalogue priors, likelihoods and live observability |
+| Inference | `compare_hypotheses` | The probes that separate two causes most, with each expected outcome |
 
 Evidence results never update the Bayesian posterior. To score the configured
 LLM on synthetic replay scenarios without touching the lab, run

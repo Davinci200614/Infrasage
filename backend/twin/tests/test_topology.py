@@ -11,10 +11,12 @@ from backend.twin import topology
 
 
 def _container(service: str, *, networks: tuple[str, ...] = (), env: list[str] | None = None,
-               restart: str = "unless-stopped", ports: dict | None = None) -> dict:
+               image_env: list[str] | None = None, restart: str = "unless-stopped",
+               ports: dict | None = None) -> dict:
     return {
         "Id": f"{service}-{'0' * 59}",
         "Image": f"sha256:{service}-image",
+        "ImageEnv": image_env or [],
         "RepoDigests": [f"example/{service}@sha256:{service}-digest"],
         "Config": {
             "Labels": {"com.docker.compose.service": service},
@@ -46,6 +48,10 @@ class FakeDocker:
         if args[:2] == ("network", "inspect"):
             rows = [row for row in self.networks if row["Name"] in args[2:]]
             return self._done(json.dumps(rows))
+        if args[:2] == ("image", "inspect"):
+            rows = [{"Id": row["Image"], "Config": {"Env": row["ImageEnv"]}}
+                    for row in self.containers if row["Image"] in args[2:]]
+            return self._done(json.dumps(rows))
         return self._done("")
 
     @staticmethod
@@ -56,7 +62,8 @@ class FakeDocker:
 @pytest.fixture
 def fake(monkeypatch):
     containers = [
-        _container("redis", networks=("redis-tier",), env=["REDIS_PASSWORD=supersecret"]),
+        _container("redis", networks=("redis-tier",), env=["REDIS_PASSWORD=supersecret"],
+                   image_env=["REDIS_VERSION=7"]),
         _container("worker", networks=("redis-tier", "db-tier"), restart="no"),
     ]
     networks = [
@@ -78,6 +85,7 @@ def test_reads_services_images_networks_and_runtime_policy(fake):
     assert redis.networks == ("redis-tier",)
     assert redis.restart_policy == "unless-stopped"
     assert redis.command == ("run", "redis")
+    assert redis.image_env_keys == ("REDIS_VERSION",)
     assert redis.healthcheck["Test"] == ["CMD", "true"]
     assert result.services["worker"].restart_policy == "no"
     assert set(result.networks) == {"redis-tier", "db-tier"}

@@ -31,6 +31,7 @@ class Service:
     healthcheck: dict[str, Any] | None
     command: tuple[str, ...]
     env_keys: tuple[str, ...]
+    image_env_keys: tuple[str, ...]
     published_ports: tuple[str, ...]
 
 
@@ -117,7 +118,22 @@ def _published_ports(attrs: dict[str, Any]) -> tuple[str, ...]:
     return tuple(sorted(bindings))
 
 
-def _service(attrs: dict[str, Any], project: str) -> Service:
+def _image_env_keys(image_ids: set[str]) -> dict[str, tuple[str, ...]]:
+    """Environment key names the images already supply, so a copy need not repeat them."""
+    if not image_ids:
+        return {}
+    proc = docker.run("image", "inspect", *sorted(image_ids))
+    if proc.returncode:
+        raise TopologyError(f"docker image inspect failed: {proc.stderr.strip()}")
+    rows = _json(proc.stdout, "image inspect")
+    return {
+        row.get("Id", ""): _env_keys((row.get("Config") or {}).get("Env"))
+        for row in (rows if isinstance(rows, list) else [rows])
+    }
+
+
+def _service(attrs: dict[str, Any], project: str,
+             image_env: dict[str, tuple[str, ...]]) -> Service:
     labels = (attrs.get("Config") or {}).get("Labels") or {}
     name = labels.get("com.docker.compose.service")
     if not name:
@@ -125,15 +141,17 @@ def _service(attrs: dict[str, Any], project: str) -> Service:
     config = attrs.get("Config") or {}
     healthcheck = config.get("Healthcheck")
     attached = (attrs.get("NetworkSettings") or {}).get("Networks") or {}
+    image_id = attrs.get("Image") or config.get("Image") or ""
     return Service(
         name=name,
-        image_id=attrs.get("Image") or config.get("Image") or "",
+        image_id=image_id,
         image_digests=_as_tuple(attrs.get("RepoDigests")),
         networks=tuple(sorted({_network_role(key, project) for key in attached})),
         restart_policy=((attrs.get("HostConfig") or {}).get("RestartPolicy") or {}).get("Name") or "",
         healthcheck=dict(healthcheck) if isinstance(healthcheck, dict) else None,
         command=_as_tuple(config.get("Cmd")),
         env_keys=_env_keys(config.get("Env")),
+        image_env_keys=image_env.get(image_id, ()),
         published_ports=_published_ports(attrs),
     )
 
@@ -161,10 +179,12 @@ def read_topology(project: str) -> Topology:
     ids = _container_ids(project)
     if not ids:
         raise TopologyError(f"no containers for project {project}")
+    inspected = _inspect(ids)
+    image_env = _image_env_keys({row.get("Image", "") for row in inspected} - {""})
     services: dict[str, Service] = {}
     network_names: set[str] = set()
-    for attrs in _inspect(ids):
-        service = _service(attrs, project)
+    for attrs in inspected:
+        service = _service(attrs, project, image_env)
         services[service.name] = service
         network_names.update(service.networks)
     networks = _networks([f"{project}_{name}" for name in sorted(network_names)])

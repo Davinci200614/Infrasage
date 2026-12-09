@@ -341,6 +341,20 @@
 
     .panel-block { margin-top: 18px; }
     .panel-block h3 { margin: 0 0 8px; font-size: .88rem; font-weight: 600; }
+    .run-track { height: 6px; border-radius: 2px; background: var(--sunken); overflow: hidden; }
+    .run-fill { display: block; width: 0; height: 100%; background: var(--accent); transition: width .25s ease; }
+    .run-status { margin: 8px 0; font-size: .84rem; color: var(--muted); }
+    .run-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+    .run-step {
+      display: grid; grid-template-columns: 8px minmax(0, 1fr); gap: 8px; align-items: start;
+      font-size: .84rem; color: var(--muted);
+    }
+    .run-step i { width: 7px; height: 7px; margin-top: 5px; border-radius: 50%; background: var(--idle); }
+    .run-step.running { color: var(--ink); }
+    .run-step.running i { background: var(--accent); animation: pulse 1.2s infinite ease-in-out; }
+    .run-step.done i { background: var(--ok); }
+    .run-step.bad i { background: var(--bad); }
+    .run-step span { overflow-wrap: anywhere; }
     .actions { display: grid; gap: 8px; }
     .action {
       display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 12px; text-align: left;
@@ -503,6 +517,12 @@
           <div class="meter" id="bars" role="list" aria-label="Hypothesis probabilities"></div>
           <p class="threshold-key" id="threshold-key" hidden><i aria-hidden="true"></i><span id="threshold-text"></span></p>
           <button class="text-button more" id="show-more" type="button" hidden>Show all hypotheses</button>
+        </section>
+        <section class="panel-block" id="run-block" aria-labelledby="run-title" hidden>
+          <h3 id="run-title">Investigation</h3>
+          <div class="run-track" aria-hidden="true"><span class="run-fill" id="run-fill"></span></div>
+          <p class="run-status" id="run-status" role="status"></p>
+          <ol class="run-steps" id="run-steps"></ol>
         </section>
         <section class="panel-block" aria-labelledby="actions-title">
           <h3 id="actions-title">Quick actions</h3>
@@ -1209,13 +1229,79 @@
       catch (error) { byId('action-note').textContent = error.message; }
       finally { button.disabled = false; }
     }
-    byId('investigate').addEventListener('click', event => quickAction(event.currentTarget, async () => {
-      const result = await request('/api/tools/run_investigation', {});
-      if (!result.ok) throw new Error(result.error);
-      updateChart(result.data);
-      void refreshStatus();
-      return 'Investigation finished: ' + (result.data.diagnosed_hypothesis ? humanize(result.data.diagnosed_hypothesis) : String(result.data.decision).toLowerCase()) + '.';
-    }));
+    let activeRun = null;
+    let runMax = 8;
+    function renderRun(status) {
+      const events = status.events || [];
+      const sig = status.state + ':' + events.length;
+      if (byId('run-block').dataset.sig === sig) return;
+      byId('run-block').dataset.sig = sig;
+      const probes = new Map();
+      for (const event of events) {
+        if (event.phase === 'probe_started') {
+          probes.set(event.test_id, { label: 'Probe ' + humanize(event.test_id), tone: 'running' });
+        } else if (event.phase === 'probe_finished') {
+          probes.set(event.test_id, {
+            label: 'Probe ' + humanize(event.test_id) + ': ' + (event.outcome || event.status || 'done'),
+            tone: 'done',
+          });
+        } else if (event.phase === 'probe_failed') {
+          probes.set(event.test_id, { label: 'Probe ' + humanize(event.test_id) + ': failed', tone: 'bad' });
+        }
+      }
+      const steps = [...probes.values()];
+      const data = status.result && status.result.data;
+      if (status.state === 'done' && data) {
+        const label = data.decision === 'HEALTHY' ? 'healthy'
+          : data.diagnosed_hypothesis ? humanize(data.diagnosed_hypothesis) : String(data.decision || 'done').toLowerCase();
+        steps.push({ label: 'Verdict: ' + label, tone: 'done' });
+      } else if (status.state === 'error') {
+        steps.push({ label: status.error || (status.result && status.result.error) || 'Investigation failed', tone: 'bad' });
+      }
+      const ratio = status.state === 'running' ? Math.min(probes.size / runMax, 1) : 1;
+      byId('run-fill').style.width = Math.round(ratio * 100) + '%';
+      byId('run-status').textContent = status.state === 'running'
+        ? 'Running · ' + probes.size + ' of up to ' + runMax + ' probes'
+        : status.state === 'done' ? 'Finished' : 'Failed';
+      byId('run-steps').replaceChildren(...steps.map(step => {
+        const item = element('li', 'run-step ' + step.tone);
+        item.append(element('i'), element('span', '', step.label));
+        return item;
+      }));
+    }
+    async function runInvestigation() {
+      if (activeRun) return 'An investigation is already running.';
+      const started = await request('/api/investigations', {});
+      if (!started.run_id) throw new Error(started.error || 'Could not start the investigation.');
+      activeRun = started.run_id;
+      runMax = Number(started.max_attempts) || 8;
+      byId('run-block').hidden = false;
+      byId('run-block').dataset.sig = '';
+      byId('run-fill').style.width = '0';
+      byId('run-status').textContent = 'Starting…';
+      byId('run-steps').replaceChildren();
+      try {
+        let status;
+        for (;;) {
+          status = await request('/api/investigations/' + activeRun);
+          renderRun(status);
+          if (status.state !== 'running') break;
+          await new Promise(resolve => setTimeout(resolve, 600));
+        }
+        if (status.state === 'done' && status.result && status.result.ok) {
+          updateChart(status.result.data);
+          void refreshStatus();
+          const data = status.result.data || {};
+          const label = data.decision === 'HEALTHY' ? 'healthy'
+            : data.diagnosed_hypothesis ? humanize(data.diagnosed_hypothesis) : String(data.decision || 'done').toLowerCase();
+          return 'Investigation finished: ' + label + '.';
+        }
+        throw new Error(status.error || (status.result && status.result.error) || 'The investigation failed.');
+      } finally {
+        activeRun = null;
+      }
+    }
+    byId('investigate').addEventListener('click', event => quickAction(event.currentTarget, runInvestigation));
     byId('probe').addEventListener('click', event => quickAction(event.currentTarget, async () => {
       const result = await request('/api/tools/run_probe', { probe_name: 'worker_redis_connectivity' });
       if (!result.ok) throw new Error(result.error);

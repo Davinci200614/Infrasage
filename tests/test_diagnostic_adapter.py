@@ -127,3 +127,17 @@ def test_completed_evidence_updates_existing_engine(test,raw):
     posterior=apply_observation(prior,test,r.observation)
     assert posterior!=prior
     assert sum(posterior.values())==pytest.approx(1)
+
+
+def test_progress_callback_is_optional_and_guarded():
+    from lab.voting_app_diagnostics import PROGRESS_CALLBACK, report_progress
+    report_progress(phase='ignored_without_callback')
+    seen = []
+    token = PROGRESS_CALLBACK.set(seen.append)
+    try:
+        report_progress(phase='probe_started', test_id='redis_runtime_state')
+        PROGRESS_CALLBACK.set(lambda event: 1 / 0)
+        report_progress(phase='ignored_on_failure')
+    finally:
+        PROGRESS_CALLBACK.reset(token)
+    assert seen == [{'phase': 'probe_started', 'test_id': 'redis_runtime_state'}]

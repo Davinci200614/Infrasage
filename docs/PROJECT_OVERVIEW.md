@@ -187,9 +187,10 @@ To try it, see "Simulating a fault" below.
   call and its arguments; a notice explains when the offline commands answered.
 - **Right panel:** the latest verdict, the probability bars with the 80% threshold line,
   and quick actions (run a full investigation, probe worker to Redis, refresh the latest
-  incident). The quick actions use no LLM credit.
-- **Bottom-right account area:** display name, provider and model, and the theme
-  (System, Light or Dark).
+  incident). The quick actions use no LLM credit. A full investigation shows a live probe
+  timeline: the bar, each probe with its outcome, and the verdict.
+- **Bottom-right account area:** display name, provider and model, and the palette
+  (Petrol, Cobalt, Graphite or Dark). Light is the default.
 
 The HTTP API behind it:
 
@@ -200,6 +201,8 @@ The HTTP API behind it:
 | `GET /api/incidents`, `GET /api/incidents/latest` | Watchdog incidents. |
 | `POST /api/tools/{name}` | Run one tool directly. |
 | `POST /api/chat` | Send a message: `{message, history}` returns the reply, tool calls, history, mode and any fallback reason. |
+| `POST /api/investigations` | Start one read-only investigation. Returns `{run_id, max_attempts}`. A second start returns 409 while one runs. |
+| `GET /api/investigations/{id}` | Run state, probe events and result: `{state, events, result, error}`. |
 
 ## The watchdog
 

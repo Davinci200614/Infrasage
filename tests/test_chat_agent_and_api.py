@@ -3,6 +3,7 @@ from importlib.util import find_spec
 import json
 import os
 from pathlib import Path
+import time
 from unittest.mock import Mock, call
 
 from fastapi.testclient import TestClient
@@ -376,6 +377,34 @@ def api(monkeypatch):
     with TestClient(create_app(ChatAgent(LLMConfig())),
                     backend_options={'use_uvloop': find_spec('uvloop') is not None}) as client:
         yield client, execute
+
+
+def test_investigation_progress_streams_probe_events(monkeypatch):
+    from lab.voting_app_diagnostics import report_progress
+
+    def execute(name, arguments):
+        assert name == 'run_investigation' and arguments == {}
+        report_progress(phase='probe_started', test_id='redis_runtime_state')
+        report_progress(phase='probe_finished', test_id='redis_runtime_state',
+                        status='completed', outcome='running')
+        return ToolResult(tool=name, ok=True, data={
+            'decision': 'HEALTHY', 'diagnosed_hypothesis': None, 'posterior': {'no_fault': .9}})
+
+    monkeypatch.setattr('backend.api.routes.dispatch', execute)
+    app = create_app(ChatAgent(LLMConfig()))
+    with TestClient(app, backend_options={'use_uvloop': find_spec('uvloop') is not None}) as client:
+        started = client.post('/api/investigations').json()
+        assert started['max_attempts'] == 8
+        for _ in range(200):
+            status = client.get('/api/investigations/' + started['run_id']).json()
+            if status['state'] != 'running':
+                break
+            time.sleep(0.01)
+
+    assert status['state'] == 'done'
+    assert [event['phase'] for event in status['events']] == ['probe_started', 'probe_finished']
+    assert status['result']['ok'] is True
+    assert status['result']['data']['decision'] == 'HEALTHY'
 
 
 def test_get_console_health_status_and_latest_incident(api):

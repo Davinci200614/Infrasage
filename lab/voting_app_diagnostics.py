@@ -1,4 +1,5 @@
 """Voting App diagnostics and the adapter from Docker evidence to Core V1."""
+from contextvars import ContextVar
 from copy import deepcopy
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
@@ -8,6 +9,20 @@ from typing import Any, Callable, Sequence
 
 # (test_id, acquire) -> (evidence, measured_joules | None, energy_method)
 EnergyMeasure = Callable[[str, Callable[[], Any]], tuple[Any, float | None, str]]
+# Optional observer for one live run. The API sets it per thread; every other caller leaves it unset.
+PROGRESS_CALLBACK: ContextVar[Callable[[dict[str, Any]], None] | None] = ContextVar(
+    'voting_app_progress', default=None)
+
+
+def report_progress(**event: Any) -> None:
+    """Report one progress event. A progress failure must never stop a diagnosis."""
+    callback = PROGRESS_CALLBACK.get()
+    if callback is None:
+        return
+    try:
+        callback(event)
+    except Exception:
+        pass
 
 from backend.collectors.docker import DockerCollector, valid_container_id, valid_container_name
 from backend.collectors.tcp_probe import CONFIG_KEYS, valid_probe_config
@@ -1012,16 +1027,30 @@ class VotingAppDiagnostics:
 
     def execute(self, binding: CandidateBinding, *, deadline_seconds: float) -> Evidence:
         """Acquire once; optional energy telemetry wraps the acquisition and never repeats it."""
-        if self.energy_measure is None:
-            return self._acquire(binding, deadline_seconds=deadline_seconds)
-        evidence, joules, method = self.energy_measure(
-            binding.test.identifier, lambda: self._acquire(binding, deadline_seconds=deadline_seconds))
-        observation = evidence.observation
-        if joules is not None and math.isfinite(joules) and joules >= 0:
-            observation = replace(observation, measured_energy_joules=joules)
-        else:
-            method = 'not_measured'
-        return replace(evidence, observation=observation, metadata={**evidence.metadata, 'energy_method': method})
+        test_id = binding.test.identifier
+        report_progress(phase='probe_started', test_id=test_id)
+        try:
+            if self.energy_measure is None:
+                evidence = self._acquire(binding, deadline_seconds=deadline_seconds)
+            else:
+                evidence, joules, method = self.energy_measure(
+                    test_id, lambda: self._acquire(binding, deadline_seconds=deadline_seconds))
+                observation = evidence.observation
+                if joules is not None and math.isfinite(joules) and joules >= 0:
+                    observation = replace(observation, measured_energy_joules=joules)
+                else:
+                    method = 'not_measured'
+                evidence = replace(evidence, observation=observation,
+                                   metadata={**evidence.metadata, 'energy_method': method})
+        except Exception:
+            report_progress(phase='probe_failed', test_id=test_id)
+            raise
+        observation = getattr(evidence, 'observation', None)
+        if observation is not None:
+            report_progress(phase='probe_finished', test_id=test_id,
+                            status=getattr(observation.execution_status, 'value', 'unknown'),
+                            outcome=observation.observed_outcome)
+        return evidence
 
     def _acquire(self, binding: CandidateBinding, *, deadline_seconds: float) -> Evidence:
         capability = self.check_capability(binding)

@@ -1,6 +1,9 @@
 """Read-only diagnostic routes and the prototype browser console."""
+from datetime import datetime, timezone
 from pathlib import Path
+from threading import Lock, Thread
 from typing import Any
+from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
@@ -8,10 +11,16 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from backend.agent.chat_agent import MAX_HISTORY, MAX_MESSAGE
 from backend.tools import TOOL_REGISTRY, dispatch
-from backend.tools.schemas import ToolResult
+from backend.tools.schemas import RunInvestigationArgs, ToolResult
+from lab.voting_app_diagnostics import PROGRESS_CALLBACK
 
 router = APIRouter()
 INDEX = Path(__file__).resolve().parent / 'static' / 'index.html'
+RUN_HISTORY = 8
+PROGRESS_EVENTS = 60
+_runs: dict[str, dict[str, Any]] = {}
+_run_lock = Lock()
+_active_run: str | None = None
 
 
 class ChatRequest(BaseModel):
@@ -27,6 +36,38 @@ class ChatResponse(BaseModel):
     mode: str
     fallback_reason: str | None = None
     context: str | None = None
+
+
+def _record_progress(run_id: str, event: dict[str, Any]) -> None:
+    with _run_lock:
+        run = _runs.get(run_id)
+        if run is None:
+            return
+        run['events'].append({'at': datetime.now(timezone.utc).isoformat(timespec='seconds'), **event})
+        if len(run['events']) > PROGRESS_EVENTS:
+            del run['events'][:len(run['events']) - PROGRESS_EVENTS]
+
+
+def _execute_run(run_id: str) -> None:
+    token = PROGRESS_CALLBACK.set(lambda event: _record_progress(run_id, event))
+    try:
+        result = dispatch('run_investigation', {})
+        payload = result.model_dump() if hasattr(result, 'model_dump') else result
+        with _run_lock:
+            run = _runs.get(run_id)
+            if run is not None:
+                run['result'] = payload
+                ok = getattr(result, 'ok', False)
+                run['state'] = 'done' if ok else 'error'
+                run['error'] = None if ok else getattr(result, 'error', 'Investigation failed')
+    except Exception as error:
+        with _run_lock:
+            run = _runs.get(run_id)
+            if run is not None:
+                run['state'] = 'error'
+                run['error'] = str(error)
+    finally:
+        PROGRESS_CALLBACK.reset(token)
 
 
 @router.get('/', include_in_schema=False)
@@ -64,3 +105,32 @@ def run_tool(tool_name: str, arguments: dict[str, Any] | None = None) -> ToolRes
 @router.post('/api/chat', response_model=ChatResponse)
 def chat(body: ChatRequest, request: Request):
     return request.app.state.chat_agent.chat(body.message, body.history, include_context=True)
+
+
+@router.post('/api/investigations')
+def start_investigation():
+    global _active_run
+    with _run_lock:
+        active = _runs.get(_active_run) if _active_run else None
+        if active is not None and active['state'] == 'running':
+            raise HTTPException(status_code=409, detail='An investigation is already running')
+        run_id = uuid4().hex[:12]
+        _runs[run_id] = {'state': 'running', 'events': [], 'result': None, 'error': None}
+        _active_run = run_id
+        while len(_runs) > RUN_HISTORY:
+            oldest = next(iter(_runs))
+            if oldest == run_id:
+                break
+            _runs.pop(oldest, None)
+    Thread(target=_execute_run, args=(run_id,), daemon=True).start()
+    return {'run_id': run_id, 'max_attempts': RunInvestigationArgs().max_attempts}
+
+
+@router.get('/api/investigations/{run_id}')
+def investigation_status(run_id: str):
+    with _run_lock:
+        run = _runs.get(run_id)
+        if run is None:
+            raise HTTPException(status_code=404, detail='Unknown investigation')
+        return {'state': run['state'], 'events': list(run['events']),
+                'result': run['result'], 'error': run['error']}

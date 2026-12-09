@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import time
+from types import SimpleNamespace
 from unittest.mock import Mock, call
 
 from fastapi.testclient import TestClient
@@ -450,20 +451,56 @@ def test_chat_endpoint_and_validation(api):
     execute.assert_called_once_with('list_services', {})
 
 
-def test_second_live_investigation_in_one_message_is_refused_without_touching_the_lab(monkeypatch):
+def test_fourth_live_investigation_in_one_message_is_refused_without_touching_the_lab(monkeypatch):
     provider, requests = mocked_client(
         tool_message(('a', 'run_investigation', {})),
         tool_message(('b', 'run_investigation', {})),
-        reply('One investigation is enough.'))
+        tool_message(('c', 'run_investigation', {})),
+        tool_message(('d', 'run_investigation', {})),
+        reply('Three rounds are enough.'))
     execute = Mock(return_value=ToolResult(tool='run_investigation', ok=True, data={'decision': 'HEALTHY'}))
     monkeypatch.setattr('backend.agent.chat_agent.dispatch', execute)
 
     with provider:
         result = ChatAgent(LLMConfig(), client=provider).chat('Is the lab healthy?')
-    execute.assert_called_once_with('run_investigation', '{}')
-    assert [call['ok'] for call in result['tool_calls']] == [True, False]
-    assert 'already ran for this message' in result['tool_calls'][1]['result']['error']
-    assert result['reply'] == 'One investigation is enough.'
+    assert execute.call_count == 3
+    assert [call['ok'] for call in result['tool_calls']] == [True, True, True, False]
+    assert 'budget spent for this message' in result['tool_calls'][3]['result']['error']
+    assert result['reply'] == 'Three rounds are enough.'
+
+
+def test_agent_resumes_an_investigation_to_separate_the_leaders(monkeypatch):
+    arguments = {'resume_from': 'abc123def456', 'include_tests': ['worker_redis_connectivity']}
+    provider, requests = mocked_client(
+        tool_message(('a', 'run_investigation', {})),
+        tool_message(('b', 'run_investigation', arguments)),
+        reply('Resolved after the second round.'))
+    execute = Mock(side_effect=[
+        ToolResult(tool='run_investigation', ok=True,
+                   data={'investigation_id': 'abc123def456', 'decision': 'ABSTAIN'}),
+        ToolResult(tool='run_investigation', ok=True,
+                   data={'investigation_id': '111222333444', 'decision': 'DIAGNOSED'})])
+    monkeypatch.setattr('backend.agent.chat_agent.dispatch', execute)
+
+    with provider:
+        result = ChatAgent(LLMConfig(), client=provider).chat('Find the cause.')
+    assert execute.call_args_list[1] == call('run_investigation', json.dumps(arguments))
+    assert result['tool_calls'][1]['arguments'] == arguments
+    assert [row['ok'] for row in result['tool_calls']] == [True, True]
+    assert result['reply'] == 'Resolved after the second round.'
+
+
+def test_message_stops_at_the_time_budget(monkeypatch):
+    provider, requests = mocked_client(tool_message(('a', 'list_services', {})), reply('Out of time.'))
+    ticks = iter([0.0, 0.0, 999.0])
+    monkeypatch.setattr('backend.agent.chat_agent.time', SimpleNamespace(monotonic=lambda: next(ticks)))
+    execute = Mock(return_value=ToolResult(tool='list_services', ok=True, data={'services': {}}))
+    monkeypatch.setattr('backend.agent.chat_agent.dispatch', execute)
+
+    with provider:
+        result = ChatAgent(LLMConfig(), client=provider).chat('Check status.')
+    assert execute.call_count == 1
+    assert result['reply'] == 'Out of time.'
 
 
 def test_tool_results_reach_the_model_with_readable_precision(monkeypatch):

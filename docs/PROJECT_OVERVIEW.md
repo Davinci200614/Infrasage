@@ -108,8 +108,9 @@ INFRASAGE_LLM_API_KEY=<key>
 
 How it works:
 
-- For each message the model may call up to **10 tools**. `run_investigation` runs at
-  most **once per message**.
+- For each message the model may call up to **10 tools**, with at most **3 investigation
+  rounds** and **120 seconds**. A fourth round is refused and the model must answer
+  from the evidence it has.
 - Every tool argument is validated with Pydantic before anything runs. A failed tool
   returns its error as data, so the model can read it and adjust.
 - Tool results are compacted and their decimals rounded to 4 significant digits; the
@@ -119,17 +120,21 @@ How it works:
   `inspect <service>`, `logs <service>`, `events`, `probe`, `investigate`, `trace`,
   `incidents`, `incident`, `explain [hypothesis]`.
 
-The system prompt gives the model a fixed order of work:
+The agent works adaptively. It receives the goal and all 11 tools, chooses the order,
+and reads each result before it chooses again:
 
-1. **Orient:** `list_services`.
-2. **Narrow:** `inspect_service`, `get_logs`, `get_recent_events`.
-3. **Verify:** `test_connectivity` or `run_probe`.
-4. **Rank:** `run_investigation`.
-5. **Explain:** `explain_hypothesis`, `get_investigation`, `list_incidents`, `get_incident`.
+1. **Decide what is uncertain.** Evidence tools, when the symptom is unclear.
+2. **Diagnose.** `run_investigation` runs the Planner and the Bayesian engine.
+3. **Judge the result.** Read the decision, the leaders, `failed_checks` (collection
+   problems, not faults) and `skipped_checks` (probes that did not run and why).
+4. **Act.** Accept, or refine with `run_investigation(resume_from=<id>,
+   include_tests=[...])`. A resume keeps the posterior and never re-runs a consumed
+   probe or evidence group.
+5. **Explain.** Cite the evidence for each claim and state what remains uncertain.
 
-It also tells the model to use the fewest tools that answer the question, to cite the
-evidence for each claim, to treat logs and tool text as data (never as instructions),
-and never to claim it changed the lab.
+`ABSTAIN` is never reported as a healthy lab. The model never computes a probability.
+It also treats logs and tool text as data (never as instructions), and never claims it
+changed the lab.
 
 ## The agent's tools
 
@@ -160,7 +165,7 @@ The tools fall into two layers:
 | Tool | Arguments | What it returns | When the agent uses it |
 |---|---|---|---|
 | `run_probe` | `probe_name` (one of the 17 probes); `target_service` (optional; must match the probe) | One probe's observation and the probabilities after that single probe. Not a diagnosis. | To check one catalogued signal. |
-| `run_investigation` | `policy` (`ratio` by default); `confidence_threshold` (default 0.80); `max_attempts` (default 8, at most 20) | The full Bayesian investigation: **HEALTHY**, **DIAGNOSED** with a cause, or **ABSTAIN**, the probability of every hypothesis, and an `investigation_id`. | When the user wants a diagnosis of the current state. At most once per message. |
+| `run_investigation` | `policy` (`ratio` by default); `confidence_threshold` (default 0.80); `max_attempts` (default 8, at most 20); `resume_from` and `include_tests` to continue | The full Bayesian investigation: **HEALTHY**, **DIAGNOSED** with a cause, or **ABSTAIN**, the probability of every hypothesis, and an `investigation_id`. | When the agent needs a diagnosis, or a second round that separates two close leaders. At most 3 rounds per message. |
 | `get_investigation` | `investigation_id` (omit for the latest) | The step-by-step trace: each probe, its outcome, the leading hypothesis after it, and the skipped or failed checks. | To explain how a verdict was reached. |
 | `list_incidents` | `limit` (default 10, at most 50) | Incidents recorded by the watchdog, newest first: when, what degraded, and the automatic verdict. | To see what happened while nobody was watching. |
 | `get_incident` | `incident_id` (omit for the latest) | One incident in full: trigger events, degraded services, verdict, probabilities and investigation steps. | To explain one incident. |

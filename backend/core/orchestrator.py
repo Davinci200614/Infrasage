@@ -198,6 +198,9 @@ def run_live_investigation(request: InvestigationRequest, adapter: Investigation
     config = stopping or StoppingConfig()
     state = _InvestigationState(request.initial_beliefs, [b.test for b in request.candidates],
                                 policy or DiagnosticPolicy('ratio'), config)
+    # Consumed by an earlier round: continue the diagnosis without repeating work.
+    state.consumed.update(request.excluded_tests)
+    state.groups.update(request.excluded_groups)
     bindings = {binding.test.identifier: binding for binding in request.candidates}
     started = time.monotonic()
     deadline = started + request.maximum_duration_seconds

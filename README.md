@@ -73,7 +73,7 @@ The chat agent uses 11 read-only tools. None of them changes lab state.
 | Evidence | `get_recent_events` | Owned container and network lifecycle events |
 | Evidence | `test_connectivity` | One TCP connect between services on a shared network |
 | Inference | `run_probe` | One catalogued Bayesian probe and its posterior |
-| Inference | `run_investigation` | Bayesian verdict (HEALTHY, DIAGNOSED or ABSTAIN) and an `investigation_id` |
+| Inference | `run_investigation` | Bayesian verdict (HEALTHY, DIAGNOSED or ABSTAIN) and an `investigation_id`; `resume_from` continues a run from its stored posterior |
 | Inference | `get_investigation` | Step-by-step trace of a stored investigation |
 | Inference | `list_incidents`, `get_incident` | Watchdog incidents and their verdicts |
 | Inference | `explain_hypothesis` | Catalogue priors, likelihoods and live observability |

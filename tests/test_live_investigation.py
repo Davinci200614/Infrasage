@@ -476,3 +476,17 @@ def test_original_four_probes_alone_abstain_instead_of_guessing(loaded, manager,
     assert payload['decision'] == Decision.ABSTAIN
     top = max(payload['investigation']['result']['final_beliefs'].items(), key=lambda item: item[1])
     assert top[0] == 'worker_redis_network_failure'
+
+
+def test_resume_starts_from_the_stored_posterior_and_excludes_consumed_probes(loaded, manager, config):
+    first = run(loaded, manager, config)
+    assert first.result.observations
+    attempted = [row.test_identifier for row in first.result.observations]
+    groups = [loaded.test_metadata[test_id]['evidence_group'] for test_id in attempted]
+    posterior = dict(first.result.final_beliefs)
+
+    second = run(loaded, manager, config, initial_beliefs=posterior,
+                 excluded_tests=attempted, excluded_groups=groups)
+
+    assert second.trace[0]['initial_probabilities'] == pytest.approx(posterior)
+    assert not {row.test_identifier for row in second.result.observations} & set(attempted)

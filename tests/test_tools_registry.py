@@ -100,6 +100,8 @@ def test_schema_export_is_openai_and_ollama_compatible():
     assert investigation['confidence_threshold']['default'] == 0.80
     assert investigation['max_attempts']['default'] == 8
     assert investigation['policy']['default'] == 'ratio'
+    assert investigation['resume_from']['default'] is None
+    assert investigation['include_tests']['anyOf'][0]['items']['enum']
     assert tool_parameters('run_probe')['required'] == ['probe_name']
     assert {spec.layer for spec in registry.TOOL_REGISTRY.values()} == {'evidence', 'inference'}
     json.dumps(tools)
@@ -129,6 +131,8 @@ def test_probe_literals_match_adapter_operations():
     ('run_investigation', {'max_attempts': 21}),
     ('run_investigation', {'policy': 'random'}),
     ('run_investigation', {'unexpected': 1}),
+    ('run_investigation', {'resume_from': 'not-hex'}),
+    ('run_investigation', {'include_tests': ['not_a_probe']}),
     ('list_services', {'verbose': True}),
     ('explain_hypothesis', {'hypothesis_id': 'Bad Id'}),
     ('get_investigation', {'investigation_id': 'not-hex'}),
@@ -236,6 +240,29 @@ def test_run_investigation_overrides_reach_stopping(lab_env, outcomes):
                                        'policy': 'information_gain'}
     assert len(calls) == 2
     assert result.data['decision'] == Decision.ABSTAIN
+
+
+def test_run_investigation_resumes_the_stored_posterior_without_repeating_a_probe(lab_env, outcomes):
+    scripted, calls = outcomes
+    scripted.update({PING: 'healthy', TCP: 'network_unreachable'})
+    first = registry.dispatch('run_investigation', {'max_attempts': 1, 'confidence_threshold': 0.99})
+    assert first.ok, first.error
+    identifier = first.data['investigation_id']
+    ran_first = {row['test_id'] for row in first.data['verified_observations']} | {
+        row['test_id'] for row in first.data['failed_checks']}
+    assert ran_first
+    calls.clear()
+
+    second = registry.dispatch('run_investigation', json.dumps(
+        {'resume_from': identifier, 'max_attempts': 4, 'confidence_threshold': 0.8}))
+    assert second.ok, second.error
+    assert second.data['resumed_from'] == identifier
+    assert not ran_first & set(calls)
+    assert not ran_first & {row['test_id'] for row in second.data['skipped_checks']}
+    # A probe from the first round cannot be targeted again.
+    repeated = registry.dispatch('run_investigation', json.dumps(
+        {'resume_from': identifier, 'include_tests': sorted(ran_first)}))
+    assert not repeated.ok and 'already ran' in repeated.error
 
 
 def test_get_investigation_without_runs_or_unknown_id_is_an_error():

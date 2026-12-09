@@ -5,7 +5,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 import math
 import time
-from typing import Any, Callable, Sequence
+from typing import Any, Callable, Mapping, Sequence
 
 # (test_id, acquire) -> (evidence, measured_joules | None, energy_method)
 EnergyMeasure = Callable[[str, Callable[[], Any]], tuple[Any, float | None, str]]
@@ -1085,7 +1085,10 @@ class VotingAppDiagnostics:
         return normalized
 
     def build_request(self, maximum_duration_seconds: float,
-                      initial_evidence: Sequence[Evidence]) -> InvestigationRequest:
+                      initial_evidence: Sequence[Evidence],
+                      initial_beliefs: Mapping[str, float] | None = None,
+                      excluded_tests: Sequence[str] = (),
+                      excluded_groups: Sequence[str] = ()) -> InvestigationRequest:
         catalogue = self.manager.catalogue
         bindings = {tid: self._binding(catalogue.tests[tid]) for tid in self.targets if tid in catalogue.tests}
         revalidated = []
@@ -1098,8 +1101,9 @@ class VotingAppDiagnostics:
                 revalidated.append(self._normalize_extended(binding, evidence.metadata.get('execution_result')))
             else:
                 revalidated.append(self._revalidate(binding, evidence) if binding else evidence)
-        return InvestigationRequest(catalogue.initial_prior, tuple(bindings.values()),
-                                    maximum_duration_seconds, tuple(revalidated))
+        return InvestigationRequest(initial_beliefs or catalogue.initial_prior, tuple(bindings.values()),
+                                    maximum_duration_seconds, tuple(revalidated),
+                                    tuple(excluded_tests), tuple(excluded_groups))
 
 
 def run_voting_app_investigation(catalogues: LoadedCatalogues, manager: CollectorManager,
@@ -1107,7 +1111,10 @@ def run_voting_app_investigation(catalogues: LoadedCatalogues, manager: Collecto
                                  policy: DiagnosticPolicy | None = None,
                                  stopping: StoppingConfig | None = None,
                                  initial_evidence: Sequence[Evidence] = (),
-                                 energy_measure: EnergyMeasure | None = None) -> LiveInvestigationResult:
+                                 energy_measure: EnergyMeasure | None = None,
+                                 initial_beliefs: Mapping[str, float] | None = None,
+                                 excluded_tests: Sequence[str] = (),
+                                 excluded_groups: Sequence[str] = ()) -> LiveInvestigationResult:
     """Adapt the Voting App model, targets and prior raw records to Core V1."""
     if not isinstance(catalogues, LoadedCatalogues) or not catalogues.research_mode:
         raise ValueError('Live investigations require explicit research catalogues')
@@ -1116,7 +1123,8 @@ def run_voting_app_investigation(catalogues: LoadedCatalogues, manager: Collecto
     if not isinstance(configuration, LiveInvestigationConfig):
         raise TypeError('configuration must be LiveInvestigationConfig')
     adapter = VotingAppDiagnostics(manager, configuration, energy_measure)
-    request = adapter.build_request(configuration.maximum_duration_seconds, initial_evidence)
+    request = adapter.build_request(configuration.maximum_duration_seconds, initial_evidence,
+                                    initial_beliefs, excluded_tests, excluded_groups)
     stopping = stopping or StoppingConfig()
     if stopping.unknown_hypotheses is None:
         stopping = replace(stopping, unknown_hypotheses=VOTING_APP_UNKNOWN_HYPOTHESES)

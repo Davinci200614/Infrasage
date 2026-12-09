@@ -164,11 +164,19 @@ class InvestigationRequest:
     candidates: tuple[CandidateBinding, ...]
     maximum_duration_seconds: float = 30.0
     initial_evidence: tuple[Evidence, ...] = ()
+    # A resumed round continues from a stored posterior without re-running the
+    # tests and evidence groups that already reported.
+    excluded_tests: tuple[str, ...] = ()
+    excluded_groups: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if isinstance(self.maximum_duration_seconds, bool):
             raise ValueError('Investigation deadline must be numeric')
         validate_cost(self.maximum_duration_seconds, 'investigation deadline')
+        for name in ('excluded_tests', 'excluded_groups'):
+            values = getattr(self, name)
+            if not isinstance(values, tuple) or any(not isinstance(v, str) or not v for v in values):
+                raise ValueError(f'{name} must be a tuple of non-empty strings')
 
 
 class InvestigationAdapter(Protocol):

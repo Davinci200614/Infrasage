@@ -4,7 +4,7 @@ Shared by the CLI launcher, the demo CLI and the LLM tool registry so that no
 backend module imports from ``scripts/``.
 """
 import argparse
-from dataclasses import asdict
+from dataclasses import asdict, replace
 
 import docker
 
@@ -225,8 +225,14 @@ def verdict(decision, diagnosed_hypothesis):
     return decision
 
 
-def run_live_investigation_payload(args):
-    """Run one bound investigation and return the JSON-serializable launcher payload."""
+def run_live_investigation_payload(args, resume=None, include_tests=None):
+    """Run one bound investigation and return the JSON-serializable launcher payload.
+
+    ``resume`` continues a stored run: it carries the posterior to start from and
+    the tests and evidence groups that already reported. ``include_tests`` binds
+    only those probes for this round.
+    """
+    resume = resume or {}
     manager = None
     try:
         loaded = load_catalogues(VOTING_APP_CATALOGUE_DIR, research_mode=True)
@@ -238,11 +244,20 @@ def run_live_investigation_payload(args):
             runtime_only=args.runtime_only, connection_timeout=args.connection_timeout, probe_deadline=args.probe_deadline,
             maximum_duration_seconds=args.deadline, runtime_deadline_seconds=args.runtime_deadline,
             probe_context=probe_context(args))
+        if include_tests:
+            requested = list(dict.fromkeys(include_tests))
+            unbound = [test_id for test_id in requested if test_id not in config.test_ids]
+            if unbound:
+                raise ValueError(f'probes cannot be bound in this lab: {unbound}')
+            config = replace(config, test_ids=tuple(requested))
         policy = DiagnosticPolicy(args.policy, config.test_ids, .02, .01)
         result = run_voting_app_investigation(
             loaded, manager, config, policy,
             StoppingConfig(confidence_threshold=args.confidence, max_tests=args.max_tests,
                            max_energy_joules=args.max_energy),
+            initial_beliefs=resume.get('initial_beliefs'),
+            excluded_tests=tuple(resume.get('excluded_tests') or ()),
+            excluded_groups=tuple(resume.get('excluded_groups') or ()),
         )
         investigation = asdict(result)
         tcp_skip_reason = (args.tcp_skip_reason or 'Worker TCP probe disabled by runtime-only mode.'

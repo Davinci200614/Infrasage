@@ -60,16 +60,38 @@ def run_probe(args: RunProbeArgs) -> dict[str, Any]:
     })
 
 
+def _resume_state(loaded, investigation_id: str) -> dict[str, Any]:
+    """The posterior and the consumed tests and groups of a stored investigation."""
+    payload = INVESTIGATIONS.get(investigation_id)
+    if payload is None:
+        raise LookupError(f'Unknown or expired investigation: {investigation_id}')
+    result = payload['investigation']['result']
+    attempted = list(dict.fromkeys(row['test_identifier'] for row in result['observations']))
+    groups = sorted({group for test_id in attempted
+                     for group in [loaded.test_metadata.get(test_id, {}).get('evidence_group')]
+                     if isinstance(group, str)})
+    return {'initial_beliefs': result['final_beliefs'],
+            'excluded_tests': attempted, 'excluded_groups': groups}
+
+
 def run_investigation(args: RunInvestigationArgs) -> dict[str, Any]:
     with owned_lab() as lab_context:
         cli_args, skip_reason = _resolve(lab_context)
     options = parse_args([*cli_args, '--max-attempts', str(args.max_attempts),
                           '--confidence-threshold', str(args.confidence_threshold), '--policy', args.policy])
-    payload = json_safe(run_live_investigation_payload(options))
+    resume = _resume_state(_catalogue(), args.resume_from) if args.resume_from else None
+    if resume is not None and args.include_tests:
+        repeated = sorted(set(args.include_tests) & set(resume['excluded_tests']))
+        if repeated:
+            raise ValueError(f'probes already ran in {args.resume_from}: {repeated}')
+    payload = json_safe(run_live_investigation_payload(
+        options, resume=resume, include_tests=args.include_tests))
     investigation_id = INVESTIGATIONS.put(payload)
     result = payload['investigation']['result']
+    excluded = set(resume['excluded_tests']) if resume else set()
     summary = {
         'investigation_id': investigation_id,
+        'resumed_from': args.resume_from,
         'decision': payload['decision'], 'reason': payload['reason'],
         'diagnosed_hypothesis': payload['diagnosed_hypothesis'],
         'top_beliefs': top_beliefs(result['final_beliefs']),
@@ -79,7 +101,10 @@ def run_investigation(args: RunInvestigationArgs) -> dict[str, Any]:
         'verified_observations': [
             {'test_id': o['test_identifier'], 'outcome': o['observed_outcome']}
             for o in payload['verified_observations']],
-        'skipped_checks': payload['skipped_checks'], 'failed_checks': payload['failed_checks'],
+        # Probes that ran in an earlier round are not "still to do" in this one.
+        'skipped_checks': [check for check in payload['skipped_checks']
+                           if check['test_id'] not in excluded],
+        'failed_checks': payload['failed_checks'],
     }
     if skip_reason:
         summary['_warnings'] = [f'worker_redis_connectivity skipped: {skip_reason}']

@@ -80,6 +80,11 @@ class RunInvestigationArgs(ToolArgs):
     confidence_threshold: float = Field(0.80, gt=0, le=1,
                                         description='Posterior required to diagnose.')
     max_attempts: StrictInt = Field(8, ge=0, le=20, description='Maximum diagnostic attempts.')
+    resume_from: str | None = Field(
+        None, pattern=INVESTIGATION_ID,
+        description='Continue this investigation: keep its posterior and skip the probes it ran.')
+    include_tests: list[ProbeName] | None = Field(
+        None, description='Run only these probes in this round. Omit to let the planner choose.')
 
 
 class GetInvestigationArgs(ToolArgs):

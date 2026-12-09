@@ -77,7 +77,10 @@ _SPECS = (
         'with a fault hypothesis when it does, otherwise ABSTAIN (insufficient evidence). Research model '
         'calibrated on 90 Voting App fault-injection runs; host-pressure, wrong-endpoint and Postgres-saturation '
         'rows remain engineering estimates. '
-        'Returns an investigation_id for get_investigation.'),
+        'Returns an investigation_id for get_investigation. To continue after an '
+        'ABSTAIN, call it again with resume_from set to that id and include_tests set '
+        'to the probes that separate the leaders. The engine keeps the posterior and '
+        'never re-runs a probe or evidence group that already reported.'),
         RunInvestigationArgs, run_investigation, 'inference'),
     ToolSpec('get_investigation', (
         'Step-by-step trace of an investigation from this session: each probe, its outcome and the leading '

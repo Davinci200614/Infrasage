@@ -63,20 +63,24 @@ def declared(tmp_path):
     return path
 
 
-def test_services_keep_image_identity_and_publish_no_port(declared):
+def test_services_keep_image_identity_and_publish_only_loopback(declared):
     document = sandbox.build_compose(_topology(), "abc123", declared)
     redis = document["services"]["redis"]
     assert redis["image"] == "sha256:redis"
     assert redis["command"] == ["redis-server"]
     assert redis["restart"] == "no"
-    assert "ports" not in redis and "ports" not in document["services"]["db"]
+    assert redis["ports"] == ["127.0.0.1::80/tcp"]
+    assert "ports" not in document["services"]["db"]
     assert redis["labels"]["org.infrasage.twin"] == "sandbox"
     assert redis["labels"]["org.infrasage.sandbox.id"] == "abc123"
 
 
-def test_every_network_is_internal_whatever_the_real_one_was(declared):
-    document = sandbox.build_compose(_topology(), "abc123", declared)
-    assert all(network["internal"] is True for network in document["networks"].values())
+def test_network_internal_flags_are_matched(declared):
+    topology = _topology()
+    topology.networks["ui-tier"] = Network("ui-tier", "bridge", False, {})
+    document = sandbox.build_compose(topology, "abc123", declared)
+    assert document["networks"]["db-tier"]["internal"] is True
+    assert document["networks"]["ui-tier"]["internal"] is False
     assert document["networks"]["db-tier"]["driver"] == "bridge"
 
 

@@ -1,9 +1,9 @@
 """Build a matched sandbox from the real topology (roadmap T1, steps 2 and 5-7).
 
-The sandbox reuses the real image identities, commands, health checks and
-network roles. It publishes no host port, keeps every network internal, uses
-only declared values and drops host bind mounts. One sandbox at a time is the
-caller's rule; this module only builds and writes the file.
+The sandbox reuses the real image identities, commands, health checks, network
+roles and internal flags. It publishes only the loopback ports the real target
+publishes, uses only declared values and drops host bind mounts. One sandbox at
+a time is the caller's rule; this module only builds and writes the file.
 """
 
 from __future__ import annotations
@@ -122,8 +122,8 @@ def _volumes(service: str, declared: dict[str, Any]) -> list[str]:
 def _network(network: Network, sandbox_id: str) -> dict[str, Any]:
     return {
         "driver": network.driver or "bridge",
-        # Sandbox rule: no network reaches outside the project.
-        "internal": True,
+        # Match the real target: internal networks stay cut off from the host.
+        "internal": network.internal,
         "labels": {"org.infrasage.twin": "sandbox", "org.infrasage.sandbox.id": sandbox_id},
     }
 
@@ -136,12 +136,14 @@ def _service(service: Service, declared: dict[str, Any], sandbox_id: str,
         "networks": list(service.networks),
         "mem_limit": (declared["services"].get(service.name) or {}).get("mem_limit") or memory,
         "cpus": cpus,
-        # The real lab publishes ports; the sandbox never does (roadmap T1).
     }
     if service.command:
         entry["command"] = list(service.command)
     if service.restart_policy:
         entry["restart"] = service.restart_policy
+    if service.published_ports:
+        # Loopback only, with a random host port: the real target does the same.
+        entry["ports"] = [f"127.0.0.1::{port}" for port in service.published_ports]
     environment = _declared_value(service.name, service, declared)
     if environment:
         entry["environment"] = environment

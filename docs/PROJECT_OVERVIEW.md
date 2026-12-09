@@ -71,7 +71,7 @@ The adapter binds these probes at runtime, so the catalogue keeps
 | `backend/optimization/` | Planner that picks the next probe. |
 | `backend/collectors/` | Reusable Docker, TCP and Netdata collection code. |
 | `lab/` | The Voting App: Compose file, fault scenarios, adapter and probes. |
-| `backend/tools/` | The 14 read-only tools the agent uses. |
+| `backend/tools/` | The 15 read-only tools the agent uses. |
 | `backend/agent/` | The chat agent and its evaluation. |
 | `backend/api/`, `backend/main.py` | FastAPI server and the web console. |
 | `backend/daemon/` | The watchdog that investigates failures without being asked. |
@@ -123,16 +123,19 @@ How it works:
   `inspect <service>`, `logs <service>`, `events`, `probe`, `investigate`, `trace`,
   `incidents`, `incident`, `explain [hypothesis]`.
 
-The agent works adaptively. It receives the goal and all 14 tools, chooses the order,
+The agent works adaptively. It receives the goal and all 15 tools, chooses the order,
 and reads each result before it chooses again:
 
 1. **Decide what is uncertain.** Evidence tools, when the symptom is unclear.
 2. **Diagnose.** `run_investigation` runs the Planner and the Bayesian engine.
-3. **Judge the result.** Read the decision, the leaders, `failed_checks` (collection
-   problems, not faults) and `skipped_checks` (probes that did not run and why).
-4. **Act.** Accept, or refine with `run_investigation(resume_from=<id>,
-   include_tests=[...])`. A resume keeps the posterior and never re-runs a consumed
-   probe or evidence group.
+3. **Judge the result.** `assess_investigation` reads the stored result: the margin
+   between the leaders, contradicting observations, `failed_checks` (collection
+   problems, not faults), unused separating probes and a recommended action.
+4. **Act.** Accept; refine with `run_investigation(resume_from=<id>,
+   include_tests=[...])`; broaden with evidence tools when the leader is the
+   open-world cause or contradicted; or abstain. A resume keeps the posterior, gives
+   the same result as one run over the same evidence, and never re-runs a consumed
+   probe or evidence group. Each round records its assessment in the chat trace.
 5. **Explain.** Cite the evidence for each claim and state what remains uncertain.
 
 `ABSTAIN` is never reported as a healthy lab. The model never computes a probability.
@@ -141,7 +144,7 @@ changed the lab.
 
 ## The agent's tools
 
-All 14 tools are **read-only**: none of them starts, stops, restarts or reconfigures
+All 15 tools are **read-only**: none of them starts, stops, restarts or reconfigures
 anything. They only work on the containers recorded in the lab manifest, and they
 never return container environment variables. Credentials in logs are masked
 (`backend/tools/redaction.py`).
@@ -175,6 +178,7 @@ The tools fall into two layers:
 | `list_incidents` | `limit` (default 10, at most 50) | Incidents recorded by the watchdog, newest first: when, what degraded, and the automatic verdict. | To see what happened while nobody was watching. |
 | `get_incident` | `incident_id` (omit for the latest) | One incident in full: trigger events, degraded services, verdict, probabilities and investigation steps. | To explain one incident. |
 | `explain_hypothesis` | `hypothesis_id` (omit to list all) | Catalogue knowledge. Without an ID: all 16 hypotheses with their starting probabilities and whether the probes can observe them. With an ID: description, starting probability, likelihoods for every probe, the outcome pattern that supports it, and related causes. | To explain what a cause means, without touching the lab. |
+| `assess_investigation` | `investigation_id` (omit for the latest) | A deterministic critique of a stored investigation: leader, runner-up and the margin between them, entropy, observations that contradict the leader, collection failures (not faults), the unused probes that best separate the leaders, and a `recommended_action` (accept, refine, broaden or abstain) with a ready resume call. No probe runs and no probability is computed. | After every `run_investigation`, to decide the next step. |
 | `compare_hypotheses` | `hypothesis_a`, `hypothesis_b` (must differ) | The catalogue probes that separate the two most, the most different outcome for each, its probability under each hypothesis, and whether each cause is observable live. No posterior is computed. | To choose the next targeted probe when two causes are close. |
 
 ### Example: Redis is stopped
@@ -281,7 +285,7 @@ so do not use them to change lab state. Fault injection stays in
 ## Current status
 
 - **Works on this lab:** the engine, 19 probes, the calibrated model (90/90 on held-out
-  runs, 18/18 live), the HEALTHY verdict, the 14 tools, the chat agent (9/9 on its
+  runs, 18/18 live), the HEALTHY verdict, the 15 tools, the chat agent (9/9 on its
   evaluation), the console and the watchdog.
 - **Known gaps:**
   - a frozen worker is missed (needs a vote round-trip probe);

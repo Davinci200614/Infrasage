@@ -172,8 +172,13 @@ belong in a release artifact.
 
 | Item | State |
 | --- | --- |
+| Agent critique | `assess_investigation`: deterministic margin, contradictions, next probes and action |
+| Resume equivalence | Same posterior in one run or across rounds, open world included |
+| Injector scope | Only `infrasage-lab` and `infrasage-sbx-<id>` |
+| Live-action lock | One investigation or probe at a time, every entry point |
+| Application names | One adapter descriptor; guard test against literals |
 | Bound probes | 19, `worker_redis_endpoint` added this session |
-| Tests | 862 pass |
+| Tests | 897 pass |
 | Catalogue validation | passes |
 | Sandbox calibration | 30 valid runs, 25 traces |
 | T1 healthy parity | 19/19 |

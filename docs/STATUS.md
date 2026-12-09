@@ -2,6 +2,21 @@
 
 Open work and the next step live in `docs/INTEGRATION_GAPS.md`.
 
+**Adaptive-loop hardening — 2026-12-09 (code and tests; no live action):**
+On `feat/adaptive-hardening`. All offline; 897 tests pass.
+
+- `assess_investigation` (15th tool) gives the agent a deterministic critique of a
+  stored result and a recommended action (accept, refine, broaden, abstain). Rounds
+  record the assessment; synchronous `/api/chat` is traced like chat runs.
+- **Fixed:** a resumed round re-opened `other_unknown` at the stored posterior, so
+  splitting evidence across rounds changed the posterior (0.9959 vs 0.9976 in the
+  test). `InvestigationRequest.open_world_prior` now carries the catalogue prior.
+- **Fixed:** the injector accepted any Compose project; it now allows only
+  `infrasage-lab` and `infrasage-sbx-<id>`. One live investigation or probe runs at a
+  time across every entry point.
+- Application names come from `lab/voting_app_descriptor.py`; a guard test keeps
+  tools, agent and console free of name literals.
+
 **T1 healthy parity at 19 probes — 2026-12-09 (measured):**
 A fresh matched sandbox and the demo lab both ran every bound probe. All 19
 outcomes were equal, including `worker_redis_endpoint = correct` on both, and

@@ -1,19 +1,19 @@
 # Project review: generality and capabilities
 
-Review date: 2026-12-09, on `feat/clean-baseline` after the console redesign.
+Review date: 2026-12-09, on `feat/adaptive-hardening` (updated after the descriptor and assessment work).
 It answers two questions: how much of InfraSage is tied to the Voting App, and how
 capable each part is today.
 
 ## Summary
 
-The diagnosis engine is general. Everything around it is built for one application,
-the Docker Voting App. The Voting App knowledge sits in a few clear places, but some
-of them are hardcoded in Python and HTML instead of being generated from the
-catalogue.
+The diagnosis engine is general. The tools, agent and console now take every
+application name from one adapter descriptor (`lab/voting_app_descriptor.py`), so the
+Voting App knowledge sits in the descriptor, the probes, the catalogue and the twin.
 
-Roughly 30–40% of the code would work for any application; the rest is a Voting App
-adapter. As a research prototype for this one application the project rates about
-7/10; as a general tool, about 3/10.
+Roughly half of the code would work for any application; the rest is the Voting App
+adapter, probes, catalogue and twin. As a research prototype for this one application
+the project rates about 8/10; as a general tool, about 4.5/10, until a second
+application proves it.
 
 ## How hardcoded each layer is
 
@@ -29,9 +29,10 @@ HTML files.
 | Catalogues (`knowledge.yaml`, `tests.yaml`, `probabilities.json`; 4,449 lines) | all of it | **Specific to this application, but stored as data.** 16 hypotheses and 23 tests that can be swapped for another set. |
 | Collectors (`backend/collectors/`) | 75 | **Half general.** The Docker, TCP and Netdata mechanics can be reused; the Redis and Postgres details are built in. |
 | Lab adapter and 19 probes (`lab/`) | 272 | **Hardcoded.** Every probe knows a specific service, port or log pattern. |
-| LLM tools (`backend/tools/`) | 41 | **Hardcoded.** `schemas.py` fixes the service names to `db, redis, result, vote, worker` and fixes the probe names. |
-| Agent prompt (`backend/agent/`) | 36 | **Hardcoded.** The system prompt describes the Voting App. |
-| Web console (`backend/api/static/index.html`) | fixed list | **Hardcoded.** The page has its own list of the five service names. |
+| LLM tools (`backend/tools/`) | 0 name literals | **Descriptor-driven.** Schemas, descriptions and defaults read `lab/voting_app_descriptor.py`; counts come from the catalogue. A guard test fails on new literals. |
+| Agent prompt and router (`backend/agent/`) | 0 name literals | **Descriptor-driven.** The prompt's pipeline and counts and the offline router's names and defaults come from the descriptor; a made-up second application routes in the tests. |
+| Web console (`backend/api/static/index.html`) | 0 name literals | **Descriptor-driven.** Services come from `/api/status`, the probe button from `/api/adapter`. |
+| Adapter descriptor (`lab/voting_app_descriptor.py`) | by design | **The one place** for application names: services and UI services from `compose.yaml`, aliases, pipeline, probes and defaults. |
 | Digital twin (`backend/twin/`) | 158 | **Hardcoded.** Its faults and Compose files are for the Voting App. |
 
 ## What it would take to diagnose another application
@@ -76,19 +77,27 @@ HTML files.
 
 | Capability | Score | Why |
 |---|---|---|
-| Diagnosis engine (Core, planner) | 8.5/10 | Clean, pure and tested. It abstains instead of guessing when evidence is not enough. |
-| Probes on this lab | 8/10 | Wide coverage, and failed checks never count as evidence. Missing frozen-process and round-trip checks. |
-| Calibration | 6/10 | Real, with strong results, but small (90 runs), limited to this lab, and three rows are still estimates. |
-| LLM toolkit and agent | 7.5/10 | Read-only, validated tools and a grounding check in the evaluation (9/9 passed). Hardcoded to this application, and the agent calls many tools. |
-| Web console | 7.5/10 | Professional and safe rendering of model output. No login, and the service list is fixed. |
+| Diagnosis engine (Core, planner) | 9/10 | Pure and tested. Open-world abstention, and resumed rounds give the same posterior as one run (tested, closed and open world). |
+| Probes on this lab | 8.5/10 | 19 probes; frozen worker and wrong endpoint visible. No signal for a stalled (running, not consuming) worker. |
+| Calibration | 7/10 | 90 demo-lab runs plus a 30-run sandbox fit (not promoted). Host-pressure, Postgres-saturation, endpoint and `frozen` rows are estimates. |
+| LLM toolkit and agent | 8.5/10 | 15 read-only tools. `assess_investigation` makes the critique deterministic; rounds record their assessment and every chat is traced. Twin validation is not in the loop yet. |
+| Web console | 8/10 | Live timelines, names from the API. No login. |
+| Safety guardrails | 8.5/10 | Injector limited to the twin lab and sandboxes; one live action at a time across all entry points. |
 | Watchdog | 6.5/10 | Works, but has only been tested against the demo lab. |
-| Digital twin | 5.5/10 | Sound design (ground truth kept separate, write-once records), but its runs exposed accuracy gaps and the calibration loop is not built. |
-| **Ready for other applications** | **3/10** | The design separates the general engine correctly, but only the Core is actually independent of the application. |
+| Digital twin | 8/10 | T1 matched sandbox with 19/19 healthy parity, T2 confirmation, sandbox calibration. Twin model not promoted. |
+| **Ready for other applications** | **4.5/10** | Core, estimator, tools, agent and console are application-independent behind one descriptor. Probes, catalogue and twin remain Voting App code, and no second application exists yet. |
 
 ## Recommended next steps
 
-1. Generate the service and probe names from the catalogue instead of hardcoding
-   them in the tools, the agent prompt and the console.
-2. Add a vote round-trip probe so a frozen worker is detected.
-3. Run the twin calibration campaign (needs an explicit request for fault injection)
-   and evaluate the twin data separately before any merge into the bundled model.
+1. **Twin validation in the agent loop.** A pending, human-approved validation job
+   that runs T2 on a diagnosed or abstained result and returns labelled evidence.
+   It needs a contract decision, because it injects faults (in a sandbox).
+2. **Evaluation-split campaign** (6 sandbox runs, explicit approval): transfer
+   number, twin-model decision and fresh agent fixtures.
+3. **A second application** behind its own descriptor and adapter, to prove the
+   generality claim.
+4. Fire one live watchdog incident.
+
+Done since the first review: names from one adapter descriptor, frozen-worker
+detection, the sandbox calibration campaign, `assess_investigation`, resume
+equivalence, the injector allowlist and the shared live-action lock.

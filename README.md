@@ -63,7 +63,7 @@ read-only diagnostics. Chat supports the offline commands `status`,
 `inspect <service>`, `logs <service>`, `events`, `probe`, `investigate`,
 `trace`, `incidents`, `incident`, and `explain [hypothesis]`.
 
-The chat agent uses 14 read-only tools. None of them changes lab state.
+The chat agent uses 15 read-only tools. None of them changes lab state.
 
 | Layer | Tool | Returns |
 | --- | --- | --- |
@@ -80,6 +80,7 @@ The chat agent uses 14 read-only tools. None of them changes lab state.
 | Inference | `list_incidents`, `get_incident` | Watchdog incidents and their verdicts |
 | Inference | `explain_hypothesis` | Catalogue priors, likelihoods and live observability |
 | Inference | `compare_hypotheses` | The probes that separate two causes most, with each expected outcome |
+| Inference | `assess_investigation` | A deterministic critique of a stored result: margin, contradictions, collection failures, unused separating probes and a recommended action |
 
 Evidence results never update the Bayesian posterior. To score the configured
 LLM on synthetic replay scenarios without touching the lab, run

@@ -38,6 +38,8 @@ class FakeDocker:
         # Docker picks the subnet, so it is deliberately not the 172.18 default.
         self.lab_ip = "192.168.240.2"
         self.hosts_override = False
+        self.attached = {name: {"infrasage-lab_back-tier": {"IPAddress": self.lab_ip}}
+                         for name in SERVICES}
 
     def run(self, *args: str, timeout: float = 30):
         self.calls.append(args)
@@ -62,6 +64,13 @@ class FakeDocker:
             return "".join(f"{item}\n" for item in self.leftovers["containers"]), 0
         if head in ("volume", "network") and "ls" in args:
             return "".join(f"{item}\n" for item in self.leftovers[f"{head}s"]), 0
+        if head == "network" and ("disconnect" in args or "connect" in args):
+            service = _service_from_cid(args[3])
+            if "disconnect" in args:
+                self.attached.get(service, {}).pop(args[2], None)
+            else:
+                self.attached.setdefault(service, {})[args[2]] = {"IPAddress": self.lab_ip}
+            return "", 0
         if head == "stop":
             service = _service_from_cid(args[1])
             if self.stop_takes_effect:
@@ -94,8 +103,8 @@ class FakeDocker:
                 service = _service_from_cid(args[-1])
                 return ("true" if self.running.get(service) else "false") + "\n", 0
             if len(args) >= 3 and args[1] == "-f" and "{{json" in args[2]:
-                # Return fake network config for network_connected verification
-                return json.dumps({"infrasage-lab_back-tier": {"IPAddress": self.lab_ip}}) + "\n", 0
+                service = _service_from_cid(args[-1])
+                return json.dumps(self.attached.get(service, {})) + "\n", 0
             service = _service_from_cid(args[-1])
             return ("true" if self.running.get(service) else "false") + "\n", 0
         if head == "compose":

@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import json
 from datetime import datetime, timezone
 
 from backend.twin import LAB_PROJECT, catalogues, docker
+
+NETWORK_PEER = "redis"  # the partition separates the worker from this service
 
 
 def _now() -> str:
@@ -64,45 +67,50 @@ def _process_state(cid: str) -> str:
     raise RuntimeError("worker /proc/1/status has no State line")
 
 
+def _attached_networks(cid: str) -> dict:
+    proc = _check(docker.run("inspect", "-f", "{{json .NetworkSettings.Networks}}", cid),
+                  f"inspect {cid[:12]} networks")
+    try:
+        networks = json.loads(proc.stdout.strip() or "{}")
+    except ValueError:
+        raise RuntimeError(f"could not read networks for {cid[:12]}") from None
+    return networks if isinstance(networks, dict) else {}
+
+
+def _peer_network(project: str) -> str:
+    """The peer's network, whatever the project and role are called.
+
+    Redis has one lab network in every supported topology. The name is still
+    readable after the worker is disconnected, which the revert needs.
+    """
+    networks = sorted(_attached_networks(container(NETWORK_PEER, project)))
+    if not networks:
+        raise RuntimeError(f"{NETWORK_PEER} has no network in {project}")
+    return networks[0]
+
+
 def _apply_network_partition(fault: dict, project: str) -> tuple[str, str]:
-    """Disconnect worker from back-tier network to partition from redis."""
+    """Disconnect the worker from the network it shares with redis."""
     worker_cid = container("worker", project)
+    network = _peer_network(project)
     injected_at = _now()
-    # Disconnect worker from back-tier network
-    _check(docker.run("network", "disconnect", "infrasage-lab_back-tier", worker_cid, timeout=_timeout()),
-           "network disconnect worker from back-tier")
-    # Verify: worker should not be able to reach redis
-    # Check network config - worker should not have back-tier network
-    proc = docker.run("inspect", "-f", "{{json .NetworkSettings.Networks}}", worker_cid)
-    if proc.returncode == 0:
-        import json
-        try:
-            networks = json.loads(proc.stdout.strip())
-            if "infrasage-lab_back-tier" not in networks:
-                return injected_at, worker_cid
-        except Exception:
-            pass
-    raise RuntimeError("Network partition verification failed: worker still connected to back-tier")
+    _check(docker.run("network", "disconnect", network, worker_cid, timeout=_timeout()),
+           f"network disconnect worker from {network}")
+    if network not in _attached_networks(worker_cid):
+        return injected_at, worker_cid
+    raise RuntimeError(f"Network partition verification failed: worker still connected to {network}")
 
 
 def _revert_network_partition(fault: dict, project: str) -> tuple[str, str]:
-    """Reconnect worker to back-tier network."""
+    """Reconnect the worker to the network it shares with redis."""
     worker_cid = container("worker", project)
+    network = _peer_network(project)
     reverted_at = _now()
-    # Reconnect worker to back-tier network
-    _check(docker.run("network", "connect", "infrasage-lab_back-tier", worker_cid, timeout=_timeout()),
-           "network connect worker to back-tier")
-    # Verify: worker should be connected to back-tier again
-    proc = docker.run("inspect", "-f", "{{json .NetworkSettings.Networks}}", worker_cid)
-    if proc.returncode == 0:
-        import json
-        try:
-            networks = json.loads(proc.stdout.strip())
-            if "infrasage-lab_back-tier" in networks:
-                return reverted_at, worker_cid
-        except Exception:
-            pass
-    raise RuntimeError("Network partition revert verification failed: worker not reconnected to back-tier")
+    _check(docker.run("network", "connect", network, worker_cid, timeout=_timeout()),
+           f"network connect worker to {network}")
+    if network in _attached_networks(worker_cid):
+        return reverted_at, worker_cid
+    raise RuntimeError(f"Network partition revert verification failed: worker not reconnected to {network}")
 
 
 def lab_network_ip(service: str, project: str = LAB_PROJECT) -> str:

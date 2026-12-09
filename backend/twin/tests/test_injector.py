@@ -59,6 +59,22 @@ def test_dns_revert_uses_the_actual_redis_address(lab_env):
     assert lab_env.hosts_override is False
 
 
+def test_network_partition_uses_the_peer_network_and_reverts(lab_env):
+    result = injector.apply("redis_network_unreachable")
+    assert result["status"] == "verified"
+    disconnect = next(call for call in lab_env.calls if call[0] == "network" and "disconnect" in call)
+    assert disconnect[2] == "infrasage-lab_back-tier"
+    reverted = injector.revert("redis_network_unreachable")
+    assert reverted["status"] == "verified"
+
+
+def test_injection_targets_the_requested_project(lab_env):
+    injector.apply("redis_network_unreachable", project="infrasage-sbx-abc123")
+    labels = [arg for call in lab_env.calls for arg in call
+              if arg.startswith("label=com.docker.compose.project=")]
+    assert "label=com.docker.compose.project=infrasage-sbx-abc123" in labels
+
+
 def test_unknown_fault_is_refused():
     try:
         injector.apply("not_in_the_catalogue")

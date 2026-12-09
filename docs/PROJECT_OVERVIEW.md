@@ -244,6 +244,20 @@ sg docker -c "docker start $P-redis-1"    # restore
 Wrap each command in `sg docker -c "…"` if the shell predates the `docker` group. After a
 network test, reconnect the network and restart the worker.
 
+## OpenCode and MCP
+
+OpenCode V2 uses `AGENTS.md` and `opencode.json` in the repository root.
+`context7`, `docker`, `postgres`, `fs`, `git` and `github` connect out of the
+box. The `redis` server works only while the twin lab runs on
+`127.0.0.1:6379`. The former `netdata` and `energy` server entries are removed
+because their npm packages do not exist. Netdata is still available on
+`127.0.0.1:19999`, and energy is measured by the twin client.
+
+Use `opencode mcp list` to check the state and `/mcps` to reconnect. The
+project's diagnostic tools are read-only. MCP servers can expose write actions,
+so do not use them to change lab state. Fault injection stays in
+`backend/twin/injector`.
+
 ## Current status
 
 - **Works on this lab:** the engine, 17 probes, the calibrated model (90/90 on held-out

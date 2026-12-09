@@ -172,6 +172,38 @@ The topology graph and React UI remain reserved.
   `StoppingConfig.max_tests`) with a 45 s deadline, so the planner can reach
   the extended probes on multi-service faults.
 
+## OpenCode and MCP
+
+OpenCode V2 reads `AGENTS.md`, `opencode.json` and `CLAUDE.md`. Check the live
+server state with `opencode mcp list`. Use `/mcps` to inspect or reconnect a
+server. A project server overrides a global server with the same name.
+
+Connected servers:
+
+- `context7` (global) — library and framework documentation. Use it before
+  writing code that calls a library API.
+- `docker` — lab container state, logs and inspect output.
+- `postgres` — SQL reads against the demo lab database. The server does not
+  enforce read-only, so do not write.
+- `fs` — workspace files.
+- `git` and `github` — repository history and pull requests.
+
+Conditional server:
+
+- `redis` — connects to `127.0.0.1:6379`. It works only while the twin lab
+  runs. The demo lab publishes a random host port, so the Redis MCP cannot see
+  it.
+
+The `netdata` and `energy` MCP entries are removed because their npm packages
+do not exist. Read Netdata through its HTTP API at `127.0.0.1:19999` and the
+twin collectors. Read energy through `backend/twin/energy_client.py` and
+`backend/energy/meter.py`.
+
+MCP tools use Code Mode. Find them with `search()` and call them through
+`tools.<server>.<tool>`. The project's `backend/tools/` layer is read-only.
+MCP servers can expose write actions, so follow the safety rules: do not use
+them to start, stop or inject faults. Faults go through `backend/twin/injector`.
+
 ## Data and safety
 
 - Never commit `lab/voting-app-manifest.json`, anything under

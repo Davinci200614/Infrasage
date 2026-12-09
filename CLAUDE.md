@@ -1,5 +1,8 @@
 @AGENTS.md
 
+> This file is for Claude Code. OpenCode V2 reads `AGENTS.md` and
+> `opencode.json`.
+
 # Claude Code workflow
 
 ## Plan first

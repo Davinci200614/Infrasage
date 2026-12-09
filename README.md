@@ -98,6 +98,19 @@ diagnostic summary to Codex for a short explanation. Exact values come from
 the tool. If Codex is unavailable, the console still shows the tool result.
 Set `INFRASAGE_LLM_PROVIDER=api` to return to HTTP API tool calling.
 
+## OpenCode
+
+This repository includes `opencode.json` and `AGENTS.md` for OpenCode V2. Check
+the configured servers:
+
+```bash
+opencode mcp list
+```
+
+`context7`, `docker`, `postgres`, `fs`, `git` and `github` connect out of the
+box. `redis` connects only while the twin lab runs on `127.0.0.1:6379`.
+See [AGENTS.md](AGENTS.md) for the tool workflow and safety rules.
+
 ## How it works
 
 ```text

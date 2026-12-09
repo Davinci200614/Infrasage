@@ -6,11 +6,18 @@ where Docker state still says `running`. The outcomes are `running`, `frozen`,
 `stopped` and `restarting`. It runs alongside `worker_runtime_state` with its
 own evidence group. The running, stopped and restarting rows are deliberately
 neutral, so the only evidence is the frozen outcome. The `frozen` rows are
-engineering estimates (0.80 for `other_unknown`, 0.005 elsewhere); calibration
+engineering estimates (0.80 for `other_unknown`, 1e-6 elsewhere); calibration
 is pending.
 
 Live healthy check: the demo lab returns `worker_process_state = running`, both
 worker-state probes run, and `other_unknown` stays near zero.
+
+Live frozen check: a `SIGSTOP` in the sandbox gave
+`worker_process_state = frozen` while `worker_runtime_state = running`. The
+probe is correct, but the posterior still favoured `no_fault` (0.9905) over
+`other_unknown` (0.0044). The 17 healthy probes crush the open-set bucket, so
+the false HEALTHY needs an open-world evidence change in Core, not only a new
+probe.
 
 **Agent names from the adapter — 2026-12-09 (done):**
 `backend/tools/schemas.py` derives the five service names from
@@ -60,8 +67,8 @@ random loopback port, as the real lab does. The module starts one sandbox at a
 time, waits, and removes it with volumes. A dirty residue is refused.
 
 `backend/twin/parity.py` compares every probe outcome of two investigations.
-Healthy parity: 17 of 17 outcomes equal on the real lab and the sandbox.
-Fault parity: 17 of 17 equal for `redis_process_stopped` in the sandbox and
+Healthy parity: 18 of 18 outcomes equal on the real lab and the sandbox.
+Fault parity: 17 of 17 equal before the process-state probe for `redis_process_stopped` in the sandbox and
 `redis_stopped` in the demo lab. Both runs used a warm-up vote before
 injection: a fresh worker keeps running when Redis stops, while an active one
 exits. The worker log signature depends on recent log history, so both worker

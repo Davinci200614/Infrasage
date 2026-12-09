@@ -1,5 +1,24 @@
 # Integration status — 2026-12-09
 
+**Redis endpoint probe — 2026-12-09 (bound and confirmed live):**
+`worker_redis_endpoint` compares `getent hosts redis` inside the worker with the
+owned Redis address. It has its own evidence group: a running worker caches its
+first connection, so configuration and reachability are different facts. A
+failed lookup stays out of the likelihood update.
+
+| Check | Result |
+| --- | --- |
+| Healthy demo lab, exhaustive | `worker_redis_endpoint = correct`, 19 probes |
+| Matched sandbox, `connectivity_or_endpoint` | `worker_redis_endpoint = incorrect` |
+| Same run, `worker_redis_connectivity` | `connected` |
+| Same run, posterior | `no_fault` 0.989, decision abstain |
+
+The misconfiguration is real and now visible, but the fault is latent: the
+worker keeps its cached connection, so every runtime probe is healthy and 18
+healthy rows outweigh one `incorrect` row. The verdict stays `no_fault`, which
+is honest for an application that still works. No likelihood row was changed to
+force a diagnosis, and this scenario stays out of the calibration set.
+
 **Sandbox calibration campaign — 2026-12-09 (30 runs, twin model fit):**
 `scripts/run_sandbox_calibration.py` ran 6 faults × 5 even seeds on the matched
 T1 sandbox. All 30 runs were valid, with 18 probes each. The
@@ -165,7 +184,7 @@ the LLM tools, the API and the watchdog. The changes:
 | `redis_network_unreachable` (`worker_redis_network_failure`) | `worker_redis_network_failure` | 0.882 | correct |
 | `redis_process_stopped` | abstain | `redis_process_stopped` 0.445 | safe abstain |
 | `postgres_unavailable` (`postgres_process_stopped`) | abstain → `postgres_process_stopped` after fix 1 | `no_fault` 0.556 → 0.944 | safe abstain → correct |
-| `connectivity_or_endpoint` (`worker_redis_endpoint_wrong`) | `no_fault` (HEALTHY) | 0.815 | missed; no symptom by design |
+| `connectivity_or_endpoint` (`worker_redis_endpoint_wrong`) | `no_fault` (HEALTHY) | 0.815 | latent misconfiguration; probe now reads `incorrect` |
 | `other_unknown` (worker `kill -STOP`) | `no_fault` (HEALTHY) | 0.815 | **missed fault** |
 
 Overall: 2 correct, 2 abstentions and 2 HEALTHY verdicts on faulted labs. There were no wrong

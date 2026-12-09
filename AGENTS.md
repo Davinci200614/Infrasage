@@ -123,6 +123,14 @@ with a Docker Voting App lab adapter. The supported launcher is
   from the manifest-owned demo lab in `lab/compose.yaml`. The twin publishes
   fixed loopback ports (8080, 8081, 6379, 5432, 19999) and the demo lab random
   ones, so both can run; host-pressure probes then see their combined load.
+- T1 matched sandbox: `backend/twin/topology.py` reads the manifest-owned lab,
+  `backend/twin/sandbox.py` builds and runs one `infrasage-sbx-<id>` copy, and
+  `backend/twin/parity.py` compares probe outcomes. The copy keeps the real
+  image IDs, commands, health checks, network roles and network `internal`
+  flags. It publishes only the loopback ports the real lab publishes, with a
+  random host port. Environment values come only from the declared
+  `lab/compose.yaml`. A running key that is neither declared nor an image
+  default fails closed.
 - The twin reaches diagnosis only through `backend/api/investigate.py`
   (`investigate(LabTarget, energy_client=None, *, exhaustive=False)`). That
   bridge resolves the five services by Compose labels and runs the same
@@ -146,10 +154,11 @@ with a Docker Voting App lab adapter. The supported launcher is
   is optional and twin-only. Every energy value carries `energy_method`
   (`measured`, `estimated` or `not_measured`); never present an estimate as a
   measurement. The planner keeps estimated costs.
-- The injector refuses containers without the `infrasage-lab` project label.
-  One fault per run, one run at a time, full teardown between runs. Live twin
-  runs (`./test_twin.sh`, `backend.twin.runner.experiment.run()`) inject
-  faults and need an explicit request. Docker commands may need
+- The injector resolves each container by Compose project label and requires
+  exactly one match. The default project is `infrasage-lab`, and a sandbox
+  passes its own project. One fault per run, one run at a time, full teardown
+  between runs. Live twin or sandbox runs inject faults and need an explicit
+  request. Docker commands may need
   `sg docker -c '<command>'` if the shell predates the `docker` group.
 
 ## Version scope
@@ -256,7 +265,7 @@ git diff --check
 ```
 
 Both pytest invocations must collect the same suite and pass. The prototype
-suite includes 788 tests (including the twin). The Core search must return zero matches
+suite includes 822 tests (including the twin). The Core search must return zero matches
 (`rg` exit status 1). Catalogue validation and the whitespace check must pass.
 When generating a model, validate it with
 `python3 scripts/validate_catalogues.py --probabilities PATH`.

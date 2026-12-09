@@ -26,7 +26,7 @@ InfraSage uses only the first row today.
 | Version | Name | What it is | Status |
 |---|---|---|---|
 | **T0** | Offline fault lab | A fixed Voting App copy with scripted faults, write-once labels and calibration/evaluation splits | Done |
-| **T1** | Matched sandbox | A disposable copy generated from the real target's topology, not hand-written | Next |
+| **T1** | Matched sandbox | A disposable copy generated from the real target's topology, not hand-written | Healthy parity done; fault parity pending |
 | **T2** | Confirmation sandbox | When the engine is unsure, reproduce each suspect in the sandbox and compare symptoms | After T1 |
 | **T3** | Repair sandbox | Test a proposed repair on the reproduced fault and prove recovery before a human applies it | V3 |
 | **T4** | Drift-aware twin | Kept in step with the real system's configuration; differences become evidence | Later |
@@ -66,8 +66,9 @@ checks. Start an isolated copy under a temporary project name, for example
 `infrasage-sbx-<id>`.
 
 **Isolation rules:**
-- no published host ports;
-- internal networks only;
+- loopback-only ports, only where the real target publishes one, with a random
+  host port;
+- each network keeps the real `internal` flag;
 - CPU and memory caps;
 - synthetic data only, never production volumes or credentials;
 - teardown on completion or timeout;
@@ -83,6 +84,11 @@ healthy real system, and a fault gives the same pattern in both.
 
 **Prerequisites.** A topology reader (the reserved topology graph in
 `backend/twin/`) and an injector that targets a generated project name.
+
+**Built.** `backend/twin/topology.py` reads the real topology.
+`backend/twin/sandbox.py` builds and runs `infrasage-sbx-<id>`.
+`backend/twin/parity.py` compares probe outcomes. Healthy parity is 17/17.
+Fault parity needs one injected fault in the real demo lab.
 
 ## T2: confirmation sandbox
 
@@ -174,11 +180,11 @@ catalogue: hypotheses, likelihood rows and evidence groups.
 ## Suggested order
 
 1. **Now (V2):**
+   - finish T1 fault parity;
    - run T0 calibration-split runs;
    - add the vote round-trip probe;
    - convert twin runs into agent evaluation scenarios.
-2. **Next:** T1. Every later version depends on parity with the real system.
-3. **Then:** T2. It is the clearest accuracy gain to demonstrate.
+2. **Then:** T2. It is the clearest accuracy gain to demonstrate.
 4. **V3:** T3, together with measured energy.
 5. **Later:** T4, then T5.
 

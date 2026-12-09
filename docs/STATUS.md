@@ -1,4 +1,24 @@
-# Integration status — 2026-12-08
+# Integration status — 2026-12-09
+
+**T1 matched sandbox — 2026-12-09 (code and healthy parity; fault parity pending):**
+`backend/twin/topology.py` reads the real lab's services, image IDs, networks,
+internal flags, restart policies, health checks and environment key names from
+Docker and the manifest. `backend/twin/sandbox.py` generates
+`infrasage-sbx-<id>` from that snapshot: same image IDs, commands, health checks
+and network roles. Environment values come only from the declared
+`lab/compose.yaml`, so no container value is read. Any other running key fails
+closed. Each network keeps the real `internal` flag, and vote/result publish a
+random loopback port, as the real lab does. The module starts one sandbox at a
+time, waits, and removes it with volumes. A dirty residue is refused.
+
+`backend/twin/parity.py` compares every probe outcome of two investigations.
+Live healthy parity: 17 of 17 outcomes equal on the real lab and the sandbox.
+The fault-pattern half is pending, because it injects one fault into the real
+demo lab and needs an explicit request.
+
+The injector now resolves the worker's shared network from redis, so it targets
+any project and the revert still finds the network after the worker is
+disconnected. Tests: `test_{topology,sandbox,sandbox_lifecycle,parity}.py`.
 
 **Twin on the calibrated engine — 2026-12-08 (code and tests; no live run yet):**
 `fix/clean-baseline` was merged into this branch. That brought in the pure

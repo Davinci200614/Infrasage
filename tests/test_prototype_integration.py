@@ -229,11 +229,11 @@ def test_generated_twin_success_and_failure_records_validate(tmp_path, monkeypat
     monkeypatch.setattr(experiment.lab, 'residue', lambda: {'containers': [], 'networks': [], 'volumes': []})
     monkeypatch.setattr(experiment.lab, 'check_baseline', lambda **kwargs: {'ok': baseline_ok})
     monkeypatch.setattr(experiment, 'run_workload', lambda **kwargs: [])
-    monkeypatch.setattr(experiment.injector, 'apply', lambda fault: {
+    monkeypatch.setattr(experiment.injector, 'apply', lambda fault, project: {
         'method': 'docker_stop', 'status': 'verified',
         'injected_at': datetime.now(timezone.utc).isoformat(),
     })
-    monkeypatch.setattr(experiment.injector, 'revert', lambda fault: {'status': 'verified'})
+    monkeypatch.setattr(experiment.injector, 'revert', lambda fault, project: {'status': 'verified'})
     record = experiment.run('redis_process_stopped', seed=420,
                             run_id='redis_process_stopped-0001', warmup_seconds=0,
                             investigate=experiment.stub_investigate)

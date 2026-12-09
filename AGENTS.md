@@ -168,6 +168,9 @@ with a Docker Voting App lab adapter. The supported launcher is
   is optional and twin-only. Every energy value carries `energy_method`
   (`measured`, `estimated` or `not_measured`); never present an estimate as a
   measurement. The planner keeps estimated costs.
+- `backend/twin/runner/sandbox.py` runs the experiment lifecycle on a matched
+  T1 sandbox. `scripts/run_sandbox_calibration.py` requires
+  `--allow-fault-injection`.
 - The injector resolves each container by Compose project label and requires
   exactly one match. The default project is `infrasage-lab`, and a sandbox
   passes its own project. One fault per run, one run at a time, full teardown
@@ -279,7 +282,7 @@ git diff --check
 ```
 
 Both pytest invocations must collect the same suite and pass. The prototype
-suite includes 858 tests (including the twin). The Core search must return zero matches
+suite includes 859 tests (including the twin). The Core search must return zero matches
 (`rg` exit status 1). Catalogue validation and the whitespace check must pass.
 When generating a model, validate it with
 `python3 scripts/validate_catalogues.py --probabilities PATH`.

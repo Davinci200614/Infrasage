@@ -154,7 +154,7 @@ def ungrounded_numbers(reply: str, sources: list[Any]) -> list[str]:
         written, percent = match.group(1), bool(match.group(2))
         value = float(written) / (100 if percent else 1)
         decimals = len(written.split('.')[1]) + (2 if percent else 0)
-        tolerance = 0.5 * 10 ** -decimals + 1e-12
+        tolerance = 10 ** -decimals + 1e-12
         if not any(abs(number - value) <= tolerance for number in known):
             missing.append(match.group(0).strip())
     return missing

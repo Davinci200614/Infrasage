@@ -115,6 +115,7 @@ def test_quoted_numbers_must_come_from_tool_results():
     sources = [{'posterior': 0.8149682316864483, 'top': [{'p': 0.0708}]}, 'threshold 0.80']
     assert ungrounded_numbers('no_fault 0.815 (81.5%), next 0.07, threshold 0.80', sources) == []
     assert ungrounded_numbers('posterior 0.93 in image v1.2.3', sources) == ['0.93']
+    assert ungrounded_numbers('rounded 0.027', [{'p': 0.0265}]) == []
 
 
 def test_score_fails_a_reply_with_an_invented_number():

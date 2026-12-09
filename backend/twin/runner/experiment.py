@@ -19,7 +19,7 @@ from pathlib import Path
 import yaml
 
 from backend.api.investigate import investigate as real_investigate, InvestigationResult, LabTarget, TestResult
-from backend.twin import LAB, ROOT, catalogues
+from backend.twin import LAB, LAB_PROJECT, ROOT, catalogues
 from backend.twin.energy_client import EnergyClient
 from backend.twin.ground_truth import store
 from backend.twin.injector import injector
@@ -112,6 +112,8 @@ def run(
     run_id: str | None = None,
     warmup_seconds: float | None = None,
     measure_energy: bool = False,
+    lifecycle: object = lab,
+    project: str = LAB_PROJECT,
 ) -> dict:
     """Run one fault experiment end to end and return the persisted run record."""
     faults = catalogues.load("faults")["faults"]
@@ -126,9 +128,11 @@ def run(
         "seed": seed,
         "scenario": fault_name,
         "fault_version": int(fault["version"]),
-        "environment": ENVIRONMENT,
+        "environment": getattr(lifecycle, "environment", ENVIRONMENT),
         "target_commit": _target_commit(),
-        "override_file_hash": _override_file_hash(),
+        "override_file_hash": (lifecycle.override_file_hash()
+                               if hasattr(lifecycle, "override_file_hash")
+                               else _override_file_hash()),
         "lab_status": "valid",
         "injection": {"method": fault["injection"]["method"], "status": "pending", "injected_at": None},
         "workload": {
@@ -155,7 +159,7 @@ def run(
         # Start energy server and measure baseline BEFORE lab up (guide §13)
         if measure_energy:
             energy_client = _start_energy_server()
-            lab.down()  # Baseline must exclude an existing twin stack.
+            lifecycle.down()  # Baseline must exclude an existing stack.
             baseline = energy_client.measure_baseline(duration_seconds=10.0)
             record["baseline_energy"] = {
                 "energy_joules": baseline.energy_joules,
@@ -164,19 +168,23 @@ def run(
                 "hardware_context": baseline.hardware_context,
             }
         
-        lab.reset()  # 2
-        if not lab.check_baseline(target=target or str(WORKLOAD["target"]), timeout=TIMEOUTS["baseline_vote"])["ok"]:
+        lifecycle.reset()  # 2
+        if callable(target):
+            target = target()
+        target = target or str(WORKLOAD["target"])
+        if not lifecycle.check_baseline(target=target, timeout=TIMEOUTS["baseline_vote"])["ok"]:
             raise _RunError("invalid_baseline")  # 3
         votes = run_workload(
             seconds=float(WORKLOAD["warmup_seconds"]) if warmup_seconds is None else warmup_seconds,
-            target=target or str(WORKLOAD["target"]),
+            target=target,
             rate=float(WORKLOAD["rate_per_second"]),
             seed=seed,
         )
         record["workload"]["votes_submitted"] = sum(bool(v.get("ok")) for v in votes)
         # Endpoint identity, read before any fault exists, for every fault alike.
-        target_identity = LabTarget(redis_host=_pre_fault_redis_host())
-        injection = injector.apply(fault_name)  # 5
+        target_identity = LabTarget(compose_project=project,
+                                        redis_host=_pre_fault_redis_host(project))
+        injection = injector.apply(fault_name, project)  # 5
         record["injection"] = dict(injection)
         injected = injection
         if injection["status"] != "verified":
@@ -206,14 +214,14 @@ def run(
     finally:
         if injected is not None and injected.get("status") == "verified":
             try:
-                reverted = injector.revert(fault_name)
+                reverted = injector.revert(fault_name, project)
                 if reverted.get("status") != "verified":
                     record["lab_status"] = "dirty"
             except Exception:
                 record["lab_status"] = "dirty"
         try:
-            lab.down()  # teardown
-            if any(lab.residue().values()):
+            lifecycle.down()  # teardown
+            if any(lifecycle.residue().values()):
                 record["lab_status"] = "dirty"
         except Exception:
             record["lab_status"] = "dirty"
@@ -269,9 +277,9 @@ def _next_run_id(fault_name: str) -> str:
     return f"{fault_name}-{highest + 1:04d}"
 
 
-def _pre_fault_redis_host() -> str | None:
+def _pre_fault_redis_host(project: str) -> str | None:
     try:
-        return injector.lab_network_ip("redis")
+        return injector.lab_network_ip("redis", project)
     except Exception:
         return None  # The bridge falls back to Redis's current address.
 

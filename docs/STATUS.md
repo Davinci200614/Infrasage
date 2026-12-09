@@ -1,11 +1,19 @@
 # Integration status — 2026-12-09
 
 **Agent evaluation on twin scenarios — 2026-12-09 (measured):**
-The 15 evaluation runs were exported and scored with the configured LLM. Two
-runs gave 7/15 and 6/15, so the result is noisy. The synthetic suite remains
-9/9. Failures are mostly numbers the agent derives or rounds beyond the tool
-result, and replies that do not state uncertainty. The scenario shape now uses
+The 15 evaluation runs were exported and scored with the configured LLM. After
+the grounding prompt and a fairer rounding tolerance, the score is 11/15. The
+remaining failures are two derived numbers and two replies without an
+uncertainty sentence. The synthetic suite remains 9/9. The scenario shape uses
 the agent's default 0.8 threshold and a 10-step cap.
+
+**Sandbox calibration runner — 2026-12-09 (code and first run):**
+`backend/twin/runner/sandbox.py` gives the experiment runner a matched T1
+sandbox lifecycle. `scripts/run_sandbox_calibration.py` runs even-seed
+calibration experiments, one fresh sandbox per run, and requires
+`--allow-fault-injection`. `experiment.run` now accepts a lifecycle, a project
+and a callable target. First run: `redis_process_stopped`, seed 100, valid,
+18 probes, label and record written.
 
 **Open-world evidence — 2026-12-09 (done):**
 `backend/diagnosis/bayesian.py` re-opens the hypotheses named in

@@ -293,6 +293,10 @@ class Sandbox:
         if any(left.values()):
             raise SandboxError(f"residue after teardown: {left}")
 
+    def vote_url(self) -> str:
+        """The loopback vote URL this sandbox published."""
+        return _vote_url(self.project)
+
     def warm_up(self, timeout: float = 15.0) -> bool:
         """Submit one vote and confirm its row reaches the database.
 

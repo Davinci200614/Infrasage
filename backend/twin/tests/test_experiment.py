@@ -144,9 +144,9 @@ def test_default_seed_is_resolved_at_call_time(lab_env, run_env, monkeypatch):
 
 def test_redis_endpoint_is_read_before_injection_and_passed_as_target_identity(lab_env, run_env, monkeypatch):
     order = []
-    monkeypatch.setattr(experiment.injector, "lab_network_ip", lambda service: order.append("ip") or "172.18.0.9")
+    monkeypatch.setattr(experiment.injector, "lab_network_ip", lambda service, project: order.append("ip") or "172.18.0.9")
     apply = experiment.injector.apply
-    monkeypatch.setattr(experiment.injector, "apply", lambda name: order.append("inject") or apply(name))
+    monkeypatch.setattr(experiment.injector, "apply", lambda name, project: order.append("inject") or apply(name, project))
     seen = {}
 
     def stub(target, energy_client=None, *, exhaustive=False):
@@ -156,11 +156,11 @@ def test_redis_endpoint_is_read_before_injection_and_passed_as_target_identity(l
     experiment.run("redis_process_stopped", seed=420, run_id=RUN_ID, target=lab_env.target,
                    investigate=stub, warmup_seconds=0.0)
     assert order[:2] == ["ip", "inject"]
-    assert seen["target"] == LabTarget(redis_host="172.18.0.9")
+    assert seen["target"] == LabTarget(compose_project=experiment.LAB_PROJECT, redis_host="172.18.0.9")
 
 
 def test_unreadable_redis_endpoint_falls_back_to_the_bridge(lab_env, run_env, monkeypatch):
-    def fail(service):
+    def fail(service, project):
         raise RuntimeError("inspect failed")
 
     monkeypatch.setattr(experiment.injector, "lab_network_ip", fail)
@@ -174,3 +174,42 @@ def test_unreadable_redis_endpoint_falls_back_to_the_bridge(lab_env, run_env, mo
                             investigate=stub, warmup_seconds=0.0)
     assert record["lab_status"] == "valid"
     assert seen["target"].redis_host is None
+
+
+def test_run_uses_the_supplied_lifecycle_project_and_target(lab_env, run_env):
+    calls = []
+
+    class Recording:
+        environment = "sandbox-test"
+        project = "infrasage-sbx-test"
+
+        def reset(self):
+            calls.append("reset")
+            experiment.lab.reset()
+
+        def down(self):
+            calls.append("down")
+            experiment.lab.down()
+
+        def check_baseline(self, target=None, timeout=None):
+            calls.append(("baseline", target))
+            return {"ok": True}
+
+        def residue(self):
+            return experiment.lab.residue()
+
+        def override_file_hash(self):
+            return "sandbox-hash"
+
+    record = experiment.run(
+        "redis_process_stopped", seed=420, run_id=RUN_ID, target=lab_env.target,
+        investigate=experiment.stub_investigate, warmup_seconds=0.0,
+        lifecycle=Recording(), project="infrasage-sbx-test")
+
+    assert record["lab_status"] == "valid"
+    assert record["environment"] == "sandbox-test"
+    assert record["override_file_hash"] == "sandbox-hash"
+    assert ("baseline", lab_env.target) in calls
+    assert "reset" in calls and calls[-1] == "down"
+    assert any("infrasage-sbx-test" in arg for call in lab_env.calls for arg in call
+               if isinstance(arg, str))

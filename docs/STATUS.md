@@ -12,9 +12,12 @@ random loopback port, as the real lab does. The module starts one sandbox at a
 time, waits, and removes it with volumes. A dirty residue is refused.
 
 `backend/twin/parity.py` compares every probe outcome of two investigations.
-Live healthy parity: 17 of 17 outcomes equal on the real lab and the sandbox.
-The fault-pattern half is pending, because it injects one fault into the real
-demo lab and needs an explicit request.
+Healthy parity: 17 of 17 outcomes equal on the real lab and the sandbox.
+Fault parity: 17 of 17 equal for `redis_process_stopped` in the sandbox and
+`redis_stopped` in the demo lab. Both runs used a warm-up vote before
+injection: a fresh worker keeps running when Redis stops, while an active one
+exits. The worker log signature depends on recent log history, so both worker
+logs must be clean before the comparison.
 
 The injector now resolves the worker's shared network from redis, so it targets
 any project and the revert still finds the network after the worker is

@@ -265,7 +265,9 @@ def http_health(test_id, service):
         timeout = max(.1, min(HTTP_TIMEOUT, deadline_at - time.monotonic()))
         try:
             response = httpx.get(url, timeout=timeout, follow_redirects=False)
-        except (httpx.ConnectError, httpx.TimeoutException, httpx.RemoteProtocolError):
+        except (httpx.NetworkError, httpx.TimeoutException, httpx.RemoteProtocolError):
+            # The endpoint did not serve a response: refused, reset mid-read, timed out or
+            # malformed. Each is the service's observable state, not a failed acquisition.
             return _completed(test_id, inspection, 'unreachable', started, source='http', url=url)
         except httpx.HTTPError as error:
             return _record(test_id, 'http', 'failed', target=inspection['target'], error=str(error), started=started)

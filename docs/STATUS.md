@@ -39,7 +39,7 @@ the LLM tools, the API and the watchdog. The changes:
 | `worker_process_stopped` | `worker_process_stopped` | 0.865 | correct |
 | `redis_network_unreachable` (`worker_redis_network_failure`) | `worker_redis_network_failure` | 0.882 | correct |
 | `redis_process_stopped` | abstain | `redis_process_stopped` 0.445 | safe abstain |
-| `postgres_unavailable` (`postgres_process_stopped`) | abstain | `no_fault` 0.556 | safe abstain |
+| `postgres_unavailable` (`postgres_process_stopped`) | abstain → `postgres_process_stopped` after fix 1 | `no_fault` 0.556 → 0.944 | safe abstain → correct |
 | `connectivity_or_endpoint` (`worker_redis_endpoint_wrong`) | `no_fault` (HEALTHY) | 0.815 | missed; no symptom by design |
 | `other_unknown` (worker `kill -STOP`) | `no_fault` (HEALTHY) | 0.815 | **missed fault** |
 
@@ -51,9 +51,18 @@ Findings to carry forward:
 1. **Probe failures that are really symptoms.** When db is stopped, `postgres_service_health`
    reports "Database container is not running" and `result_http_check` gets a connection reset.
    Both are recorded as acquisition failures, so they are kept out of the Bayesian update.
-   The planner then used its 8 attempts without selecting `postgres_runtime_state`. Either map
-   these results to observable outcomes, or have the planner prefer the runtime probe once a
-   service check reports a stopped container.
+   The planner then used its 8 attempts without selecting `postgres_runtime_state`.
+   **Fixed (HTTP):** HTTP checks now report every transport failure as `unreachable`: refused,
+   reset mid-read, write or close errors, timeouts and malformed replies. That matches the
+   calibrated demo-lab data, where `result_http_check` was `unreachable` in 10 of 10 runs with db
+   stopped. An offline replay of this run on the real adapter, planner and engine reproduces the
+   live abstention under the old mapping. Under the new mapping it diagnoses
+   `postgres_process_stopped` at 0.944 after 5 probes. A health check on a stopped container
+   deliberately stays unavailable, as for Redis: the runtime probe owns that fact, and counting it
+   twice would double the evidence. **Confirmed live:** rerunning all 6 faults diagnosed
+   `postgres_unavailable` as `postgres_process_stopped` at 0.944 after 5 probes. The other 5
+   faults gave the same results as the first run, so this table now reads 3 correct, 1
+   abstention and 2 HEALTHY verdicts on faulted labs.
 2. **The worker's restart policy changes the Redis-stop pattern.** The twin's
    `restart: unless-stopped` keeps the worker `running` while Redis is down, but the calibrated
    demo lab had a crashed worker. The 8 selected probes did not include

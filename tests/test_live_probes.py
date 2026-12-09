@@ -181,6 +181,10 @@ def test_tcp_probe_without_endpoint_is_unavailable(lab):
 @pytest.mark.parametrize('response,expected', [
     (httpx.Response(200), 'healthy'), (httpx.Response(302), 'healthy'), (httpx.Response(502), 'error'),
     (httpx.ConnectError('refused'), 'unreachable'), (httpx.ReadTimeout('slow'), 'unreachable'),
+    # Twin transfer test: with db stopped, the result service resets the connection mid-read.
+    (httpx.ReadError('[Errno 104] Connection reset by peer'), 'unreachable'),
+    (httpx.WriteError('broken pipe'), 'unreachable'),
+    (httpx.RemoteProtocolError('server disconnected'), 'unreachable'),
 ])
 def test_http_checks(lab, monkeypatch, response, expected):
     containers, collector, context = lab
@@ -254,3 +258,13 @@ def test_catalogue_vocabularies_cover_probe_outcomes():
         assert outcomes <= set(loaded.tests[test_id].outcomes), test_id
     groups = [loaded.test_metadata[test_id]['evidence_group'] for test_id in EXTENDED_PROBES]
     assert len(groups) == len(set(groups))
+
+
+def test_http_request_errors_remain_acquisition_failures(lab, monkeypatch):
+    containers, collector, context = lab
+
+    def fake_get(url, **kwargs):
+        raise httpx.UnsupportedProtocol('bad scheme')
+    monkeypatch.setattr(probes.httpx, 'get', fake_get)
+    record = run('vote_http_check', collector, context)
+    assert record['status'] == 'failed' and record['data'] is None

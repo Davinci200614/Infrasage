@@ -492,6 +492,9 @@ class ChatAgent:
             # DeepSeek thinking-mode tool calls require reasoning history. Use its
             # non-thinking mode for the portable transcript used by this client.
             options['extra_body'] = {'thinking': {'type': 'disabled'}}
+        elif self.config.hostname == 'openrouter.ai':
+            # Same reason. OpenRouter spells the non-thinking switch `reasoning`.
+            options['extra_body'] = {'reasoning': {'enabled': False}}
         while len(tool_calls) < MAX_TOOL_STEPS:
             message = self._client.chat.completions.create(
                 messages=list(messages), tools=tools, **options,

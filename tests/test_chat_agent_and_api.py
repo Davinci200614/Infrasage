@@ -93,6 +93,19 @@ def test_multi_turn_chat_strips_reasoning_and_caps_provider_provenance(monkeypat
     assert len(tool_result['content']) <= MAX_TOOL_OUTPUT
 
 
+def test_openrouter_disables_reasoning_for_tool_calls(monkeypatch):
+    provider, requests = mocked_client(reply('Lab is healthy.'),
+                                       url='https://openrouter.ai/api/v1')
+    monkeypatch.setattr('backend.agent.chat_agent.dispatch', Mock())
+    with provider:
+        agent = ChatAgent(LLMConfig(base_url='https://openrouter.ai/api/v1',
+                                    model='deepseek/deepseek-v4.1-flash-1017'), client=provider)
+        assert agent.chat('status')['mode'] == 'llm'
+
+    assert requests[0]['reasoning'] == {'enabled': False}
+    assert 'thinking' not in requests[0]
+
+
 def test_first_turn_context_is_bounded_and_not_repeated(monkeypatch):
     provider, requests = mocked_client(reply('Healthy.'), reply('Again.'))
 

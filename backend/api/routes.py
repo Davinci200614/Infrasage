@@ -26,6 +26,7 @@ class ChatResponse(BaseModel):
     history: list[dict[str, Any]]
     mode: str
     fallback_reason: str | None = None
+    context: str | None = None
 
 
 @router.get('/', include_in_schema=False)
@@ -62,4 +63,4 @@ def run_tool(tool_name: str, arguments: dict[str, Any] | None = None) -> ToolRes
 
 @router.post('/api/chat', response_model=ChatResponse)
 def chat(body: ChatRequest, request: Request):
-    return request.app.state.chat_agent.chat(body.message, body.history)
+    return request.app.state.chat_agent.chat(body.message, body.history, include_context=True)

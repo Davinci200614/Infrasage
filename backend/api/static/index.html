@@ -159,17 +159,48 @@
     .thread { flex: 1; overflow-y: auto; scroll-behavior: smooth; }
     .thread-inner { max-width: 740px; margin: 0 auto; padding: 32px 24px 12px; }
 
-    .welcome { padding: 7vh 0 0; }
+    .welcome { padding: 24px 0 0; }
     .welcome h2 { margin: 0 0 8px; font-size: 1.55rem; font-weight: 600; letter-spacing: -.01em; line-height: 1.25; }
-    .welcome p { margin: 0 0 28px; max-width: 56ch; color: var(--muted); }
+    .welcome p { margin: 0 0 18px; max-width: 56ch; color: var(--muted); }
+
+    .state-banner {
+      margin: 0 0 18px; padding: 12px 14px; border: 1px solid var(--line); border-left: 3px solid var(--warn);
+      border-radius: var(--r-sm); background: var(--surface);
+    }
+    .state-banner.ok { border-left-color: var(--ok); }
+    .state-banner.bad { border-left-color: var(--bad); }
+    .state-head { display: flex; align-items: center; gap: 8px; margin: 0 0 5px; font-size: .92rem; }
+    .state-head strong { font-weight: 600; }
+    .welcome .state-head span { margin-left: auto; font-size: .78rem; font-weight: 400; color: var(--faint); }
+    .welcome .state-banner p { margin: 0; max-width: none; }
+    .state-cmd {
+      display: flex; align-items: center; gap: 10px; margin-top: 10px; padding: 7px 10px;
+      border-radius: var(--r-sm); background: var(--sunken);
+    }
+    .state-cmd code { font-family: var(--mono); font-size: .84rem; }
+    .state-cmd button {
+      margin-left: auto; padding: 3px 8px; border: 1px solid var(--line); border-radius: var(--r-sm);
+      background: var(--surface); font-size: .78rem; color: var(--muted);
+    }
+    .welcome .context-label { margin: 0 0 8px; font-size: .78rem; font-weight: 600; color: var(--muted); }
+    .context-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 16px; }
+    .chip {
+      display: inline-flex; gap: 5px; padding: 3px 8px; border: 1px solid var(--line);
+      border-radius: var(--r-sm); background: var(--surface); font-size: .78rem; color: var(--muted);
+    }
+    .chip b { font-weight: 500; color: var(--ink); }
     .suggestions { display: block; border-top: 1px solid var(--line); }
     .suggestion {
-      display: grid; gap: 2px; width: 100%; text-align: left; padding: 12px 8px;
-      border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none;
+      display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px; width: 100%; text-align: left;
+      padding: 10px 8px; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none;
     }
     .suggestion:hover { background: var(--sunken); }
-    .suggestion strong { font-weight: 500; }
-    .suggestion span { display: block; font-size: .86rem; color: var(--muted); }
+    .suggestion strong { grid-column: 1; font-weight: 500; }
+    .suggestion span { grid-column: 1; display: block; font-size: .86rem; color: var(--muted); }
+    .cmd-hint {
+      grid-column: 2; grid-row: 1 / span 2; align-self: center;
+      font-family: var(--mono); font-size: .76rem; font-style: normal; color: var(--faint);
+    }
 
     .message { margin: 0 0 26px; }
     .message.user { display: flex; justify-content: flex-end; }
@@ -232,6 +263,10 @@
     .tool-calls > summary::-webkit-details-marker { display: none; }
     .tool-calls > summary .chevron { transition: transform .15s ease; }
     .tool-calls[open] > summary .chevron { transform: rotate(90deg); }
+    .context-call > pre {
+      margin: 0; padding: 10px 12px; border-top: 1px solid var(--line);
+      font-family: var(--mono); font-size: .78rem; white-space: pre-wrap; color: var(--muted);
+    }
     .tool-list { list-style: none; margin: 0; padding: 0 12px 10px; }
     .tool-row { padding: 8px 0; border-top: 1px solid var(--line); }
     .tool-row header { display: flex; align-items: center; gap: 8px; font-size: .88rem; }
@@ -380,6 +415,13 @@
       .thread-inner { padding: 20px 16px 8px; }
       .composer-wrap { padding: 8px 12px 12px; }
     }
+    @media (max-height: 760px) {
+      .welcome { padding-top: 8px; }
+      .welcome h2 { font-size: 1.3rem; }
+      .welcome .welcome-copy { display: none; }
+      .state-banner { margin-bottom: 14px; padding: 10px 12px; }
+      .context-row { margin-bottom: 12px; }
+    }
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
     }
@@ -521,12 +563,6 @@
     const serviceNames = ['vote', 'result', 'worker', 'redis', 'db'];
     const STORE_KEY = 'infrasage.chats.v1';
     const MAX_CHATS = 30;
-    const SUGGESTIONS = [
-      ['Is the lab healthy right now?', 'Checks every service and runs the probes'],
-      ['Investigate the current fault', 'Ranks all 16 causes with live evidence'],
-      ['Explain the latest incident', 'What the watchdog recorded and why'],
-      ['What does the no_fault hypothesis mean?', 'How a HEALTHY verdict is reached'],
-    ];
     let chats = loadChats();
     let activeId = null;
     let chartRows = [];
@@ -535,6 +571,8 @@
     let sending = false;
     let checkingStatus = false;
     let health = null;
+    let lab = { services: {}, statusError: null, checkedAt: null, verdict: null, incidents: null };
+    let modelMode = { mode: null, model: null };
 
     // ---------- Small helpers ----------
     function element(tag, className, value) {
@@ -694,22 +732,180 @@
       }));
     }
 
+    // ---------- First screen state ----------
+    function checkedTime() {
+      return lab.checkedAt
+        ? lab.checkedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+        : '';
+    }
+    function labView() {
+      const services = lab.services || {};
+      const known = serviceNames.filter(name => services[name]);
+      const running = serviceNames.filter(name => {
+        const info = services[name];
+        return info && info.status === 'running' && info.health !== 'unhealthy';
+      });
+      const down = serviceNames.filter(name => {
+        const info = services[name];
+        return info && ['exited', 'dead', 'stopped', 'removing'].includes(info.status);
+      });
+      const verdict = lab.verdict;
+      const base = { running: running.length, total: serviceNames.length, down, verdict };
+      if (lab.statusError && /manifest/i.test(lab.statusError)) return { ...base, kind: 'missing' };
+      if (lab.statusError) return { ...base, kind: 'error', error: lab.statusError };
+      if (!known.length) return { ...base, kind: 'checking' };
+      if (down.length) return { ...base, kind: 'fault' };
+      if (verdict && verdict.decision === 'DIAGNOSED') return { ...base, kind: 'fault' };
+      if (verdict && verdict.decision === 'HEALTHY') return { ...base, kind: 'healthy' };
+      if (verdict && verdict.decision === 'ABSTAIN') return { ...base, kind: 'abstain' };
+      if (running.length === serviceNames.length) return { ...base, kind: 'healthy' };
+      return { ...base, kind: 'unknown' };
+    }
+    function verdictValue(verdict) {
+      if (!verdict) return 'none';
+      if (verdict.decision === 'DIAGNOSED' && verdict.leader) return humanize(verdict.leader[0]);
+      if (verdict.leader) return (verdict.decision ? verdict.decision + ' ' : '') + percent(verdict.leader[1]);
+      return verdict.decision || 'unknown';
+    }
+    function stateBanner(view) {
+      const tones = { missing: 'warn', checking: '', error: 'warn', healthy: 'ok', fault: 'bad', abstain: 'warn', unknown: 'warn' };
+      const titles = { missing: 'Lab not started', checking: 'Checking the lab', error: 'Lab state unavailable',
+                       healthy: 'Lab healthy', fault: 'Fault', abstain: 'Not enough evidence', unknown: 'Lab state unknown' };
+      const tone = tones[view.kind];
+      const banner = element('section', 'state-banner' + (tone ? ' ' + tone : ''));
+      const head = element('p', 'state-head');
+      const dot = element('i', 'dot' + (tone ? ' ' + tone : ''));
+      dot.setAttribute('aria-hidden', 'true');
+      head.append(dot, element('strong', '', titles[view.kind]));
+      head.append(element('span', '', view.kind === 'missing' ? 'no manifest' : checkedTime()));
+      banner.append(head);
+      appendBannerCopy(banner, view);
+      if (view.kind === 'missing') {
+        const row = element('div', 'state-cmd');
+        row.append(element('code', '', './infrasage.sh start'));
+        const copy = element('button', '', 'Copy');
+        copy.type = 'button';
+        copy.addEventListener('click', async () => {
+          try { await navigator.clipboard.writeText('./infrasage.sh start'); copy.textContent = 'Copied'; }
+          catch { copy.textContent = 'Copy failed'; }
+          setTimeout(() => { copy.textContent = 'Copy'; }, 1600);
+        });
+        row.append(copy);
+        banner.append(row);
+      }
+      return banner;
+    }
+    function appendBannerCopy(banner, view) {
+      const line = element('p');
+      const leader = view.verdict && view.verdict.leader;
+      if (view.kind === 'missing') {
+        line.textContent = 'The Voting App is not running, so probes and investigations are unavailable. Start it in a terminal:';
+      } else if (view.kind === 'checking') {
+        line.textContent = 'Reading the lab state.';
+      } else if (view.kind === 'error') {
+        line.textContent = String(view.error || 'The console could not read the lab state.').slice(0, 160);
+      } else if (view.kind === 'healthy') {
+        line.textContent = 'All five services are running.';
+        if (view.verdict) line.textContent += ' Last result: ' + verdictValue(view.verdict) + '.';
+        else line.textContent += ' No investigation has run in this server process.';
+      } else if (view.kind === 'fault') {
+        if (view.down.length) line.textContent = view.down.join(', ') + ' not running.';
+        else if (leader) line.textContent = 'The last investigation named ' + humanize(leader[0]) + ' at ' + percent(leader[1]) + '.';
+        else line.textContent = 'The last investigation named a fault.';
+        line.textContent += ' Run a diagnosis or read the evidence.';
+      } else if (view.kind === 'abstain') {
+        line.textContent = leader
+          ? 'The leading cause, ' + humanize(leader[0]) + ', reached ' + percent(leader[1]) +
+            ', below the ' + Math.round(threshold * 100) + '% needed.'
+          : 'The last investigation did not reach the confidence threshold.';
+      } else {
+        line.textContent = view.down.length
+          ? view.down.join(', ') + ' not running.'
+          : 'Some services do not report a healthy state. Check the status.';
+      }
+      banner.append(line);
+    }
+    function contextChips(view) {
+      const row = element('div', 'context-row');
+      const chip = (label, value) => {
+        const node = element('span', 'chip');
+        node.append(document.createTextNode(label + ' '), element('b', '', value));
+        return node;
+      };
+      row.append(
+        chip('Lab', view.kind === 'missing' ? 'not started' : view.kind === 'checking' ? 'checking' : view.running + '/' + view.total + ' running'),
+        chip('Last result', verdictValue(view.verdict)),
+        chip('Watchdog', lab.incidents == null ? 'checking' : lab.incidents ? lab.incidents + ' recorded' : 'no incidents'),
+        chip('Catalogue', '90-run calibrated'),
+        chip('Mode', modelMode.mode === 'llm' ? (modelMode.model || 'connected') : modelMode.mode === null ? 'checking' : 'offline'),
+      );
+      return row;
+    }
+    function welcomePrompts(view) {
+      const leader = view.verdict && view.verdict.leader;
+      const downService = view.down[0];
+      if (view.kind === 'missing') return [
+        ['Check the lab status', 'Services, health, ports and restarts', 'status'],
+        ['Run a full investigation', 'Needs a running lab', 'investigate'],
+        ['Explain the last incident', 'The watchdog record and why it fired', 'incident'],
+        ['What does the no_fault hypothesis mean?', 'How a HEALTHY verdict is reached', 'explain no_fault'],
+      ];
+      if (view.kind === 'fault') {
+        const rows = [['Run a full investigation', 'Probe the live lab and rank all 16 causes', 'investigate']];
+        if (leader) rows.push(['Explain ' + leader[0], 'Prior, likelihoods and observability', 'explain ' + leader[0]]);
+        else if (downService) rows.push(['Read the ' + downService + ' logs', 'Bounded, redacted log lines', 'logs ' + downService]);
+        rows.push(['Check the lab status', 'Services, health, ports and restarts', 'status']);
+        rows.push(['Explain the last incident', 'The watchdog record and why it fired', 'incident']);
+        return rows.slice(0, 4);
+      }
+      if (view.kind === 'abstain') return [
+        ['Run a full investigation', 'Probe the live lab and rank all 16 causes', 'investigate'],
+        ['Trace the last investigation', 'Every probe and its outcome', 'trace'],
+        ['Check the lab status', 'Services, health, ports and restarts', 'status'],
+        ['What does the no_fault hypothesis mean?', 'How a HEALTHY verdict is reached', 'explain no_fault'],
+      ];
+      return [
+        ['Run a full investigation', 'Probe the live lab and rank all 16 causes', 'investigate'],
+        ['Check the lab status', 'Services, health, ports and restarts', 'status'],
+        ['Show recent events', 'Container and network lifecycle events', 'events'],
+        ['What does the no_fault hypothesis mean?', 'How a HEALTHY verdict is reached', 'explain no_fault'],
+      ];
+    }
     function renderWelcome() {
-      const name = operatorName();
+      const view = labView();
       const box = element('div', 'welcome');
-      box.append(element('h2', '', 'What should we look at, ' + name + '?'),
-                 element('p', '', 'InfraSage reads the Voting App lab with read-only tools, ranks the possible causes ' +
-                                  'and says when the evidence is not enough to decide.'));
+      box.append(stateBanner(view));
+      box.append(element('h2', '', 'Diagnose the Voting App lab'),
+                 element('p', 'welcome-copy', 'Read-only tools over five services, 22 tests and 17 live probes. ' +
+                                              'Run a diagnosis, check the state, or explain the model.'));
+      box.append(element('p', 'context-label', 'Assistant context'));
+      box.append(contextChips(view));
       const grid = element('div', 'suggestions');
-      for (const [prompt, hint] of SUGGESTIONS) {
+      for (const [prompt, hint, command] of welcomePrompts(view)) {
         const button = element('button', 'suggestion');
         button.type = 'button';
-        button.append(element('strong', '', prompt), element('span', '', hint));
+        button.append(element('strong', '', prompt), element('span', '', hint), element('em', 'cmd-hint', command));
         button.addEventListener('click', () => void send(prompt));
         grid.append(button);
       }
       box.append(grid);
       return box;
+    }
+    function welcomeSignature() {
+      const view = labView();
+      const leader = view.verdict && view.verdict.leader;
+      return [view.kind, view.running, view.total, view.down.join(','),
+              view.verdict ? view.verdict.decision : '', leader ? leader[0] : '',
+              leader ? leader[1].toFixed(3) : '', lab.incidents == null ? '' : lab.incidents,
+              modelMode.mode || '', modelMode.model || ''].join('|');
+    }
+    function refreshWelcome() {
+      if (sending) return;
+      const chat = activeChat();
+      if (chat && chat.messages.length) return;
+      const inner = byId('thread-inner');
+      if (inner.dataset.welcomeSig === welcomeSignature()) return;
+      renderThread();
     }
 
     function toolDisclosure(calls) {
@@ -746,6 +942,13 @@
         body.append(notice);
       }
       body.append(markdown(message.content));
+      if (message.context) {
+        const details = element('details', 'tool-calls context-call');
+        const summary = element('summary');
+        summary.append(icon('chevron', 14), element('span', '', 'Context: lab snapshot'));
+        details.append(summary, element('pre', '', message.context));
+        body.append(details);
+      }
       if (message.calls?.length) body.append(toolDisclosure(message.calls));
       const tools = element('div', 'message-tools');
       const copy = element('button', 'text-button'); copy.type = 'button';
@@ -765,11 +968,17 @@
     function renderThread() {
       const chat = activeChat();
       const inner = byId('thread-inner');
-      byId('chat-title').textContent = chat && chat.messages.length ? chat.title : 'InfraSage Chatbot';
-      if (!chat || !chat.messages.length) inner.replaceChildren(renderWelcome());
-      else inner.replaceChildren(...chat.messages.map(messageNode));
+      const empty = !chat || !chat.messages.length;
+      byId('chat-title').textContent = empty ? 'InfraSage Chatbot' : chat.title;
+      if (empty) {
+        inner.replaceChildren(renderWelcome());
+        inner.dataset.welcomeSig = welcomeSignature();
+      } else {
+        inner.replaceChildren(...chat.messages.map(messageNode));
+        delete inner.dataset.welcomeSig;
+      }
       const thread = byId('thread');
-      thread.scrollTop = thread.scrollHeight;
+      thread.scrollTop = empty ? 0 : thread.scrollHeight;
     }
     function renderAll() { renderHistory(); renderThread(); }
 
@@ -812,6 +1021,7 @@
         chat.history = response.history;
         const calls = (response.tool_calls || []).map(call => ({ name: call.name, arguments: call.arguments, ok: call.ok }));
         const reply = { role: 'assistant', content: response.reply, calls };
+        if (response.context) reply.context = response.context;
         if (response.mode === 'offline_fallback') {
           reply.notice = 'Answered by offline commands' + (response.fallback_reason ? ': ' + response.fallback_reason + '.' : '.');
           updateMode(response.mode, null, response.fallback_reason);
@@ -882,21 +1092,39 @@
       checkingStatus = true;
       try {
         const result = await request('/api/status');
-        renderServices(result.ok ? result.data.services : {});
+        lab.services = result.ok ? (result.data.services || {}) : {};
+        lab.statusError = result.ok ? null : result.error;
+        lab.checkedAt = new Date();
+        renderServices(lab.services);
         byId('status-note').textContent = result.ok
-          ? 'Updated ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+          ? 'Updated ' + lab.checkedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
           : result.error;
       } catch (error) {
+        lab.services = {};
+        lab.statusError = error.message;
+        lab.checkedAt = new Date();
         byId('status-note').textContent = error.message;
       } finally {
         checkingStatus = false;
+        refreshWelcome();
       }
+    }
+    async function refreshWatchdog() {
+      try {
+        const result = await request('/api/incidents?limit=1');
+        if (result.ok) lab.incidents = result.data.total || 0;
+      } catch {}
+      refreshWelcome();
     }
 
     // ---------- Verdict and posterior ----------
     function renderBars() {
-      byId('show-more').hidden = chartRows.length <= 6;
-      byId('show-more').textContent = showAll ? 'Show the top six' : 'Show all ' + chartRows.length + ' hypotheses';
+      const priors = byId('chart-title').textContent === 'Catalogue priors';
+      byId('bars').hidden = priors && !showAll;
+      byId('show-more').hidden = priors ? !chartRows.length : chartRows.length <= 6;
+      byId('show-more').textContent = priors
+        ? (showAll ? 'Hide catalogue priors' : 'Show catalogue priors')
+        : (showAll ? 'Show the top six' : 'Show all ' + chartRows.length + ' hypotheses');
       byId('bars').style.setProperty('--threshold', (threshold * 100) + '%');
       byId('bars').replaceChildren(...chartRows.slice(0, showAll ? undefined : 6).map(([hypothesis, value], index) => {
         const row = element('div', 'meter-row' + (index === 0 ? ' leader' : ''));
@@ -909,11 +1137,12 @@
         track.append(fill); row.append(label, track);
         return row;
       }));
-      byId('threshold-key').hidden = !chartRows.length || byId('chart-title').textContent === 'Catalogue priors';
+      byId('threshold-key').hidden = !chartRows.length || priors;
       byId('threshold-text').textContent = 'Confidence needed for a verdict: ' + Math.round(threshold * 100) + '%';
     }
 
     function updateChart(data) {
+      const priors = Boolean(data.hypotheses && !Object.keys(data.posterior || {}).length);
       let rows = Object.entries(data.posterior || {});
       let source = data.source === 'daemon_incident' ? 'Watchdog incident' : 'Latest investigation';
       const configured = Number(data.stopping?.confidence_threshold);
@@ -929,7 +1158,7 @@
       const verdict = byId('verdict');
       const title = byId('verdict-title');
       const leader = chartRows[0];
-      if (data.hypotheses && !Object.keys(data.posterior || {}).length) {
+      if (priors) {
         byId('chart-title').textContent = 'Catalogue priors';
         verdict.dataset.tone = 'none';
         title.textContent = 'No investigation yet';
@@ -952,7 +1181,14 @@
             ? 'The leading cause, ' + humanize(leader[0]) + ', reached ' + percent(leader[1]) + ', below the ' + Math.round(threshold * 100) + '% needed.'
             : humanize(leader[0]) + ' at ' + percent(leader[1]) + '.';
       }
+      lab.verdict = priors || !leader ? null : {
+        decision: String(data.decision || '').toUpperCase(),
+        leader,
+        incident_at: data.incident_at || null,
+        source: data.source || null,
+      };
       renderBars();
+      refreshWelcome();
     }
 
     async function refreshIncident() {
@@ -996,12 +1232,14 @@
     // ---------- Model status and account ----------
     function updateMode(mode, model, reason) {
       const live = mode === 'llm';
+      modelMode = { mode, model };
       const text = live ? (model || 'Model connected') : 'Offline commands' + (reason ? ': ' + reason : '');
       byId('provider-text').textContent = text;
       byId('provider-dot').className = 'dot ' + (live ? 'ok' : 'warn');
       byId('account-dot').className = 'dot ' + (live ? 'ok' : 'warn');
       byId('account-model').textContent = live ? (model || 'Model connected') : 'Offline commands';
       byId('acct-status').textContent = live ? 'Connected' : 'Offline' + (reason ? ' (' + reason + ')' : '');
+      refreshWelcome();
     }
     async function refreshHealth() {
       try {
@@ -1109,6 +1347,7 @@
     setPanel(wide());
     void refreshHealth();
     void refreshStatus();
+    void refreshWatchdog();
     setInterval(() => { if (!document.hidden) void refreshStatus(); }, 15000);
     refreshIncident().catch(error => { byId('chart-note').textContent = error.message; });
   </script>

@@ -3,14 +3,16 @@ from importlib.util import find_spec
 import json
 import os
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, call
 
 from fastapi.testclient import TestClient
 import httpx
 from openai import OpenAI
 import pytest
 
-from backend.agent.chat_agent import ChatAgent, LLMConfig, MAX_TOOL_OUTPUT, MAX_TOOL_STEPS
+from backend.agent.chat_agent import (
+    ChatAgent, LLMConfig, MAX_INITIAL_CONTEXT, MAX_TOOL_OUTPUT, MAX_TOOL_STEPS, _lab_context,
+)
 from backend.agent.codex_cli import CodexUnavailable
 from backend.main import create_app
 from backend.tools import TOOL_REGISTRY
@@ -91,6 +93,48 @@ def test_multi_turn_chat_strips_reasoning_and_caps_provider_provenance(monkeypat
     assert len(tool_result['content']) <= MAX_TOOL_OUTPUT
 
 
+def test_first_turn_context_is_bounded_and_not_repeated(monkeypatch):
+    provider, requests = mocked_client(reply('Healthy.'), reply('Again.'))
+
+    def dispatch(name, arguments):
+        data = {
+            'list_services': {'services': {'vote': {'status': 'running', 'health': 'healthy', 'secret': 'LEAK'}}},
+            'get_investigation': {'decision': 'HEALTHY', 'diagnosed_hypothesis': 'no_fault',
+                                  'posterior': {'no_fault': .93}, 'incident_at': '2026-12-09T12:00:00Z'},
+            'list_incidents': {'total': 0, 'incidents': []},
+        }[name]
+        return ToolResult(tool=name, ok=True, data=data)
+
+    execute = Mock(side_effect=dispatch)
+    monkeypatch.setattr('backend.agent.chat_agent.dispatch', execute)
+    with provider:
+        agent = ChatAgent(LLMConfig(), client=provider)
+        first = agent.chat('How is the lab?', include_context=True)
+        second = agent.chat('Again.', first['history'], include_context=True)
+
+    assert first['mode'] == second['mode'] == 'llm'
+    assert first['context'] and len(first['context']) <= MAX_INITIAL_CONTEXT
+    assert 'services: vote running/healthy' in first['context']
+    assert 'last result: HEALTHY, top no_fault 0.930 at 2026-12-09T12:00:00Z' in first['context']
+    assert 'LEAK' not in first['context'] and 'secret' not in first['context']
+    assert [message['role'] for message in requests[0]['messages']] == ['system', 'user']
+    assert first['context'] in requests[0]['messages'][0]['content']
+    assert [message['role'] for message in requests[1]['messages']].count('system') == 1
+    assert second['context'] is None
+    assert execute.call_count == 3
+
+
+def test_initial_context_is_capped():
+    services = {'services': {f'service_{index:03d}': {'status': 'running', 'health': 'healthy'}
+                             for index in range(80)}}
+    execute = Mock(return_value=ToolResult(tool='list_services', ok=True, data=services))
+
+    context = _lab_context(execute)
+
+    assert len(context) <= MAX_INITIAL_CONTEXT
+    assert context.endswith('...')
+
+
 def test_openai_luna_uses_non_reasoning_mode_for_tool_calls(monkeypatch):
     url = 'https://api.openai.com/v1'
     provider, requests = mocked_client(
@@ -128,6 +172,9 @@ def test_tool_budget_applies_to_a_batch_and_finalization(monkeypatch):
 
 @pytest.mark.parametrize(('message', 'name', 'arguments'), [
     ('status', 'list_services', {}),
+    ('Is the lab healthy right now?', 'run_investigation', {}),
+    ('health', 'run_investigation', {}),
+    ('lab state', 'run_investigation', {}),
     ('probe', 'run_probe', {'probe_name': 'worker_redis_connectivity'}),
     ('probe redis PING', 'run_probe', {'probe_name': 'redis_service_health'}),
     ('investigate', 'run_investigation', {}),
@@ -205,7 +252,9 @@ def test_chat_api_reports_rejected_provider_access_and_recovers(monkeypatch, sta
         recovered = client.post('/api/chat', json={'message': 'Hello', 'history': failed['history']}).json()
         assert recovered['mode'] == client.get('/api/health').json()['mode'] == 'llm'
         assert recovered['reply'] == 'Chat is back.'
-    execute.assert_called_once_with('list_services', {})
+    assert failed['context'] is None
+    assert execute.call_count == 4
+    assert execute.call_args_list[-1] == call('list_services', {})
 
 
 @pytest.fixture(autouse=True)

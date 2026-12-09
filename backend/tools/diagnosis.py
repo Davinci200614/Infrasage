@@ -1,6 +1,8 @@
 """Inference-layer tools: Bayesian probes, investigations and catalogue explanations."""
+from contextlib import contextmanager
 from dataclasses import asdict, replace
 from functools import lru_cache
+from threading import Lock
 from typing import Any
 
 from backend.core.orchestrator import StoppingConfig
@@ -22,6 +24,19 @@ from lab.voting_app_diagnostics import (
 LIVE_PROBES = tuple(PROBE_SERVICES)
 OBSERVABLE_LIKELIHOOD_RATIO = 2.0
 COMPARE_PROBES = 6
+# One live action at a time across every entry point (API, chat, chat runs, watchdog).
+_LIVE_LOCK = Lock()
+BUSY_MESSAGE = 'another live investigation or probe is running; retry when it finishes'
+
+
+@contextmanager
+def _exclusive_live_action():
+    if not _LIVE_LOCK.acquire(blocking=False):
+        raise RuntimeError(BUSY_MESSAGE)
+    try:
+        yield
+    finally:
+        _LIVE_LOCK.release()
 
 
 def _resolve(lab_context):
@@ -30,6 +45,11 @@ def _resolve(lab_context):
 
 
 def run_probe(args: RunProbeArgs) -> dict[str, Any]:
+    with _exclusive_live_action():
+        return _run_probe(args)
+
+
+def _run_probe(args: RunProbeArgs) -> dict[str, Any]:
     probe = args.probe_name
     with owned_lab() as lab_context:
         cli_args, skip_reason = _resolve(lab_context)
@@ -77,6 +97,11 @@ def _resume_state(loaded, investigation_id: str) -> dict[str, Any]:
 
 
 def run_investigation(args: RunInvestigationArgs) -> dict[str, Any]:
+    with _exclusive_live_action():
+        return _run_investigation(args)
+
+
+def _run_investigation(args: RunInvestigationArgs) -> dict[str, Any]:
     with owned_lab() as lab_context:
         cli_args, skip_reason = _resolve(lab_context)
     options = parse_args([*cli_args, '--max-attempts', str(args.max_attempts),

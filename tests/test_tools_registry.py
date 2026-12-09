@@ -403,3 +403,30 @@ def test_incident_without_trace_still_reports_summary(isolated_state):
     assert result.ok and result.data['investigation_ok'] is False
     assert result.data['investigation_error'] == 'Docker unavailable'
     assert 'steps' not in result.data
+
+
+def test_a_second_live_action_is_refused_while_one_runs(lab_env, monkeypatch):
+    import threading
+    started, release = threading.Event(), threading.Event()
+    runs = []
+
+    def blocking_payload(*args, **kwargs):
+        runs.append(1)
+        started.set()
+        assert release.wait(5)
+        raise RuntimeError('scripted end')
+
+    monkeypatch.setattr(diagnosis, 'run_live_investigation_payload', blocking_payload)
+    with ThreadPoolExecutor(1) as pool:
+        first = pool.submit(registry.dispatch, 'run_investigation', {})
+        assert started.wait(5)
+        for name, arguments in (('run_investigation', {}), ('run_probe', {'probe_name': PING})):
+            busy = registry.dispatch(name, arguments)
+            assert not busy.ok and diagnosis.BUSY_MESSAGE in busy.error
+        release.set()
+        assert 'scripted end' in first.result(5).error
+    assert runs == [1]
+    # The lock is released after a failure, so the next action runs.
+    release.set()
+    assert 'scripted end' in registry.dispatch('run_investigation', {}).error
+    assert runs == [1, 1]

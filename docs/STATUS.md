@@ -74,7 +74,7 @@ time, waits, and removes it with volumes. A dirty residue is refused.
 
 `backend/twin/parity.py` compares every probe outcome of two investigations.
 Healthy parity: 18 of 18 outcomes equal on the real lab and the sandbox.
-Fault parity: 17 of 17 equal before the process-state probe for `redis_process_stopped` in the sandbox and
+Fault parity: 18 of 18 equal, with `redis_process_stopped` at 0.9999 on both sides for `redis_process_stopped` in the sandbox and
 `redis_stopped` in the demo lab. Both runs used a warm-up vote before
 injection: a fresh worker keeps running when Redis stops, while an active one
 exits. The worker log signature depends on recent log history, so both worker

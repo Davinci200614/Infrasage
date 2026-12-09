@@ -58,6 +58,15 @@ def mocked_client(*replies, url='https://api.deepseek.com'):
     return client, requests
 
 
+def fake_clock(*values):
+    """monotonic() returns these values in order, then repeats the last one."""
+    remaining = list(values)
+
+    def monotonic():
+        return remaining.pop(0) if len(remaining) > 1 else remaining[0]
+    return SimpleNamespace(monotonic=monotonic)
+
+
 def reply(content):
     return {'role': 'assistant', 'content': content}
 
@@ -593,8 +602,7 @@ def test_message_probe_budget_stops_a_third_round(monkeypatch):
 
 def test_message_stops_at_the_time_budget(monkeypatch):
     provider, requests = mocked_client(tool_message(('a', 'list_services', {})), reply('Out of time.'))
-    ticks = iter([0.0, 0.0, 999.0])
-    monkeypatch.setattr('backend.agent.chat_agent.time', SimpleNamespace(monotonic=lambda: next(ticks)))
+    monkeypatch.setattr('backend.agent.chat_agent.time', fake_clock(0.0, 0.0, 0.0, 999.0))
     execute = Mock(return_value=ToolResult(tool='list_services', ok=True, data={'services': {}}))
     monkeypatch.setattr('backend.agent.chat_agent.dispatch', execute)
 
@@ -641,3 +649,87 @@ def test_keyless_chat_reports_missing_key_and_llm_reply_has_no_reason(monkeypatc
     provider, _ = mocked_client(reply('hi'))
     with provider:
         assert ChatAgent(LLMConfig(), client=provider).chat('hello')['fallback_reason'] is None
+
+
+def enable_twin_validation(monkeypatch):
+    from backend.tools import twin_validation
+    monkeypatch.setenv(twin_validation.SWITCH, '1')
+
+
+def test_refuted_validation_leads_to_a_targeted_refine(monkeypatch):
+    enable_twin_validation(monkeypatch)
+    refine = {'resume_from': 'abc123def456', 'include_tests': ['redis_runtime_state']}
+    provider, requests = mocked_client(
+        tool_message(('a', 'run_investigation', {})),
+        tool_message(('b', 'assess_investigation', {'investigation_id': 'abc123def456'})),
+        tool_message(('c', 'validate_in_twin', {'hypotheses': ['worker_process_stopped'],
+                                                'investigation_id': 'abc123def456'})),
+        tool_message(('d', 'run_investigation', refine)),
+        reply('The sandbox refuted worker_process_stopped; the refined round names redis_process_stopped.'))
+    validation = {'interpretation': 'refuted', 'validated_hypothesis': None,
+                  'differing_probes': ['redis_runtime_state'], 'elapsed_seconds': 95.0,
+                  'enters_posterior': False}
+    execute = Mock(side_effect=[
+        ToolResult(tool='run_investigation', ok=True,
+                   data={'investigation_id': 'abc123def456', 'decision': 'DIAGNOSED'}),
+        ToolResult(tool='assess_investigation', ok=True,
+                   data={'investigation_id': 'abc123def456', 'recommended_action': 'accept',
+                         'margin': 0.7, 'reasons': ['clean']}),
+        ToolResult(tool='validate_in_twin', ok=True, data=validation),
+        ToolResult(tool='run_investigation', ok=True,
+                   data={'investigation_id': '111222333444', 'decision': 'DIAGNOSED'})])
+    monkeypatch.setattr('backend.agent.chat_agent.dispatch', execute)
+    with provider:
+        result = ChatAgent(LLMConfig(), client=provider).chat('Find the cause and validate it.')
+    assert [c['name'] for c in result['tool_calls']] == [
+        'run_investigation', 'assess_investigation', 'validate_in_twin', 'run_investigation']
+    first, second = result['rounds']
+    assert first['assessment']['recommended_action'] == 'accept'
+    assert first['validation'] == {'ok': True, 'hypotheses': ['worker_process_stopped'],
+                                   'interpretation': 'refuted', 'validated_hypothesis': None,
+                                   'differing_probes': ['redis_runtime_state'], 'elapsed_seconds': 95.0,
+                                   'error': None}
+    assert second['resumed_from'] == 'abc123def456' and second['include_tests'] == ['redis_runtime_state']
+    system = requests[0]['messages'][0]['content']
+    assert '4b. Validate in the digital twin' in system
+    assert 'validate_in_twin' in {t['function']['name'] for t in requests[0]['tools']}
+
+
+def test_a_second_validation_in_one_message_is_refused_without_running(monkeypatch):
+    enable_twin_validation(monkeypatch)
+    arguments = {'hypotheses': ['redis_process_stopped']}
+    provider, _ = mocked_client(
+        tool_message(('a', 'validate_in_twin', arguments)),
+        tool_message(('b', 'validate_in_twin', arguments)),
+        reply('One validation is enough.'))
+    execute = Mock(return_value=ToolResult(tool='validate_in_twin', ok=True,
+                                           data={'interpretation': 'confirmed'}))
+    monkeypatch.setattr('backend.agent.chat_agent.dispatch', execute)
+    with provider:
+        result = ChatAgent(LLMConfig(), client=provider).chat('Validate twice.')
+    assert execute.call_count == 1
+    assert 'budget spent for this message (1 call(s))' in result['tool_calls'][1]['result']['error']
+
+
+def test_validation_time_does_not_consume_the_investigation_budget(monkeypatch):
+    enable_twin_validation(monkeypatch)
+    provider, _ = mocked_client(
+        tool_message(('a', 'validate_in_twin', {'hypotheses': ['redis_process_stopped']})),
+        tool_message(('b', 'list_services', {})),
+        reply('Done.'))
+    # start, loop, tool start, tool end (+300 s in the sandbox), loop, tool start, tool end, loop
+    monkeypatch.setattr('backend.agent.chat_agent.time', fake_clock(0, 0, 0, 300, 301, 301, 301, 302))
+    execute = Mock(side_effect=[
+        ToolResult(tool='validate_in_twin', ok=True, data={'interpretation': 'confirmed'}),
+        ToolResult(tool='list_services', ok=True, data={'services': {}})])
+    monkeypatch.setattr('backend.agent.chat_agent.dispatch', execute)
+    with provider:
+        result = ChatAgent(LLMConfig(), client=provider).chat('Validate, then check status.')
+    assert execute.call_count == 2 and result['reply'] == 'Done.'
+
+
+def test_the_validation_step_is_absent_while_the_tool_is_off():
+    from backend.agent.chat_agent import system_prompt
+    assert '4b. Validate' not in system_prompt()
+    assert '4b. Validate' in system_prompt(True)
+    assert '{validation}' not in system_prompt() + system_prompt(True)

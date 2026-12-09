@@ -14,7 +14,7 @@ from openai import (
 )
 
 from backend.agent.codex_cli import CodexCLI, CodexUnavailable
-from backend.tools import dispatch, openai_tools
+from backend.tools import TOOL_REGISTRY, dispatch, openai_tools
 from backend.tools.diagnosis import catalogue_counts
 from lab.voting_app_descriptor import VOTING_APP
 
@@ -31,9 +31,14 @@ SIGNIFICANT_DIGITS = 4
 MAX_INVESTIGATION_ROUNDS = 3
 MAX_INVESTIGATION_SECONDS = 120.0
 MAX_PROBES_PER_MESSAGE = 24
-LIVE_TOOL_BUDGET = {'run_investigation': MAX_INVESTIGATION_ROUNDS}
+MAX_VALIDATIONS = 1
+# Sandbox validation takes minutes; that time does not count against the 120 s above,
+# but no message may run longer than this in total.
+MAX_MESSAGE_SECONDS = 900.0
+VALIDATION_TOOL = 'validate_in_twin'
+LIVE_TOOL_BUDGET = {'run_investigation': MAX_INVESTIGATION_ROUNDS, VALIDATION_TOOL: MAX_VALIDATIONS}
 _COUNTS = catalogue_counts()
-SYSTEM_PROMPT = f"""You debug the InfraSage {VOTING_APP.application} lab ({VOTING_APP.pipeline_text})
+_PROMPT_TEMPLATE = f"""You debug the InfraSage {VOTING_APP.application} lab ({VOTING_APP.pipeline_text})
 with read-only tools. You choose the tools. There is no fixed procedure: test the
 uncertainty that matters now, read the result, then choose again.
 1. Gather evidence when the lab context is stale or the symptom is unclear:
@@ -60,7 +65,7 @@ uncertainty that matters now, read the result, then choose again.
      gather facts with evidence tools, then refine within the catalogue;
    - abstain, when no probe can decide or the budget is spent. State what is unknown.
    Say which action you took and why, in one sentence, before the explanation.
-5. Explain the outcome with the numbers the tools returned, the evidence behind each
+{{validation}}5. Explain the outcome with the numbers the tools returned, the evidence behind each
    claim, and what remains uncertain. Quote a number only when the same digits appear
    in a tool result. Do not round, total, convert or recompute it.
    - When the decision is ABSTAIN, say in one sentence that the cause is not confirmed.
@@ -72,6 +77,28 @@ max_attempts unless the user asks to change them. run_probe returns a single-pro
 posterior from the prior: it checks one fact and is not the accumulated diagnosis.
 An optional lab context block follows on the first message. It is a snapshot.
 Verify with tools before you assert current state."""
+VALIDATION_STEP = """4b. Validate in the digital twin (validate_in_twin, at most once per message) after
+   you accept a fault diagnosis, or when an ABSTAIN narrows to one or two suspects.
+   It injects each named cause into a disposable sandbox copy, never the real lab,
+   and compares the probe pattern with the real one. It takes minutes.
+   - confirmed: report the cause as sandbox-confirmed.
+   - refuted: the sandbox did not reproduce the real pattern. Do not repeat the same
+     validation. Refine with run_investigation(resume_from=<id>,
+     include_tests=differing_probes) if probes remain, then reassess.
+   - not_testable or inconclusive: say so and keep the engine's verdict.
+   Validation is labelled sandbox evidence. It never changes a probability: report it
+   separately from the posterior.
+"""
+
+
+def system_prompt(validation_enabled=None):
+    """The prompt, with the validation step only when the sandbox tool exists."""
+    if validation_enabled is None:
+        validation_enabled = TOOL_REGISTRY[VALIDATION_TOOL].available()
+    return _PROMPT_TEMPLATE.replace('{validation}', VALIDATION_STEP if validation_enabled else '')
+
+
+SYSTEM_PROMPT = system_prompt(False)
 
 
 ENV_FILE = Path(__file__).resolve().parents[2] / '.env'
@@ -183,6 +210,20 @@ def _rounds(tool_calls):
         if row is not None:
             row['assessment'] = {'recommended_action': data.get('recommended_action'),
                                  'margin': data.get('margin'), 'reasons': data.get('reasons')}
+    for call in tool_calls:
+        if call['name'] != VALIDATION_TOOL:
+            continue
+        arguments = call['arguments'] if isinstance(call['arguments'], dict) else {}
+        data = (call.get('result') or {}).get('data') or {}
+        row = by_id.get(arguments.get('investigation_id')) or (rounds[-1] if rounds else None)
+        if row is not None:
+            row['validation'] = {
+                'ok': call['ok'], 'hypotheses': arguments.get('hypotheses'),
+                'interpretation': data.get('interpretation'),
+                'validated_hypothesis': data.get('validated_hypothesis'),
+                'differing_probes': data.get('differing_probes'),
+                'elapsed_seconds': data.get('elapsed_seconds'),
+                'error': (call.get('result') or {}).get('error')}
     return rounds
 
 
@@ -303,7 +344,8 @@ def _compact_result(result):
                     'observation', 'services', 'incident_at', 'trigger_reason', 'investigation_id',
                     'incident_id', 'outcome', 'service', 'lines', 'events', 'incidents',
                     'recommended_action', 'margin', 'leader', 'runner_up', 'reasons', 'suggested_call',
-                    'contradictions', 'next_probes')
+                    'contradictions', 'next_probes', 'interpretation', 'validated_hypothesis',
+                    'differing_probes', 'enters_posterior', 'evidence_kind', 'statement', 'elapsed_seconds')
     compact['data'] = {key: data[key] for key in summary_keys if isinstance(data, dict) and key in data}
     if len(json.dumps(compact)) > MAX_TOOL_OUTPUT:
         compact['data'] = {'note': 'Tool detail exceeded the context limit.'}
@@ -531,12 +573,14 @@ class ChatAgent:
     def _record_tool(self, name, arguments, tool_calls):
         budget = LIVE_TOOL_BUDGET.get(name)
         if budget is not None and (sum(call['name'] == name for call in tool_calls) >= budget
-                                   or _probes_used(tool_calls) >= MAX_PROBES_PER_MESSAGE):
+                                   or (name == 'run_investigation'
+                                       and _probes_used(tool_calls) >= MAX_PROBES_PER_MESSAGE)):
             # Not executed: the lab is not touched again within one message.
             result = {'ok': False, 'tool': name, 'data': None, 'warnings': [],
                       'error': f'{name} budget spent for this message '
-                               f'({budget} rounds, {MAX_PROBES_PER_MESSAGE} probes); '
-                               'answer from the evidence you have.'}
+                               f'({budget} call(s)'
+                               + (f', {MAX_PROBES_PER_MESSAGE} probes' if name == 'run_investigation' else '')
+                               + '); answer from the evidence you have.'}
         else:
             result = _compact_result((self._tool_dispatch or dispatch)(name, arguments))
         try:
@@ -575,7 +619,7 @@ class ChatAgent:
         return f'{explanation}\n\n{facts}', 'llm'
 
     def _run_llm(self, transcript, tool_calls, context=None, on_event=None):
-        system = SYSTEM_PROMPT + (f'\n\n{context}' if context else '')
+        system = system_prompt() + (f'\n\n{context}' if context else '')
         messages = [{'role': 'system', 'content': system}, *transcript]
         tools = openai_tools()
         options = {'model': self.config.model}
@@ -591,9 +635,12 @@ class ChatAgent:
         elif self.config.hostname == 'openrouter.ai':
             # Same reason. OpenRouter spells the non-thinking switch `reasoning`.
             options['extra_body'] = {'reasoning': {'enabled': False}}
-        deadline = time.monotonic() + MAX_INVESTIGATION_SECONDS
+        started = time.monotonic()
+        deadline = started + MAX_INVESTIGATION_SECONDS
+        hard_stop = started + MAX_MESSAGE_SECONDS
         while len(tool_calls) < MAX_TOOL_STEPS:
-            if time.monotonic() > deadline:
+            now = time.monotonic()
+            if now > deadline or now > hard_stop:
                 break
             message = self._client.chat.completions.create(
                 messages=list(messages), tools=tools, **options,
@@ -612,7 +659,11 @@ class ChatAgent:
             })
             for call in selected:
                 _emit(on_event, {'phase': 'tool_started', 'tool': call.function.name})
+                tool_started = time.monotonic()
                 result = self._record_tool(call.function.name, call.function.arguments, tool_calls)
+                if call.function.name == VALIDATION_TOOL:
+                    # Minutes in a sandbox do not eat the investigation time budget.
+                    deadline += time.monotonic() - tool_started
                 _emit(on_event, {'phase': 'tool_finished', 'tool': call.function.name,
                                  'ok': result['ok'],
                                  'decision': (result.get('data') or {}).get('decision')})

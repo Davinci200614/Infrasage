@@ -1,5 +1,31 @@
 # Integration status — 2026-12-09
 
+**Sandbox calibration campaign — 2026-12-09 (30 runs, twin model fit):**
+`scripts/run_sandbox_calibration.py` ran 6 faults × 5 even seeds on the matched
+T1 sandbox. All 30 runs were valid, with 18 probes each. The
+`connectivity_or_endpoint` runs were quarantined to
+`experiments/runs/quarantine/`: the `/etc/hosts` override leaves no probe
+symptom, because the worker resolves Redis to an IP at startup and keeps that
+connection. One duplicate seed-100 run and three stale seed-42 records were
+quarantined as well. That leaves 25 traces, five per scenario.
+
+Fit: `probability_estimator` from `probabilities.prior.json`, `alpha=0.1`,
+prior strength 5, written to `experiments/data/twin_model/`. Validation passes.
+
+| Check | Provisional | Twin-calibrated |
+| --- | ---: | ---: |
+| Held-out top-1 accuracy (10 runs) | 0.80 | 0.80 |
+| Held-out correct on fault runs | 0.75 | 1.00 |
+| Held-out false positive on `other_unknown` | 1.00 | 0.00 |
+| 3-fold: correct on fault runs (20) | 0.85 | 1.00 |
+| 3-fold: selective accuracy | 0.77 | 1.00 |
+| 3-fold: log-loss | 1.35 | 1.58 |
+
+The calibrated model abstains on all five `other_unknown` controls and names
+every real fault. Log-loss is worse because an abstention leaves the true
+`other_unknown` label at low posterior. The twin lab has one `back-tier`
+network where the demo lab has two, so this model is not promoted.
+
 **Agent evaluation on twin scenarios — 2026-12-09 (measured):**
 The 15 evaluation runs were exported and scored with the configured LLM. After
 the grounding prompt and a fairer rounding tolerance, the score is 11/15. The

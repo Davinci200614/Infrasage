@@ -1,6 +1,15 @@
 # Integration status — 2026-12-09
 
-**T1 matched sandbox — 2026-12-09 (code and healthy parity; fault parity pending):**
+**T2 confirmation sandbox — 2026-12-09 (code and tests; live run pending):**
+`backend/twin/confirmation.py` takes an abstained result, picks the strongest
+suspects and reproduces each in its own fresh T1 sandbox. It compares the probe
+pattern and reports only a single match as conclusive. A suspect with no
+catalogued fault is reported, not guessed. The evidence is labelled and never
+enters the likelihood update. `scripts/confirm_sandbox.py` requires
+`--allow-fault-injection`. The live run waits for a genuine abstention, because
+the calibrated demo lab does not abstain on its six catalogued faults.
+
+**T1 matched sandbox — 2026-12-09 (done: 17/17 healthy and fault parity):**
 `backend/twin/topology.py` reads the real lab's services, image IDs, networks,
 internal flags, restart policies, health checks and environment key names from
 Docker and the manifest. `backend/twin/sandbox.py` generates

@@ -10,7 +10,7 @@ from typing import Any, Callable
 from pydantic import BaseModel, ValidationError
 
 from backend.tools.diagnosis import (
-    compare_hypotheses, explain_hypothesis, get_investigation, last_investigation_explanation, run_investigation,
+    assess_investigation, compare_hypotheses, explain_hypothesis, get_investigation, last_investigation_explanation, run_investigation,
     run_probe,
 )
 from backend.tools.evidence import (
@@ -18,7 +18,7 @@ from backend.tools.evidence import (
 )
 from backend.tools.incident_tools import get_incident, list_incidents
 from backend.tools.schemas import (
-    CompareHypothesesArgs, ConfigDiffArgs, ConnectivityArgs, ExplainHypothesisArgs, ExplainPathArgs,
+    AssessInvestigationArgs, CompareHypothesesArgs, ConfigDiffArgs, ConnectivityArgs, ExplainHypothesisArgs, ExplainPathArgs,
     GetIncidentArgs, GetInvestigationArgs, GetLogsArgs, InspectServiceArgs, ListIncidentsArgs, ListServicesArgs,
     RecentEventsArgs, RunInvestigationArgs, RunProbeArgs, ToolResult, to_openai_tool,
 )
@@ -93,6 +93,14 @@ _SPECS = (
         'to the probes that separate the leaders. The engine keeps the posterior and '
         'never re-runs a probe or evidence group that already reported.'),
         RunInvestigationArgs, run_investigation, 'inference'),
+    ToolSpec('assess_investigation', (
+        'Call after every run_investigation. A deterministic critique of that stored result: the leader '
+        'and runner-up with the margin between them, entropy, whether the leader is observable live or is '
+        'the open-world cause, observations that contradict the leader, collection failures (not faults), '
+        'the unused probes that best separate the two leaders, and a recommended_action: accept, refine '
+        '(with a ready resume_from/include_tests call), broaden (gather facts with evidence tools) or '
+        'abstain. It runs no probe and computes no new probability.'),
+        AssessInvestigationArgs, assess_investigation, 'inference'),
     ToolSpec('get_investigation', (
         'Step-by-step trace of an investigation from this session: each probe, its outcome and the leading '
         'hypothesis after it, plus skipped and failed checks.'),

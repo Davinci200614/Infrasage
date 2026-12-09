@@ -6,11 +6,12 @@ from threading import Lock
 from typing import Any
 
 from backend.core.orchestrator import StoppingConfig
+from backend.diagnosis.bayesian import entropy
 from backend.diagnosis.catalogue_loader import load_catalogues
 from backend.optimization.planner import DiagnosticPolicy
 from backend.tools.lab_access import json_safe, owned_lab, top_beliefs
 from backend.tools.schemas import (
-    PROBE_SERVICES, CompareHypothesesArgs, ExplainHypothesisArgs, GetInvestigationArgs, RunInvestigationArgs,
+    PROBE_SERVICES, AssessInvestigationArgs, CompareHypothesesArgs, ExplainHypothesisArgs, GetInvestigationArgs, RunInvestigationArgs,
     RunProbeArgs,
 )
 from backend.tools.store import INVESTIGATIONS
@@ -18,7 +19,7 @@ from lab.investigation_service import (
     NULL_HYPOTHESES, parse_args, probe_context, resolve_investigation_args, run_live_investigation_payload,
 )
 from lab.voting_app_diagnostics import (
-    CollectorManager, VOTING_APP_CATALOGUE_DIR, build_investigation_config, run_voting_app_investigation,
+    CollectorManager, VOTING_APP_CATALOGUE_DIR, VOTING_APP_UNKNOWN_HYPOTHESES, build_investigation_config, run_voting_app_investigation,
 )
 
 LIVE_PROBES = tuple(PROBE_SERVICES)
@@ -216,17 +217,12 @@ def _observability(loaded, hypothesis):
     return signature, strongest >= OBSERVABLE_LIKELIHOOD_RATIO
 
 
-def compare_hypotheses(args: CompareHypothesesArgs) -> dict[str, Any]:
-    """Catalogue-only: the live probes that separate two hypotheses, and the expected outcome."""
-    loaded = _catalogue()
-    left_id, right_id = args.hypothesis_a, args.hypothesis_b
-    for identifier in (left_id, right_id):
-        if identifier not in loaded.initial_prior:
-            raise KeyError(f'Unknown hypothesis: {identifier}')
-    if left_id == right_id:
-        raise ValueError('Choose two different hypotheses')
+def _separating(loaded, left_id, right_id, consumed_tests=(), consumed_groups=()):
+    """Live probes ranked by how well they separate two hypotheses (total variation of the rows)."""
     rows = []
     for probe in LIVE_PROBES:
+        if probe in consumed_tests or loaded.test_metadata.get(probe, {}).get('evidence_group') in consumed_groups:
+            continue
         left = loaded.tests[probe].likelihoods[left_id]
         right = loaded.tests[probe].likelihoods[right_id]
         separation = 0.5 * sum(abs(left[outcome] - right[outcome]) for outcome in left)
@@ -242,6 +238,19 @@ def compare_hypotheses(args: CompareHypothesesArgs) -> dict[str, Any]:
             'likelihood_b': round(right[outcome], 4),
         })
     rows.sort(key=lambda row: (-row['separation'], row['test_id']))
+    return rows
+
+
+def compare_hypotheses(args: CompareHypothesesArgs) -> dict[str, Any]:
+    """Catalogue-only: the live probes that separate two hypotheses, and the expected outcome."""
+    loaded = _catalogue()
+    left_id, right_id = args.hypothesis_a, args.hypothesis_b
+    for identifier in (left_id, right_id):
+        if identifier not in loaded.initial_prior:
+            raise KeyError(f'Unknown hypothesis: {identifier}')
+    if left_id == right_id:
+        raise ValueError('Choose two different hypotheses')
+    rows = _separating(loaded, left_id, right_id)
     return json_safe({
         'source': 'catalogue', 'hypothesis_a': left_id, 'hypothesis_b': right_id,
         'observable_live': {left_id: _observability(loaded, left_id)[1],
@@ -285,4 +294,94 @@ def explain_hypothesis(args: ExplainHypothesisArgs) -> dict[str, Any]:
         'observable_live': observable,
         'relationships': relationships,
         'model_status': loaded.metadata['model'].get('status'),
+    })
+
+
+CONTRADICTION_LIKELIHOOD = 0.05
+CLOSE_MARGIN = 0.2
+ASSESS_PROBES = 3
+BROADEN_TOOLS = ('get_logs', 'get_config_diff', 'explain_path', 'get_recent_events')
+
+
+def assess_investigation(args: AssessInvestigationArgs) -> dict[str, Any]:
+    """Deterministic critique of a stored investigation: what is resolved, what is not, what next.
+
+    It reads the stored payload and the catalogue only. It runs no probe, updates no
+    posterior and computes no new probability; the margin is the difference of two
+    posteriors the engine already returned.
+    """
+    if args.investigation_id is None:
+        latest = INVESTIGATIONS.latest()
+        if latest is None:
+            raise LookupError('No investigation has run in this process; call run_investigation first.')
+        investigation_id, payload = latest
+    else:
+        investigation_id, payload = args.investigation_id, INVESTIGATIONS.get(args.investigation_id)
+        if payload is None:
+            raise LookupError(f'Unknown or expired investigation: {investigation_id}')
+    loaded = _catalogue()
+    result = payload['investigation']['result']
+    beliefs = result['final_beliefs']
+    leader, runner_up = top_beliefs(beliefs, 2)
+    margin = round(leader['posterior'] - runner_up['posterior'], 4)
+    consumed = _resume_state(loaded, investigation_id)
+    open_world = leader['hypothesis'] in VOTING_APP_UNKNOWN_HYPOTHESES
+    contradictions = []
+    for observation in payload['verified_observations']:
+        test_id, outcome = observation['test_identifier'], observation['observed_outcome']
+        test = loaded.tests.get(test_id)
+        if test is None or outcome not in test.outcomes:
+            continue
+        likelihood = test.likelihoods[leader['hypothesis']][outcome]
+        if likelihood < CONTRADICTION_LIKELIHOOD:
+            contradictions.append({'test_id': test_id, 'outcome': outcome,
+                                   'likelihood_under_leader': round(likelihood, 4)})
+    next_probes = _separating(loaded, leader['hypothesis'], runner_up['hypothesis'],
+                              consumed['excluded_tests'], consumed['excluded_groups'])[:ASSESS_PROBES]
+    decision = payload['decision']
+    reasons = []
+    if open_world:
+        action = 'broaden'
+        reasons.append(f"The leader {leader['hypothesis']} is the open-world cause: no catalogued fault "
+                       'explains the evidence.')
+    elif contradictions:
+        action = 'broaden'
+        reasons.append(f"{len(contradictions)} observation(s) are unlikely under the leader "
+                       f"{leader['hypothesis']}; gather facts before trusting it.")
+    elif decision in ('DIAGNOSED', 'HEALTHY'):
+        action = 'accept'
+        reasons.append(f"{decision} with {leader['hypothesis']} at {leader['posterior']} and no "
+                       'contradicting observation.')
+    elif next_probes:
+        action = 'refine'
+        reasons.append(f"{leader['hypothesis']} and {runner_up['hypothesis']} are not separated "
+                       f"(margin {margin}); unused probes can separate them.")
+    else:
+        action = 'abstain'
+        reasons.append('No unused live probe separates the two leaders.')
+    if payload['failed_checks']:
+        reasons.append(f"{len(payload['failed_checks'])} check(s) failed to collect; they are "
+                       'collection problems, not evidence of a fault.')
+    if margin < CLOSE_MARGIN and action == 'accept':
+        reasons.append(f'The margin to the runner-up is narrow ({margin}).')
+    _, observable_live = _observability(loaded, leader['hypothesis'])
+    return json_safe({
+        'source': 'stored_investigation', 'investigation_id': investigation_id,
+        'decision': decision, 'leader': leader, 'runner_up': runner_up, 'margin': margin,
+        'entropy_bits': round(entropy(beliefs), 4),
+        'leader_observable_live': observable_live,
+        'leader_is_open_world': open_world,
+        'evidence': {'completed': len(payload['verified_observations']),
+                     'failed': len(payload['failed_checks']),
+                     'skipped': len(payload['skipped_checks']),
+                     'collection_failures': payload['failed_checks']},
+        'contradictions': contradictions,
+        'next_probes': next_probes,
+        'recommended_action': action,
+        'suggested_call': ({'tool': 'run_investigation', 'arguments': {
+            'resume_from': investigation_id, 'include_tests': [row['test_id'] for row in next_probes]}}
+            if action == 'refine' else {'tools': list(BROADEN_TOOLS)} if action == 'broaden' else None),
+        'reasons': reasons,
+        'note': ('Deterministic reading of the stored result. The engine computed every probability; '
+                 'this tool only compares them and lists unused separating probes.'),
     })

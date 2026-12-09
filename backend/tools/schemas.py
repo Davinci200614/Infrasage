@@ -125,6 +125,11 @@ class GetInvestigationArgs(ToolArgs):
         None, pattern=INVESTIGATION_ID, description='ID returned by run_investigation; omit for the latest.')
 
 
+class AssessInvestigationArgs(ToolArgs):
+    investigation_id: str | None = Field(
+        None, pattern=INVESTIGATION_ID, description='ID returned by run_investigation; omit for the latest.')
+
+
 class ListIncidentsArgs(ToolArgs):
     limit: StrictInt = Field(10, ge=1, le=50, description='Most recent daemon incidents to list.')
 

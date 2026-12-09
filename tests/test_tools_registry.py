@@ -34,7 +34,8 @@ def test_schemas_derive_names_from_the_adapter_and_the_declared_compose():
 PROBE_ARGS = ['--redis-id', RID, '--worker-id', WID, '--redis-host', 'redis',
               '--redis-port', '6379', '--helper-image', HELPER, *EXTENDED_ARGS]
 TOOL_NAMES = ['list_services', 'inspect_service', 'get_logs', 'get_recent_events', 'test_connectivity',
-              'explain_path', 'get_config_diff', 'run_probe', 'run_investigation', 'get_investigation',
+              'explain_path', 'get_config_diff', 'run_probe', 'run_investigation', 'assess_investigation',
+              'get_investigation',
               'list_incidents', 'get_incident', 'explain_hypothesis', 'compare_hypotheses']
 
 

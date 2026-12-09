@@ -1,5 +1,7 @@
 # Integration status — 2026-12-09
 
+Open work and the next step live in `docs/INTEGRATION_GAPS.md`.
+
 **T1 healthy parity at 19 probes — 2026-12-09 (measured):**
 A fresh matched sandbox and the demo lab both ran every bound probe. All 19
 outcomes were equal, including `worker_redis_endpoint = correct` on both, and

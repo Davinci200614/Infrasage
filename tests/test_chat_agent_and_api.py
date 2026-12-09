@@ -1,6 +1,7 @@
 """Exercise provider-compatible chat, offline routing and the ASGI boundary."""
 from importlib.util import find_spec
 import json
+import os
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -207,6 +208,26 @@ def test_chat_api_reports_rejected_provider_access_and_recovers(monkeypatch, sta
     execute.assert_called_once_with('list_services', {})
 
 
+@pytest.fixture(autouse=True)
+def no_project_env_file(monkeypatch, tmp_path):
+    """Keep the developer's real .env out of configuration tests."""
+    monkeypatch.setattr('backend.agent.chat_agent.ENV_FILE', tmp_path / 'absent.env')
+
+
+def test_env_file_wins_over_stale_shell_exports(monkeypatch, tmp_path):
+    env_file = tmp_path / '.env'
+    env_file.write_text('INFRASAGE_LLM_PROVIDER=api\nINFRASAGE_LLM_BASE_URL=https://openrouter.ai/api/v1\n'
+                        'INFRASAGE_LLM_API_KEY=file-key\nINFRASAGE_LLM_MODEL=\n')
+    monkeypatch.setattr('backend.agent.chat_agent.ENV_FILE', env_file)
+    monkeypatch.setenv('INFRASAGE_LLM_BASE_URL', 'https://api.deepseek.com')
+    monkeypatch.setenv('INFRASAGE_LLM_API_KEY', 'stale-shell-key')
+    monkeypatch.setenv('INFRASAGE_LLM_MODEL', 'shell-model')
+    config = LLMConfig.from_environment()
+    # Non-empty .env values win; an empty .env value falls back to the shell.
+    assert (config.base_url, config.api_key, config.model) == ('https://openrouter.ai/api/v1', 'file-key', 'shell-model')
+    assert os.environ['INFRASAGE_LLM_API_KEY'] == 'stale-shell-key'
+
+
 def test_environment_api_key_priority(monkeypatch):
     monkeypatch.setenv('INFRASAGE_LLM_PROVIDER', 'api')
     monkeypatch.setenv('INFRASAGE_LLM_BASE_URL', 'http://localhost:11434/v1/')
@@ -299,8 +320,8 @@ def test_get_console_health_status_and_latest_incident(api):
     client, execute = api
     page = client.get('/')
     assert page.status_code == 200 and 'text/html' in page.headers['content-type']
-    for content in ('InfraSage Chatbot', 'Run Full Investigation', 'Probe Worker→Redis TCP',
-                    'Refresh Latest Incident', 'Latest posterior'):
+    for content in ('InfraSage Chatbot', 'Run full investigation', 'Probe worker to Redis',
+                    'Refresh latest incident', 'Latest posterior', 'account-menu', 'Display name'):
         assert content in page.text
     health = client.get('/api/health')
     assert health.status_code == 200

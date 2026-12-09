@@ -205,7 +205,7 @@ git diff --check
 ```
 
 Both pytest invocations must collect the same suite and pass. The prototype
-suite includes 754 tests (including the twin). The Core search must return zero matches
+suite includes 755 tests (including the twin). The Core search must return zero matches
 (`rg` exit status 1). Catalogue validation and the whitespace check must pass.
 When generating a model, validate it with
 `python3 scripts/validate_catalogues.py --probabilities PATH`.

@@ -85,7 +85,9 @@ Set `INFRASAGE_LLM_API_KEY` to enable LLM chat. It falls back to
 `INFRASAGE_LLM_BASE_URL` and `INFRASAGE_LLM_MODEL` together for the intended
 provider. The defaults are DeepSeek and `deepseek-chat`. A loopback
 OpenAI-compatible endpoint can run without a key. Settings can also be
-loaded from a local `.env` when `python-dotenv` is installed.
+loaded from a local `.env` when `python-dotenv` is installed. A non-empty
+value in `.env` wins over the same variable exported in the shell, so a stale
+export cannot send an old key; an empty `.env` value falls back to the shell.
 
 For a local demo with an existing Codex CLI login, run
 `INFRASAGE_LLM_PROVIDER=codex ./infrasage.sh serve` or set

@@ -62,11 +62,17 @@ class Report:
 def confirm(observed: InvestigationResult, sandbox_factory: Callable[[], Any], *,
             limit: int = LIMIT, floor: float = FLOOR, max_seconds: float = MAX_SECONDS,
             settle_seconds: float = SETTLE_SECONDS,
-            investigate_fn: Callable[..., InvestigationResult] = investigate) -> Report:
-    """Inject each suspect in its own sandbox and compare the pattern with the real one."""
+            investigate_fn: Callable[..., InvestigationResult] = investigate,
+            hypotheses: list[str] | None = None) -> Report:
+    """Inject each suspect in its own sandbox and compare the pattern with the real one.
+
+    ``hypotheses`` names the causes to test (for example a diagnosed leader the agent
+    wants validated); by default the strongest suspects of an abstention are tested.
+    """
     started = monotonic()
     candidates: list[Candidate] = []
-    for hypothesis in suspects(observed, limit, floor):
+    chosen = list(dict.fromkeys(hypotheses))[:limit] if hypotheses is not None else suspects(observed, limit, floor)
+    for hypothesis in chosen:
         fault = fault_for(hypothesis)
         if fault is None:
             candidates.append(Candidate(hypothesis, None, "no_fault",

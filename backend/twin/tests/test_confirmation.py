@@ -139,3 +139,15 @@ def test_confirm_is_inconclusive_when_two_causes_match(env):
     assert len(report.reproduced) == 2
     assert not report.conclusive
     assert "did not confirm" in report.statement
+
+
+def test_named_hypotheses_replace_the_abstention_suspects(env):
+    # A confident diagnosis has no abstention suspects, but the agent may still name its leader.
+    observed = _result({"redis_process_stopped": 0.95}, ("redis_runtime_state", "completed", "stopped"))
+    same = _result({}, ("redis_runtime_state", "completed", "stopped"))
+    report = confirmation.confirm(
+        observed, lambda: FakeSandbox(env), hypotheses=["redis_process_stopped", "redis_process_stopped"],
+        investigate_fn=lambda target, **kwargs: same)
+    assert [c.hypothesis for c in report.candidates] == ["redis_process_stopped"]
+    assert report.reproduced == ("redis_process_stopped",) and report.conclusive
+    assert env == ["up", "warm", ("apply", "redis_process_stopped"), ("revert", "redis_process_stopped"), "down"]

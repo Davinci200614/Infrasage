@@ -20,8 +20,9 @@ from backend.tools.schemas import (
     RecentEventsArgs,
 )
 from lab.investigation_service import helper_image
+from lab.voting_app_descriptor import VOTING_APP
 
-UI_SERVICES = ('vote', 'result')
+UI_SERVICES = VOTING_APP.ui_services
 COMPOSE_PATH = ROOT / 'lab/compose.yaml'
 MAX_LINE_CHARS = 1_000
 MAX_LOG_CHARS = 8_000

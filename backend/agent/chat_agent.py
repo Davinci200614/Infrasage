@@ -15,7 +15,8 @@ from openai import (
 
 from backend.agent.codex_cli import CodexCLI, CodexUnavailable
 from backend.tools import dispatch, openai_tools
-from backend.tools.schemas import PROBE_SERVICES
+from backend.tools.diagnosis import catalogue_counts
+from lab.voting_app_descriptor import VOTING_APP
 
 DEFAULT_BASE_URL = 'https://api.deepseek.com'
 DEFAULT_MODEL = 'deepseek-chat'
@@ -31,13 +32,14 @@ MAX_INVESTIGATION_ROUNDS = 3
 MAX_INVESTIGATION_SECONDS = 120.0
 MAX_PROBES_PER_MESSAGE = 24
 LIVE_TOOL_BUDGET = {'run_investigation': MAX_INVESTIGATION_ROUNDS}
-SYSTEM_PROMPT = """You debug the InfraSage Voting App lab (vote -> redis -> worker -> db -> result)
+_COUNTS = catalogue_counts()
+SYSTEM_PROMPT = f"""You debug the InfraSage {VOTING_APP.application} lab ({VOTING_APP.pipeline_text})
 with read-only tools. You choose the tools. There is no fixed procedure: test the
 uncertainty that matters now, read the result, then choose again.
 1. Gather evidence when the lab context is stale or the symptom is unclear:
    list_services, inspect_service, get_logs, get_recent_events, test_connectivity.
-2. Diagnose: run_investigation runs the Planner and the Bayesian engine over 16
-   catalogued hypotheses (15 faults plus no_fault). It returns a decision, the top
+2. Diagnose: run_investigation runs the Planner and the Bayesian engine over {_COUNTS['hypotheses']}
+   catalogued hypotheses ({_COUNTS['faults']} faults plus no_fault). It returns a decision, the top
    beliefs, the stopping reason, failed checks, skipped checks and an id.
 3. Judge the result before you accept it. Call assess_investigation(<id>) after every
    run_investigation: it returns the margin between the two leaders, contradicting
@@ -396,19 +398,45 @@ def _readable_result(result):
     return json.dumps(data, ensure_ascii=False)
 
 
-def _service(words):
-    aliases = {'postgres': 'db', 'database': 'db'}
-    match = re.search(r'\b(vote|redis|worker|db|result|postgres|database)\b', words)
-    return aliases.get(match[1], match[1]) if match else None
+def _service_pattern(descriptor):
+    words = sorted({*descriptor.services, *descriptor.aliases}, key=lambda word: (-len(word), word))
+    return re.compile(r'\b(' + '|'.join(map(re.escape, words)) + r')\b')
 
 
-def _route(message):
+_SERVICE_WORDS = _service_pattern(VOTING_APP)
+
+
+def _service(words, descriptor=VOTING_APP):
+    pattern = _SERVICE_WORDS if descriptor is VOTING_APP else _service_pattern(descriptor)
+    match = pattern.search(words)
+    return descriptor.resolve_service(match[1]) if match else None
+
+
+def _probe_for(words, service, descriptor=VOTING_APP):
+    """A named probe, else the health or runtime probe of the named service, else the default."""
+    named = next((name for name in descriptor.live_probes if name in words), None)
+    if named is not None:
+        return named
+    if 'ping' in words or 'health' in words:
+        suffix = '_service_health'
+    elif 'runtime' in words or 'state' in words:
+        suffix = '_runtime_state'
+    else:
+        return descriptor.default_probe
+    candidates = [name for name in descriptor.live_probes if name.endswith(suffix)]
+    if not candidates:
+        return descriptor.default_probe
+    return next((name for name in candidates if descriptor.live_probes[name] == service), candidates[0])
+
+
+def _route(message, descriptor=VOTING_APP):
+    """The no-provider fallback: keywords to one tool call, with names from the adapter descriptor."""
     words = message.lower()
-    service = _service(words)
+    service = _service(words, descriptor)
     if re.search(r'\b(?:run|perform)\s+(?:(?:a|an|the|full|live)\s+)*investigation\b', words):
         return 'run_investigation', {}
     if re.search(r'\blogs?\b', words):
-        return 'get_logs', {'service': service or 'worker'}
+        return 'get_logs', {'service': service or descriptor.default_log_service}
     if re.search(r'\bevents?\b', words):
         return 'get_recent_events', {'service': service} if service else {}
     if re.search(r'\bincidents\b', words):
@@ -425,14 +453,7 @@ def _route(message):
     if re.search(r'\b(investigate|investigation|diagnose)\b', words):
         return 'run_investigation', {}
     if re.search(r'\b(probe|ping)\b', words):
-        probe = next((name for name in PROBE_SERVICES if name in words), None)
-        if probe is None:
-            if 'ping' in words or 'service health' in words:
-                probe = 'redis_service_health'
-            elif 'runtime' in words or 'state' in words:
-                probe = 'worker_runtime_state' if 'worker' in words else 'redis_runtime_state'
-            else:
-                probe = 'worker_redis_connectivity'
+        probe = _probe_for(words, service, descriptor)
         return 'run_probe', {'probe_name': probe}
     if re.search(r'\b(?:healthy|health)\b', words) or re.search(r'\blab\s+state\b', words):
         return 'run_investigation', {}

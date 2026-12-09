@@ -1,29 +1,13 @@
 """Pydantic argument schemas and OpenAI/Ollama function-tool export."""
-from pathlib import Path
 from typing import Any, Literal
 
-import yaml
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, model_validator
 
-from lab.voting_app_probes import LIVE_PROBES
+from lab.voting_app_descriptor import VOTING_APP
 
-ROOT = Path(__file__).resolve().parents[2]
-PROBE_SERVICES: dict[str, str] = dict(LIVE_PROBES)
-
-
-def _declared_services() -> tuple[str, ...]:
-    """The services the declared lab compose defines, so no list is duplicated here."""
-    try:
-        data = yaml.safe_load((ROOT / 'lab/compose.yaml').read_text(encoding='utf-8')) or {}
-    except (OSError, yaml.YAMLError) as error:
-        raise RuntimeError('lab/compose.yaml is required for the tool schemas') from error
-    services = data.get('services') if isinstance(data, dict) else None
-    if not isinstance(services, dict) or not services:
-        raise RuntimeError('lab/compose.yaml declares no services')
-    return tuple(sorted(services))
-
-
-SERVICE_NAMES = _declared_services()
+# Names come only from the adapter descriptor; never add a second list here.
+PROBE_SERVICES: dict[str, str] = dict(VOTING_APP.live_probes)
+SERVICE_NAMES = VOTING_APP.services
 ProbeName = Literal[tuple(PROBE_SERVICES)]
 ServiceName = Literal[tuple(SERVICE_NAMES)]
 TargetService = ServiceName

@@ -18,8 +18,9 @@ from backend.tools.store import INVESTIGATIONS
 from lab.investigation_service import (
     NULL_HYPOTHESES, parse_args, probe_context, resolve_investigation_args, run_live_investigation_payload,
 )
+from lab.voting_app_descriptor import VOTING_APP
 from lab.voting_app_diagnostics import (
-    CollectorManager, VOTING_APP_CATALOGUE_DIR, VOTING_APP_UNKNOWN_HYPOTHESES, build_investigation_config, run_voting_app_investigation,
+    CollectorManager, VOTING_APP_CATALOGUE_DIR, build_investigation_config, run_voting_app_investigation,
 )
 
 LIVE_PROBES = tuple(PROBE_SERVICES)
@@ -55,8 +56,8 @@ def _run_probe(args: RunProbeArgs) -> dict[str, Any]:
     with owned_lab() as lab_context:
         cli_args, skip_reason = _resolve(lab_context)
     options = parse_args(cli_args)
-    if probe == 'worker_redis_connectivity' and options.runtime_only:
-        raise RuntimeError(f'worker_redis_connectivity unavailable: {skip_reason}')
+    if probe == VOTING_APP.tcp_probe and options.runtime_only:
+        raise RuntimeError(f'{probe} unavailable: {skip_reason}')
     loaded = load_catalogues(VOTING_APP_CATALOGUE_DIR, research_mode=True)
     manager = CollectorManager(loaded)
     try:
@@ -135,7 +136,7 @@ def _run_investigation(args: RunInvestigationArgs) -> dict[str, Any]:
         'failed_checks': payload['failed_checks'],
     }
     if skip_reason:
-        summary['_warnings'] = [f'worker_redis_connectivity skipped: {skip_reason}']
+        summary['_warnings'] = [f'{VOTING_APP.tcp_probe} skipped: {skip_reason}']
     return summary
 
 
@@ -180,6 +181,12 @@ def get_investigation(args: GetInvestigationArgs) -> dict[str, Any]:
 @lru_cache(maxsize=1)
 def _catalogue():
     return load_catalogues(VOTING_APP_CATALOGUE_DIR, research_mode=True)
+
+
+def catalogue_counts() -> dict[str, int]:
+    """Hypothesis and probe counts for tool descriptions and the prompt, so no text goes stale."""
+    hypotheses = len(_catalogue().initial_prior)
+    return {'hypotheses': hypotheses, 'faults': hypotheses - len(NULL_HYPOTHESES), 'probes': len(LIVE_PROBES)}
 
 
 def _marginals(loaded, probe):
@@ -325,7 +332,7 @@ def assess_investigation(args: AssessInvestigationArgs) -> dict[str, Any]:
     leader, runner_up = top_beliefs(beliefs, 2)
     margin = round(leader['posterior'] - runner_up['posterior'], 4)
     consumed = _resume_state(loaded, investigation_id)
-    open_world = leader['hypothesis'] in VOTING_APP_UNKNOWN_HYPOTHESES
+    open_world = leader['hypothesis'] in VOTING_APP.unknown_hypotheses
     contradictions = []
     for observation in payload['verified_observations']:
         test_id, outcome = observation['test_identifier'], observation['observed_outcome']

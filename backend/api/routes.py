@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from backend.agent.chat_agent import MAX_HISTORY, MAX_MESSAGE
 from backend.tools import TOOL_REGISTRY, dispatch
 from backend.tools.schemas import RunInvestigationArgs, ToolResult
+from lab.voting_app_descriptor import VOTING_APP
 from lab.voting_app_diagnostics import PROGRESS_CALLBACK
 
 router = APIRouter()
@@ -137,6 +138,12 @@ def _trace_chat(run_id: str, message: str, result: dict[str, Any], events: list[
 @router.get('/', include_in_schema=False)
 def index():
     return FileResponse(INDEX, media_type='text/html')
+
+
+@router.get('/api/adapter')
+def adapter():
+    """Names the console needs, from the adapter descriptor: services, aliases, probes."""
+    return VOTING_APP.public()
 
 
 @router.get('/api/health')

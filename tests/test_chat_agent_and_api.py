@@ -460,7 +460,7 @@ def test_get_console_health_status_and_latest_incident(api):
     client, execute = api
     page = client.get('/')
     assert page.status_code == 200 and 'text/html' in page.headers['content-type']
-    for content in ('InfraSage Chatbot', 'Run full investigation', 'Probe worker to Redis',
+    for content in ('InfraSage Chatbot', 'Run full investigation', 'Run the default probe',
                     'Refresh latest incident', 'Latest posterior', 'account-menu', 'Display name'):
         assert content in page.text
     health = client.get('/api/health')

@@ -531,7 +531,7 @@
               <span>Run full investigation<small>Probes the live lab and ranks every cause</small></span>
             </button>
             <button class="action" id="probe" type="button">
-              <span>Probe worker to Redis<small>One connection test from the worker</small></span>
+              <span id="probe-label">Run the default probe<small id="probe-detail">One catalogued probe, read-only</small></span>
             </button>
             <button class="action" id="incident" type="button">
               <span>Refresh latest incident<small>Reload the newest result or watchdog incident</small></span>
@@ -1337,10 +1337,11 @@
     }
     byId('investigate').addEventListener('click', event => quickAction(event.currentTarget, runInvestigation));
     byId('probe').addEventListener('click', event => quickAction(event.currentTarget, async () => {
-      const result = await request('/api/tools/run_probe', { probe_name: 'worker_redis_connectivity' });
+      const probe = (adapter && adapter.default_probe) || (await loadAdapter()).default_probe;
+      const result = await request('/api/tools/run_probe', { probe_name: probe });
       if (!result.ok) throw new Error(result.error);
       const observation = result.data.observation || {};
-      return 'Worker to Redis: ' + (observation.observed_outcome || observation.execution_status || 'unavailable') + '.';
+      return humanize(probe) + ': ' + (observation.observed_outcome || observation.execution_status || 'unavailable') + '.';
     }));
     byId('incident').addEventListener('click', event => quickAction(event.currentTarget, async () => {
       const data = await refreshIncident();
@@ -1360,6 +1361,13 @@
       byId('account-model').textContent = live ? (model || 'Model connected') : 'Offline commands';
       byId('acct-status').textContent = live ? 'Connected' : 'Offline' + (reason ? ' (' + reason + ')' : '');
       refreshWelcome();
+    }
+    let adapter = null;
+    async function loadAdapter() {
+      adapter = await request('/api/adapter');
+      byId('probe-label').firstChild.textContent = 'Probe ' + humanize(adapter.default_probe);
+      byId('probe-detail').textContent = 'Runs on ' + adapter.live_probes[adapter.default_probe] + ', read-only';
+      return adapter;
     }
     async function refreshHealth() {
       try {
@@ -1466,6 +1474,7 @@
     renderAll();
     setPanel(wide());
     void refreshHealth();
+    loadAdapter().catch(() => {});
     void refreshStatus();
     void refreshWatchdog();
     setInterval(() => { if (!document.hidden) void refreshStatus(); }, 15000);

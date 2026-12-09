@@ -33,6 +33,7 @@ from backend.core.models import (
     InvestigationRequest, LiveInvestigationResult, Observation, validate_cost,
 )
 from backend.core.orchestrator import StoppingConfig, run_live_investigation
+from lab.voting_app_descriptor import VOTING_APP
 from lab.voting_app_probes import EXTENDED_PROBES, ProbeContext, execute_probe
 from backend.diagnosis.catalogue_loader import DEFAULT_CATALOGUE_DIR, LoadedCatalogues
 from backend.optimization.planner import DiagnosticPolicy
@@ -47,7 +48,7 @@ OPERATIONS = {
     'redis_service_health': REDIS_PING_OPERATION,
     'worker_redis_connectivity': 'worker_to_redis_tcp',
 }
-VOTING_APP_UNKNOWN_HYPOTHESES = ('other_unknown',)
+VOTING_APP_UNKNOWN_HYPOTHESES = VOTING_APP.unknown_hypotheses
 
 
 def _redis_ping_outcome(exit_code, output):

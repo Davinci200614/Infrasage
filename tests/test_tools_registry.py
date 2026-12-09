@@ -21,10 +21,11 @@ from tests.test_live_investigation import (
 
 def test_schemas_derive_names_from_the_adapter_and_the_declared_compose():
     from backend.tools import schemas
+    from lab.voting_app_descriptor import COMPOSE_PATH, VOTING_APP
     from lab.voting_app_probes import LIVE_PROBES
-    declared = yaml.safe_load((schemas.ROOT / 'lab/compose.yaml').read_text(encoding='utf-8'))
-    assert schemas.PROBE_SERVICES == LIVE_PROBES
-    assert set(schemas.SERVICE_NAMES) == set(declared['services'])
+    declared = yaml.safe_load(COMPOSE_PATH.read_text(encoding='utf-8'))
+    assert schemas.PROBE_SERVICES == LIVE_PROBES == dict(VOTING_APP.live_probes)
+    assert set(schemas.SERVICE_NAMES) == set(declared['services']) == set(VOTING_APP.services)
     for service in schemas.SERVICE_NAMES:
         schemas.InspectServiceArgs(service=service)
     with pytest.raises(ValidationError):

@@ -54,6 +54,11 @@ single estimator.
   and a self-restarting worker.
 - One evaluation run per fault so far.
 
+**Agent evaluation.** `scenario_from_run` and
+`scripts/export_agent_scenarios.py` turn valid runs into replay scenarios
+without the label. The stored evaluation runs are abstentions from the old
+three-probe model; calibration-split runs will give richer patterns.
+
 Transfer test after the HTTP fix: 3 correct, 1 abstention (`redis_process_stopped`),
 and 2 HEALTHY verdicts on faulted labs. One of those is a frozen worker; the
 other is a wrong endpoint with no runtime symptom. No wrong fault was named.
@@ -189,8 +194,7 @@ catalogue: hypotheses, likelihood rows and evidence groups.
 
 1. **Now (V2):**
    - run T0 calibration-split runs;
-   - add the vote round-trip probe;
-   - convert twin runs into agent evaluation scenarios.
+   - add the vote round-trip probe.
 2. **Next:** T2. It is the clearest accuracy gain to demonstrate.
 4. **V3:** T3, together with measured energy.
 5. **Later:** T4, then T5.

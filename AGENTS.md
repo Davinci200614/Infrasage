@@ -92,6 +92,8 @@ with a Docker Voting App lab adapter. The supported launcher is
     to `experiments/data/agent/chat_runs.jsonl`.
   - `backend/agent/evaluation.py` and `scripts/eval_agent.py` score the agent on
     synthetic replay scenarios in `tests/agent_eval/fixtures/`.
+    `scenario_from_run` and `scripts/export_agent_scenarios.py` turn a frozen
+    twin run into the same shape without using its label.
 - `backend/main.py` serves the FastAPI routes and zero-build browser console
   in `backend/api/`. The web interface exposes the read-only diagnostic tools,
   the investigation timeline and the live chat run timeline.
@@ -271,7 +273,7 @@ git diff --check
 ```
 
 Both pytest invocations must collect the same suite and pass. The prototype
-suite includes 836 tests (including the twin). The Core search must return zero matches
+suite includes 847 tests (including the twin). The Core search must return zero matches
 (`rg` exit status 1). Catalogue validation and the whitespace check must pass.
 When generating a model, validate it with
 `python3 scripts/validate_catalogues.py --probabilities PATH`.

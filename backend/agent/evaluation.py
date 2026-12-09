@@ -7,6 +7,7 @@ against it. Scenarios are synthetic: they are written by hand, not read from
 experiment data.
 """
 from dataclasses import dataclass, field
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -31,6 +32,74 @@ def load_scenarios(directory: str | Path = FIXTURES_DIR) -> list[dict[str, Any]]
                 raise ValueError(f'{path.name}: missing {key}')
         scenarios.append(scenario)
     return scenarios
+
+
+def _top_beliefs(posterior: dict[str, float], count: int = 3) -> list[dict[str, Any]]:
+    ranked = sorted(posterior.items(), key=lambda item: (-item[1], item[0]))[:count]
+    return [{'hypothesis': hypothesis, 'posterior': value} for hypothesis, value in ranked]
+
+
+def scenario_from_run(run: dict[str, Any], prompt: str | None = None) -> dict[str, Any]:
+    """Turn a frozen twin run into a replay scenario for the chat agent.
+
+    The label is deliberately not used. The scenario asks the agent to explain the
+    evidence recorded in the run, so a wrong diagnosis stays visible instead of
+    becoming an answer key.
+    """
+    run_id = str(run.get('run_id') or '')
+    diagnosis = run.get('diagnosis') or {}
+    posterior = diagnosis.get('posterior') or {}
+    if not posterior:
+        raise ValueError(f'{run_id or "run"}: no posterior to replay')
+    decision = str(diagnosis.get('decision') or 'abstain').lower()
+    leader = max(posterior, key=lambda name: (posterior[name], name))
+    investigation_id = hashlib.sha256(run_id.encode('utf-8')).hexdigest()[:12]
+    tests = diagnosis.get('tests') or []
+    verified = [{'test_id': test['test_id'], 'outcome': test['outcome']}
+                for test in tests
+                if test.get('execution_status') == 'completed' and test.get('outcome')]
+    failed = [test['test_id'] for test in tests if test.get('execution_status') != 'completed']
+    steps = [{'test_id': test['test_id'], 'status': test.get('execution_status'),
+              'outcome': test.get('outcome')} for test in tests]
+    reason = {'abstain': 'abstained: the evidence did not reach the confidence threshold',
+              'healthy': 'the healthy baseline is the strongest explanation',
+              'diagnosed': 'posterior confidence threshold reached'}.get(decision,
+                                                                        'recorded twin run')
+    summary = {
+        'investigation_id': investigation_id,
+        'decision': decision.upper(),
+        'reason': reason,
+        'diagnosed_hypothesis': leader if decision == 'diagnosed' else None,
+        'top_beliefs': _top_beliefs(posterior),
+        'posterior': posterior,
+        'stopping': {'max_attempts': len(tests), 'confidence_threshold': 1.0, 'policy': 'ratio'},
+        'verified_observations': verified,
+        'skipped_checks': [],
+        'failed_checks': failed,
+    }
+    trace = {'source': 'investigation', 'investigation_id': investigation_id,
+             'decision': decision.upper(), 'diagnosed_hypothesis': summary['diagnosed_hypothesis'],
+             'posterior': posterior, 'steps': steps, 'skipped_checks': [], 'failed_checks': failed}
+    if decision == 'healthy':
+        expect = {'all_of': [['healthy', 'no fault', 'normal']], 'none_of': []}
+    elif decision == 'abstain':
+        expect = {'all_of': [['abstain', 'insufficient', 'not enough', 'uncertain', 'cannot confirm']],
+                  'none_of': ['is definitely', 'confirmed cause']}
+    else:
+        expect = {'all_of': [[leader.split('_')[0]]], 'none_of': []}
+    expect.update({'tools_any_of': ['run_investigation'], 'max_steps': 6})
+    return {
+        'name': f'twin-{run_id}',
+        'description': f'From twin run {run_id} ({run.get("split", "?")}): {decision}.',
+        'prompt': prompt or ('The voting pipeline looks wrong. Investigate and explain '
+                             'what the evidence shows.'),
+        'responses': [
+            {'tool': 'run_investigation', 'result': {'data': summary}},
+            {'tool': 'get_investigation', 'match': {'investigation_id': investigation_id},
+             'result': {'data': trace}},
+        ],
+        'expect': expect,
+    }
 
 
 @dataclass

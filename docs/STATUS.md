@@ -1,5 +1,17 @@
 # Integration status — 2026-12-09
 
+**Twin runs as agent scenarios — 2026-12-09 (done):**
+`backend/agent/evaluation.scenario_from_run` turns a frozen twin run into a
+replay scenario with the recorded decision, posterior, probes, failed checks and
+trace. It does not use the ground-truth label, so a wrong diagnosis stays
+visible instead of becoming an answer key. The scorer checks the reply for the
+decision, the leader's service and every quoted decimal.
+
+`scripts/export_agent_scenarios.py` writes one scenario per valid evaluation
+run, and `scripts/eval_agent.py --fixtures DIR` scores them. The current 15
+exports abstain, because the stored evaluation runs used the old three-probe
+model.
+
 **T2 confirmation sandbox — 2026-12-09 (code, tests and live smoke):**
 `backend/twin/confirmation.py` takes an abstained result, picks the strongest
 suspects and reproduces each in its own fresh T1 sandbox. It compares the probe

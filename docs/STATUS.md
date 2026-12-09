@@ -1,5 +1,12 @@
 # Integration status — 2026-12-09
 
+**Agent evaluation on twin scenarios — 2026-12-09 (measured):**
+The 15 evaluation runs were exported and scored with the configured LLM. Two
+runs gave 7/15 and 6/15, so the result is noisy. The synthetic suite remains
+9/9. Failures are mostly numbers the agent derives or rounds beyond the tool
+result, and replies that do not state uncertainty. The scenario shape now uses
+the agent's default 0.8 threshold and a 10-step cap.
+
 **Open-world evidence — 2026-12-09 (done):**
 `backend/diagnosis/bayesian.py` re-opens the hypotheses named in
 `StoppingConfig.unknown_hypotheses` at their initial prior when the observed

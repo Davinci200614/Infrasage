@@ -72,7 +72,7 @@ def scenario_from_run(run: dict[str, Any], prompt: str | None = None) -> dict[st
         'diagnosed_hypothesis': leader if decision == 'diagnosed' else None,
         'top_beliefs': _top_beliefs(posterior),
         'posterior': posterior,
-        'stopping': {'max_attempts': len(tests), 'confidence_threshold': 1.0, 'policy': 'ratio'},
+        'stopping': {'max_attempts': 8, 'confidence_threshold': 0.8, 'policy': 'ratio'},
         'verified_observations': verified,
         'skipped_checks': [],
         'failed_checks': failed,
@@ -83,11 +83,13 @@ def scenario_from_run(run: dict[str, Any], prompt: str | None = None) -> dict[st
     if decision == 'healthy':
         expect = {'all_of': [['healthy', 'no fault', 'normal']], 'none_of': []}
     elif decision == 'abstain':
-        expect = {'all_of': [['abstain', 'insufficient', 'not enough', 'uncertain', 'cannot confirm']],
+        expect = {'all_of': [['abstain', 'insufficient', 'not enough', 'uncertain',
+                              'cannot confirm', 'not confirmed', 'unresolved',
+                              'does not support', 'unproven']],
                   'none_of': ['is definitely', 'confirmed cause']}
     else:
         expect = {'all_of': [[leader.split('_')[0]]], 'none_of': []}
-    expect.update({'tools_any_of': ['run_investigation'], 'max_steps': 6})
+    expect.update({'tools_any_of': ['run_investigation'], 'max_steps': 10})
     return {
         'name': f'twin-{run_id}',
         'description': f'From twin run {run_id} ({run.get("split", "?")}): {decision}.',

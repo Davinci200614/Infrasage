@@ -1,7 +1,9 @@
-"""LLM tool registry: an evidence layer (facts) and an inference layer (Bayesian ranking).
+"""LLM tool registry: evidence (facts), inference (Bayesian ranking) and one sandbox action.
 
-Every tool is read-only. No tool injects faults, restores, starts or restarts the
-lab, or reads experiment data. Evidence tools never feed likelihood updates.
+No tool changes the real lab: none restores, starts, stops or restarts it, or reads
+experiment data. Evidence tools never feed likelihood updates. The one writing tool,
+``validate_in_twin``, injects catalogued faults only into disposable sandbox copies,
+exists only when the operator opts in, and its evidence never enters the posterior.
 """
 from dataclasses import dataclass
 import json
@@ -17,10 +19,11 @@ from backend.tools.evidence import (
     check_connectivity, explain_path, get_config_diff, get_logs, get_recent_events, inspect_service, list_services,
 )
 from backend.tools.incident_tools import get_incident, list_incidents
+from backend.tools import twin_validation
 from backend.tools.schemas import (
     AssessInvestigationArgs, CompareHypothesesArgs, ConfigDiffArgs, ConnectivityArgs, ExplainHypothesisArgs, ExplainPathArgs,
     GetIncidentArgs, GetInvestigationArgs, GetLogsArgs, InspectServiceArgs, ListIncidentsArgs, ListServicesArgs,
-    RecentEventsArgs, RunInvestigationArgs, RunProbeArgs, ToolResult, to_openai_tool,
+    RecentEventsArgs, RunInvestigationArgs, RunProbeArgs, ToolResult, ValidateInTwinArgs, to_openai_tool,
 )
 
 from lab.voting_app_descriptor import VOTING_APP
@@ -39,6 +42,11 @@ class ToolSpec:
     args_model: type[BaseModel]
     handler: Callable[[Any], dict[str, Any]]
     layer: str
+    # None means always available; otherwise the tool exists only while this returns True.
+    enabled: Callable[[], bool] | None = None
+
+    def available(self) -> bool:
+        return self.enabled is None or self.enabled()
 
     def openai(self) -> dict[str, Any]:
         return to_openai_tool(self.name, self.description, self.args_model)
@@ -131,12 +139,22 @@ _SPECS = (
         'likelihood of the most different outcome under each, and whether each one is observable live. '
         'Use it to choose the next targeted probe. It computes no posterior.'),
         CompareHypothesesArgs, compare_hypotheses, 'inference'),
+    # Sandbox action: writes only to disposable sandbox copies, never to the real lab.
+    ToolSpec('validate_in_twin', (
+        'Validate one or two causes in the digital twin. Each named cause is injected into its own '
+        'disposable sandbox copy of the lab (never the real lab), the same probes run there, and the '
+        'pattern is compared with the real lab. Returns interpretation: confirmed (only that cause '
+        'reproduces the real pattern), refuted (it does not; differing_probes lists the probes to '
+        'check next with run_investigation resume_from/include_tests), not_testable (no sandbox fault '
+        'exists for it) or inconclusive. Takes minutes. Sandbox evidence never changes a probability. '
+        'At most once per message.'),
+        ValidateInTwinArgs, twin_validation.validate_in_twin, 'sandbox_action', twin_validation.enabled),
 )
 TOOL_REGISTRY: dict[str, ToolSpec] = {spec.name: spec for spec in _SPECS}
 
 
 def openai_tools() -> list[dict[str, Any]]:
-    return [spec.openai() for spec in TOOL_REGISTRY.values()]
+    return [spec.openai() for spec in TOOL_REGISTRY.values() if spec.available()]
 
 
 def dispatch(name: str, arguments: str | dict[str, Any] | None = None) -> ToolResult:
@@ -144,6 +162,8 @@ def dispatch(name: str, arguments: str | dict[str, Any] | None = None) -> ToolRe
     spec = TOOL_REGISTRY.get(name)
     if spec is None:
         return ToolResult(ok=False, tool=name, error=f'Unknown tool: {name}')
+    if not spec.available():
+        return ToolResult(ok=False, tool=name, error=f'{name} is disabled on this server')
     try:
         raw = json.loads(arguments) if isinstance(arguments, str) and arguments.strip() else (arguments or {})
         if not isinstance(raw, dict):

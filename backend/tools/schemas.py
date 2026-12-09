@@ -1,4 +1,5 @@
 """Pydantic argument schemas and OpenAI/Ollama function-tool export."""
+import re
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, model_validator
@@ -112,6 +113,22 @@ class GetInvestigationArgs(ToolArgs):
 class AssessInvestigationArgs(ToolArgs):
     investigation_id: str | None = Field(
         None, pattern=INVESTIGATION_ID, description='ID returned by run_investigation; omit for the latest.')
+
+
+class ValidateInTwinArgs(ToolArgs):
+    hypotheses: list[str] = Field(
+        min_length=1, max_length=2,
+        description='One or two catalogue causes to reproduce in disposable sandboxes, strongest first.')
+    investigation_id: str | None = Field(
+        None, pattern=INVESTIGATION_ID, description='The investigation these causes came from, for the trace.')
+
+    @model_validator(mode='after')
+    def _distinct_identifiers(self):
+        if any(not re.fullmatch(IDENTIFIER, h) for h in self.hypotheses):
+            raise ValueError('hypotheses must be catalogue identifiers')
+        if len(set(self.hypotheses)) != len(self.hypotheses):
+            raise ValueError('hypotheses must differ')
+        return self
 
 
 class ListIncidentsArgs(ToolArgs):

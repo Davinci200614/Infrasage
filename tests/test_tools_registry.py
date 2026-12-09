@@ -119,7 +119,11 @@ def test_schema_export_is_openai_and_ollama_compatible():
     assert investigation['resume_from']['default'] is None
     assert investigation['include_tests']['anyOf'][0]['items']['enum']
     assert tool_parameters('run_probe')['required'] == ['probe_name']
-    assert {spec.layer for spec in registry.TOOL_REGISTRY.values()} == {'evidence', 'inference'}
+    assert {spec.layer for spec in registry.TOOL_REGISTRY.values()} == {'evidence', 'inference', 'sandbox_action'}
+    # Only the opt-in sandbox tool writes, and only to disposable sandboxes.
+    assert [spec.name for spec in registry.TOOL_REGISTRY.values() if spec.layer == 'sandbox_action'] == [
+        'validate_in_twin']
+    assert all(spec.enabled is None for spec in registry.TOOL_REGISTRY.values() if spec.layer != 'sandbox_action')
     json.dumps(tools)
 
 

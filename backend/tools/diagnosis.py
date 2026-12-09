@@ -32,7 +32,7 @@ BUSY_MESSAGE = 'another live investigation or probe is running; retry when it fi
 
 
 @contextmanager
-def _exclusive_live_action():
+def exclusive_live_action():
     if not _LIVE_LOCK.acquire(blocking=False):
         raise RuntimeError(BUSY_MESSAGE)
     try:
@@ -47,7 +47,7 @@ def _resolve(lab_context):
 
 
 def run_probe(args: RunProbeArgs) -> dict[str, Any]:
-    with _exclusive_live_action():
+    with exclusive_live_action():
         return _run_probe(args)
 
 
@@ -99,7 +99,7 @@ def _resume_state(loaded, investigation_id: str) -> dict[str, Any]:
 
 
 def run_investigation(args: RunInvestigationArgs) -> dict[str, Any]:
-    with _exclusive_live_action():
+    with exclusive_live_action():
         return _run_investigation(args)
 
 

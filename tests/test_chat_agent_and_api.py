@@ -90,7 +90,8 @@ def test_multi_turn_chat_strips_reasoning_and_caps_provider_provenance(monkeypat
     assert '0.8089' in result['reply']
     assert followup['history'][-2]['content'] == 'What did we discuss?'
     assert requests[3]['messages'][2] == result['history'][-1]
-    assert {tool['function']['name'] for tool in requests[0]['tools']} == set(TOOL_REGISTRY)
+    # The opt-in sandbox tool is off in tests, so the model sees every other tool.
+    assert {tool['function']['name'] for tool in requests[0]['tools']} == set(TOOL_REGISTRY) - {'validate_in_twin'}
     assert requests[0]['thinking'] == {'type': 'disabled'}
     assert requests[0]['model'] == 'deepseek-reasoner'
     for sent in requests:

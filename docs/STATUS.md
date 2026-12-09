@@ -1,13 +1,20 @@
 # Integration status — 2026-12-09
 
-**T2 confirmation sandbox — 2026-12-09 (code and tests; live run pending):**
+**T2 confirmation sandbox — 2026-12-09 (code, tests and live smoke):**
 `backend/twin/confirmation.py` takes an abstained result, picks the strongest
 suspects and reproduces each in its own fresh T1 sandbox. It compares the probe
 pattern and reports only a single match as conclusive. A suspect with no
 catalogued fault is reported, not guessed. The evidence is labelled and never
 enters the likelihood update. `scripts/confirm_sandbox.py` requires
-`--allow-fault-injection`. The live run waits for a genuine abstention, because
-the calibrated demo lab does not abstain on its six catalogued faults.
+`--allow-fault-injection`.
+
+Live smoke: the observed pattern came from one sandbox Redis stop (17 probes).
+A controlled abstention scored `redis_process_stopped` at 0.445 and
+`redis_service_degraded` at 0.30. A fresh sandbox reproduced
+`redis_process_stopped` on 17 of 17 probes, reported `redis_service_degraded`
+as `no_fault`, and the run was conclusive in 12.4 s with no sandbox left.
+A genuine abstention from the demo lab is still rare: it diagnoses its six
+catalogued faults with high confidence.
 
 **T1 matched sandbox — 2026-12-09 (done: 17/17 healthy and fault parity):**
 `backend/twin/topology.py` reads the real lab's services, image IDs, networks,

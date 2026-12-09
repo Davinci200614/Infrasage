@@ -27,7 +27,7 @@ InfraSage uses only the first row today.
 |---|---|---|---|
 | **T0** | Offline fault lab | A fixed Voting App copy with scripted faults, write-once labels and calibration/evaluation splits | Done |
 | **T1** | Matched sandbox | A disposable copy generated from the real target's topology, not hand-written | Done: 17/17 healthy and 17/17 fault parity |
-| **T2** | Confirmation sandbox | When the engine is unsure, reproduce each suspect in the sandbox and compare symptoms | Done: code and tests; live run pending |
+| **T2** | Confirmation sandbox | When the engine is unsure, reproduce each suspect in the sandbox and compare symptoms | Done: code, tests and live smoke |
 | **T3** | Repair sandbox | Test a proposed repair on the reproduced fault and prove recovery before a human applies it | V3 |
 | **T4** | Drift-aware twin | Kept in step with the real system's configuration; differences become evidence | Later |
 | **T5** | General twin | Generated from any Compose application, with an automatic fault catalogue | Research |
@@ -116,8 +116,10 @@ observed pattern." That is new evidence, gathered without touching production.
 
 **Built.** `backend/twin/confirmation.py` runs one fresh sandbox per suspect,
 with a warm-up vote, and compares the probe pattern.
-`scripts/confirm_sandbox.py` requires `--allow-fault-injection`. The live run
-waits for a genuine abstention.
+`scripts/confirm_sandbox.py` requires `--allow-fault-injection`.
+Live smoke: a controlled abstention reproduced `redis_process_stopped` on 17 of
+17 probes and reported `redis_service_degraded` as `no_fault`. A genuine
+abstention from the demo lab is still rare.
 
 ## T3: repair sandbox (V3 self-healing)
 

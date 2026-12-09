@@ -1,5 +1,18 @@
 # Integration status — 2026-12-09
 
+**T1 healthy parity at 19 probes — 2026-12-09 (measured):**
+A fresh matched sandbox and the demo lab both ran every bound probe. All 19
+outcomes were equal, including `worker_redis_endpoint = correct` on both, and
+the sandbox left no container, volume or network. Fault parity still stands at
+18/18, because that run predates the endpoint probe.
+
+**Open-world controls are not fitted — 2026-12-09 (finding):**
+The five `other_unknown` traces (worker `SIGSTOP`) are scored as unknown
+controls and contribute no training row. So `worker_process_state` keeps its
+engineering estimates even in the twin model: `frozen` stays 0.8 for
+`other_unknown` and 0.066 for the others. This is by design, because the
+open-world hypothesis is a catch-all and not a calibrated cause.
+
 **Redis endpoint probe — 2026-12-09 (bound and confirmed live):**
 `worker_redis_endpoint` compares `getent hosts redis` inside the worker with the
 owned Redis address. It has its own evidence group: a running worker caches its
@@ -133,7 +146,8 @@ random loopback port, as the real lab does. The module starts one sandbox at a
 time, waits, and removes it with volumes. A dirty residue is refused.
 
 `backend/twin/parity.py` compares every probe outcome of two investigations.
-Healthy parity: 18 of 18 outcomes equal on the real lab and the sandbox.
+Healthy parity: 19 of 19 outcomes equal on the real lab and the sandbox,
+including `worker_redis_endpoint = correct` on both.
 Fault parity: 18 of 18 equal, with `redis_process_stopped` at 0.9999 on both sides for `redis_process_stopped` in the sandbox and
 `redis_stopped` in the demo lab. Both runs used a warm-up vote before
 injection: a fresh worker keeps running when Redis stops, while an active one

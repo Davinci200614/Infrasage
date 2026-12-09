@@ -26,7 +26,7 @@ InfraSage uses only the first row today.
 | Version | Name | What it is | Status |
 |---|---|---|---|
 | **T0** | Offline fault lab | A fixed Voting App copy with scripted faults, write-once labels and calibration/evaluation splits | Done |
-| **T1** | Matched sandbox | A disposable copy generated from the real target's topology, not hand-written | Done: 18/18 healthy and 18/18 fault parity |
+| **T1** | Matched sandbox | A disposable copy generated from the real target's topology, not hand-written | Done: 19/19 healthy and 18/18 fault parity |
 | **T2** | Confirmation sandbox | When the engine is unsure, reproduce each suspect in the sandbox and compare symptoms | Done: code, tests and live smoke |
 | **T3** | Repair sandbox | Test a proposed repair on the reproduced fault and prove recovery before a human applies it | V3 |
 | **T4** | Drift-aware twin | Kept in step with the real system's configuration; differences become evidence | Later |
@@ -92,7 +92,7 @@ healthy real system, and a fault gives the same pattern in both.
 
 **Built.** `backend/twin/topology.py` reads the real topology.
 `backend/twin/sandbox.py` builds and runs `infrasage-sbx-<id>`.
-`backend/twin/parity.py` compares probe outcomes. Healthy parity is 18/18.
+`backend/twin/parity.py` compares probe outcomes. Healthy parity is 19/19.
 Fault parity is 18/18 for `redis_process_stopped`, with a warm-up vote before
 injection in both labs.
 

@@ -1019,6 +1019,25 @@
       return { entry, stop: () => clearInterval(timer) };
     }
 
+    function renderChatSteps(list, events) {
+      const rows = [];
+      for (const event of events || []) {
+        if (event.phase === 'tool_started') rows.push({ tool: event.tool, tone: 'running' });
+        else if (event.phase === 'tool_finished') {
+          const open = [...rows].reverse().find(row => row.tool === event.tool && row.tone === 'running');
+          if (open) { open.tone = event.ok ? 'done' : 'bad'; open.decision = event.decision; }
+          else rows.push({ tool: event.tool, tone: event.ok ? 'done' : 'bad', decision: event.decision });
+        }
+      }
+      list.replaceChildren(...rows.map(row => {
+        const item = element('li', 'run-step ' + row.tone);
+        const label = String(row.tool).replaceAll('_', ' ')
+          + (row.decision ? ' — ' + String(row.decision).toLowerCase() : '');
+        item.append(element('i'), element('span', '', label));
+        return item;
+      }));
+    }
+
     function setSending(value) {
       sending = value;
       byId('send').disabled = value;
@@ -1037,7 +1056,22 @@
       byId('thread-inner').append(pending.entry);
       byId('thread').scrollTop = byId('thread').scrollHeight;
       try {
-        const response = await request('/api/chat', { message, history: chat.history || [] });
+        const started = await request('/api/chat/runs', { message, history: chat.history || [] });
+        const steps = element('ol', 'run-steps');
+        steps.style.gridColumn = '2';
+        steps.style.margin = '8px 0 0';
+        pending.entry.append(steps);
+        let response;
+        for (;;) {
+          await new Promise(resolve => setTimeout(resolve, 400));
+          const state = await request('/api/chat/runs/' + started.run_id);
+          renderChatSteps(steps, state.events);
+          if (state.state === 'running') continue;
+          if (state.state === 'error') throw new Error(state.error || 'The chat run failed.');
+          response = state.result;
+          break;
+        }
+        if (!response) throw new Error('The chat run returned no result.');
         chat.history = response.history;
         const calls = (response.tool_calls || []).map(call => ({ name: call.name, arguments: call.arguments, ok: call.ok }));
         const reply = { role: 'assistant', content: response.reply, calls };

@@ -408,6 +408,46 @@ def test_investigation_progress_streams_probe_events(monkeypatch):
     assert status['result']['data']['decision'] == 'HEALTHY'
 
 
+def test_chat_run_streams_tool_events_and_persists_a_trace(monkeypatch, tmp_path):
+    from backend.api import routes
+
+    provider, requests = mocked_client(
+        tool_message(('a', 'run_investigation', {})),
+        reply('Healthy.'))
+    monkeypatch.setattr('backend.agent.chat_agent.dispatch', Mock(return_value=ToolResult(
+        tool='run_investigation', ok=True,
+        data={'investigation_id': 'abc123def456', 'decision': 'HEALTHY',
+              'top_beliefs': [{'hypothesis': 'no_fault', 'posterior': 0.9}]})))
+    trace = tmp_path / 'chat_runs.jsonl'
+    monkeypatch.setattr('backend.api.routes.AGENT_TRACE', trace)
+    app = create_app(ChatAgent(LLMConfig(), client=provider))
+    routes._chat_runs['stuck0000000'] = {'state': 'running', 'events': [], 'result': None, 'error': None}
+    routes._active_chat_run = 'stuck0000000'
+    try:
+        with TestClient(app, backend_options={'use_uvloop': find_spec('uvloop') is not None}) as client:
+            assert client.post('/api/chat/runs', json={'message': 'Busy?'}).status_code == 409
+            routes._active_chat_run = None
+            started = client.post('/api/chat/runs', json={'message': 'Is it healthy?', 'history': []}).json()
+            for _ in range(300):
+                status = client.get('/api/chat/runs/' + started['run_id']).json()
+                if status['state'] != 'running':
+                    break
+                time.sleep(0.01)
+            assert client.get('/api/chat/runs/unknown').status_code == 404
+    finally:
+        routes._chat_runs.clear()
+        routes._active_chat_run = None
+
+    assert status['state'] == 'done'
+    assert [event['phase'] for event in status['events']] == ['tool_started', 'tool_finished']
+    assert status['events'][1]['decision'] == 'HEALTHY'
+    assert status['result']['reply'] == 'Healthy.'
+    assert status['result']['rounds'][0]['investigation_id'] == 'abc123def456'
+    record = json.loads(trace.read_text().strip())
+    assert record['run_id'] == started['run_id']
+    assert record['rounds'][0]['decision'] == 'HEALTHY'
+
+
 def test_get_console_health_status_and_latest_incident(api):
     client, execute = api
     page = client.get('/')
@@ -487,7 +527,30 @@ def test_agent_resumes_an_investigation_to_separate_the_leaders(monkeypatch):
     assert execute.call_args_list[1] == call('run_investigation', json.dumps(arguments))
     assert result['tool_calls'][1]['arguments'] == arguments
     assert [row['ok'] for row in result['tool_calls']] == [True, True]
+    assert [(row['decision'], row['resumed_from']) for row in result['rounds']] == [
+        ('ABSTAIN', None), ('DIAGNOSED', 'abc123def456')]
+    assert result['rounds'][1]['include_tests'] == ['worker_redis_connectivity']
     assert result['reply'] == 'Resolved after the second round.'
+
+
+def test_message_probe_budget_stops_a_third_round(monkeypatch):
+    provider, requests = mocked_client(
+        tool_message(('a', 'run_investigation', {})),
+        tool_message(('b', 'run_investigation', {})),
+        tool_message(('c', 'run_investigation', {})),
+        reply('Two rounds are enough.'))
+    probes = {'verified_observations': [{'test_id': f'probe_{i}', 'outcome': 'normal'} for i in range(12)]}
+    execute = Mock(side_effect=[
+        ToolResult(tool='run_investigation', ok=True, data={'decision': 'ABSTAIN', **probes}),
+        ToolResult(tool='run_investigation', ok=True, data={'decision': 'ABSTAIN', **probes})])
+    monkeypatch.setattr('backend.agent.chat_agent.dispatch', execute)
+
+    with provider:
+        result = ChatAgent(LLMConfig(), client=provider).chat('Diagnose it.')
+    assert execute.call_count == 2
+    assert [row['ok'] for row in result['tool_calls']] == [True, True, False]
+    assert 'budget spent for this message' in result['tool_calls'][2]['result']['error']
+    assert result['reply'] == 'Two rounds are enough.'
 
 
 def test_message_stops_at_the_time_budget(monkeypatch):

@@ -109,8 +109,11 @@ INFRASAGE_LLM_API_KEY=<key>
 How it works:
 
 - For each message the model may call up to **10 tools**, with at most **3 investigation
-  rounds** and **120 seconds**. A fourth round is refused and the model must answer
-  from the evidence it has.
+  rounds**, **24 probes** and **120 seconds**. A fourth round is refused and the model
+  must answer from the evidence it has.
+- Each investigation round is recorded in the reply as `rounds`, with its decision and
+  its leaders. The console shows the tool events live while a run works.
+- A completed run is appended to `experiments/data/agent/chat_runs.jsonl` (gitignored).
 - Every tool argument is validated with Pydantic before anything runs. A failed tool
   returns its error as data, so the model can read it and adjust.
 - Tool results are compacted and their decimals rounded to 4 significant digits; the
@@ -205,7 +208,9 @@ The HTTP API behind it:
 | `GET /api/status` | The `list_services` result. |
 | `GET /api/incidents`, `GET /api/incidents/latest` | Watchdog incidents. |
 | `POST /api/tools/{name}` | Run one tool directly. |
-| `POST /api/chat` | Send a message: `{message, history}` returns the reply, tool calls, history, mode and any fallback reason. |
+| `POST /api/chat` | Send a message: `{message, history}` returns the reply, tool calls, rounds, history, mode and any fallback reason. |
+| `POST /api/chat/runs` | Start a chat run with progress events. Returns `{run_id}`. A second start returns 409 while one runs. |
+| `GET /api/chat/runs/{id}` | Run state, tool events and result: `{state, events, result, error}`. |
 | `POST /api/investigations` | Start one read-only investigation. Returns `{run_id, max_attempts}`. A second start returns 409 while one runs. |
 | `GET /api/investigations/{id}` | Run state, probe events and result: `{state, events, result, error}`. |
 

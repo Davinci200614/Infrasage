@@ -65,6 +65,41 @@ def test_scripted_llm_run_passes_redis_stopped():
     assert len(requests) == 3
 
 
+def test_scripted_llm_run_resumes_after_an_abstention():
+    scenario = {
+        'name': 'two_round_resume',
+        'prompt': 'Diagnose the lab.',
+        'responses': [
+            {'tool': 'run_investigation', 'match': {'resume_from': 'aaaaaaaaaaaa'},
+             'result': {'data': {
+                 'investigation_id': 'bbbbbbbbbbbb', 'resumed_from': 'aaaaaaaaaaaa',
+                 'decision': 'DIAGNOSED', 'diagnosed_hypothesis': 'redis_process_stopped',
+                 'top_beliefs': [{'hypothesis': 'redis_process_stopped', 'posterior': 0.87}],
+                 'verified_observations': [], 'failed_checks': [], 'skipped_checks': []}}},
+            {'tool': 'run_investigation', 'result': {'data': {
+                'investigation_id': 'aaaaaaaaaaaa', 'decision': 'ABSTAIN',
+                'reason': 'maximum test count reached',
+                'top_beliefs': [{'hypothesis': 'redis_process_stopped', 'posterior': 0.445},
+                                {'hypothesis': 'redis_service_degraded', 'posterior': 0.31}],
+                'verified_observations': [], 'failed_checks': [], 'skipped_checks': []}}},
+        ],
+        'expect': {'all_of': [['redis']], 'none_of': [], 'tools_any_of': ['run_investigation'],
+                   'max_steps': 2},
+    }
+    provider, requests = mocked_client(
+        tool_message(('a', 'run_investigation', {})),
+        tool_message(('b', 'run_investigation', {'resume_from': 'aaaaaaaaaaaa'})),
+        reply('Redis is stopped. The second round supports that.'),
+    )
+    replay = ReplayDispatch(scenario)
+    with provider:
+        result = ChatAgent(LLMConfig(), client=provider, tool_dispatch=replay).chat(scenario['prompt'])
+
+    assert [row['decision'] for row in result['rounds']] == ['ABSTAIN', 'DIAGNOSED']
+    assert result['rounds'][1]['resumed_from'] == 'aaaaaaaaaaaa'
+    assert score(scenario, result['reply'], replay.calls)['passed']
+
+
 def test_eval_cli_offline_run_reports_scores(monkeypatch, capsys):
     monkeypatch.setattr('backend.agent.chat_agent.OpenAI', lambda **kwargs: (_ for _ in ()).throw(AssertionError))
     monkeypatch.setattr(eval_agent.LLMConfig, 'from_environment', classmethod(lambda cls: LLMConfig()))

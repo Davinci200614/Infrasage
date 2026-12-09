@@ -396,7 +396,9 @@ def test_expanded_catalogue_ranks_fault_signatures(loaded, manager, config,
                         for tid, outcome in outcomes.items() if outcome is not None}
     groups = [loaded.test_metadata[tid]['evidence_group'] for tid in admitted]
     assert len(set(groups)) == len(groups)
-    assert loaded.test_metadata['worker_redis_endpoint']['evidence_group'] == loaded.test_metadata[TCP]['evidence_group']
+    # Configuration evidence and reachability are different facts: the
+    # worker caches its first connection, so a wrong endpoint can look healthy.
+    assert loaded.test_metadata['worker_redis_endpoint']['evidence_group'] != loaded.test_metadata[TCP]['evidence_group']
     assert manager.execute_investigation_test.call_count == len(OPERATIONS)
 
 

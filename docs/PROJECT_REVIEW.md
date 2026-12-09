@@ -28,7 +28,7 @@ HTML files.
 | Watchdog (`backend/daemon/`) | 2 | **Mostly general**, but it only watches the lab recorded in the manifest. |
 | Catalogues (`knowledge.yaml`, `tests.yaml`, `probabilities.json`; 4,449 lines) | all of it | **Specific to this application, but stored as data.** 16 hypotheses and 23 tests that can be swapped for another set. |
 | Collectors (`backend/collectors/`) | 75 | **Half general.** The Docker, TCP and Netdata mechanics can be reused; the Redis and Postgres details are built in. |
-| Lab adapter and 18 probes (`lab/`) | 272 | **Hardcoded.** Every probe knows a specific service, port or log pattern. |
+| Lab adapter and 19 probes (`lab/`) | 272 | **Hardcoded.** Every probe knows a specific service, port or log pattern. |
 | LLM tools (`backend/tools/`) | 41 | **Hardcoded.** `schemas.py` fixes the service names to `db, redis, result, vote, worker` and fixes the probe names. |
 | Agent prompt (`backend/agent/`) | 36 | **Hardcoded.** The system prompt describes the Voting App. |
 | Web console (`backend/api/static/index.html`) | fixed list | **Hardcoded.** The page has its own list of the five service names. |
@@ -52,7 +52,7 @@ HTML files.
 ### Finished, for this lab
 
 - The Bayesian diagnosis engine, the planner, and abstention when evidence is weak.
-- The 18 runtime-bound probes, with failed acquisitions kept out of the likelihood updates.
+- The 19 runtime-bound probes, with failed acquisitions kept out of the likelihood updates.
 - The calibrated `HEALTHY` verdict.
 - The calibrated model: 90/90 on held-out runs and 18/18 live.
 - The 14 read-only LLM tools and the chat agent, with an offline fallback.

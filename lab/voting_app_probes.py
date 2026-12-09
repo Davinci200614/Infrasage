@@ -206,6 +206,39 @@ def network_attachment(test_id, service):
     return run
 
 
+def endpoint_resolution(test_id, service, name):
+    """correct when ``name`` resolves inside ``service`` to the owned address, else incorrect.
+
+    This reads configuration, not reachability: a running worker keeps its first
+    connection, so a wrong hosts entry can leave it healthy while it would fail
+    on the next reconnect.
+    """
+    def run(collector, context, deadline_at):
+        started = time.monotonic()
+        inspection = _inspect(collector, context.containers[service])
+        if inspection.get('status') != 'completed':
+            return _not_completed(test_id, inspection, started)
+        expected = context.endpoints.get(name)
+        if expected is None:
+            return _record(test_id, 'docker', 'unavailable', target=inspection['target'],
+                           error=f'No owned {name} endpoint to compare against', started=started)
+        container = collector.client.containers.get(context.containers[service])
+        try:
+            reply = container.exec_run(['getent', 'hosts', name])
+        except Exception as error:
+            return _record(test_id, 'docker', 'failed', target=inspection['target'],
+                           error=f'Cannot resolve {name}: {error}', started=started)
+        if reply.exit_code != 0:
+            return _record(test_id, 'docker', 'failed', target=inspection['target'],
+                           error=f'Cannot resolve {name}: exit {reply.exit_code}', started=started)
+        addresses = {line.split()[0] for line in reply.output.decode('utf-8', errors='replace').splitlines()
+                     if line.split()}
+        outcome = 'correct' if expected[0] in addresses else 'incorrect'
+        return _completed(test_id, inspection, outcome, started, expected=expected[0],
+                          resolved=sorted(addresses))
+    return run
+
+
 def pg_ready(test_id, service):
     def run(collector, context, deadline_at):
         started = time.monotonic()
@@ -373,6 +406,8 @@ EXTENDED_PROBES: dict[str, ProbeSpec] = {
     'result_http_check': ProbeSpec('result', 'http', 3.0, http_health('result_http_check', 'result')),
     'worker_process_state': ProbeSpec('worker', 'docker', 2.0,
                                       process_state('worker_process_state', 'worker')),
+    'worker_redis_endpoint': ProbeSpec('worker', 'docker', 3.0,
+                                       endpoint_resolution('worker_redis_endpoint', 'worker', 'redis')),
     'worker_error_signature': ProbeSpec('worker', 'docker', 3.0, log_signature('worker_error_signature', 'worker')),
     'worker_network_attachment': ProbeSpec('worker', 'docker', 3.0,
                                            network_attachment('worker_network_attachment', 'worker')),

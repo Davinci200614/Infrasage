@@ -294,7 +294,7 @@ tests:
     source_basis:
     - voting_app_topology
     - proposed_precision_probe
-    evidence_group: worker_redis_connectivity
+    evidence_group: worker_redis_endpoint
     review_status: proposed_unvalidated
   worker_postgres_endpoint:
     description: Compare configured PostgreSQL endpoint to service discovery

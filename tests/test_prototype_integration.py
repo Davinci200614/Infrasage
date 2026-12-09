@@ -115,7 +115,7 @@ def test_bridge_binds_every_service_by_compose_labels_and_maps_roles_to_back_tie
     assert config.probe_config['redis_host'] == '172.18.0.3'
     assert config.redis_target == {'container_id': IDS['redis']}
     assert config.worker_target == {'container_id': IDS['worker']}
-    assert len(config.test_ids) == 18
+    assert len(config.test_ids) == 19
     assert result.decision == 'abstain' and result.abstained is True
     client.close.assert_called_once_with()
     manager.close.assert_called_once_with()

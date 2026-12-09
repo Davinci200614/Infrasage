@@ -982,6 +982,8 @@ class VotingAppDiagnostics:
             return Capability(False, f'missing TCP helper image or {spec.destination} endpoint')
         if test_id == 'worker_network_attachment' and not {'redis-tier', 'db-tier'} <= set(context.networks):
             return Capability(False, 'missing owned network identities')
+        if test_id == 'worker_redis_endpoint' and 'redis' not in context.endpoints:
+            return Capability(False, 'missing owned redis endpoint')
         return Capability(True, 'configured extended probe; executes once when selected')
 
     def _normalize_extended(self, binding: CandidateBinding, raw) -> Evidence:

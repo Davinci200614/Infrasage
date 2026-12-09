@@ -250,6 +250,7 @@ def test_catalogue_vocabularies_cover_probe_outcomes():
         'result_postgres_connectivity': set(probes.TCP_EXTENDED),
         'worker_network_attachment': {'attached', 'redis_tier_detached', 'db_tier_detached'},
         'worker_process_state': {'running', 'frozen', 'stopped', 'restarting'},
+        'worker_redis_endpoint': {'correct', 'incorrect'},
         'worker_exit_reason': {'running', 'clean_stop', 'crashed', 'oom_killed'},
         'worker_error_signature': {'none', 'redis_error', 'postgres_error', 'other_error'},
     }
@@ -272,6 +273,24 @@ def test_worker_process_state_distinguishes_frozen_from_running(lab):
         exit_code=0, output=b'Name:\tdotnet\nState:\tS (sleeping)\n')
     running = run('worker_process_state', collector, context)
     assert running['data']['outcome'] == 'running'
+
+
+def test_worker_redis_endpoint_compares_the_resolved_address(lab):
+    containers, collector, context = lab
+    containers['worker'].exec_reply = SimpleNamespace(exit_code=0, output=b'172.19.0.2\tredis\n')
+    assert outcome(run('worker_redis_endpoint', collector, context)) == 'correct'
+    assert containers['worker'].calls[-1] == ('exec_run', ['getent', 'hosts', 'redis'])
+    containers['worker'].exec_reply = SimpleNamespace(exit_code=0, output=b'10.255.255.1\tredis\n')
+    assert outcome(run('worker_redis_endpoint', collector, context)) == 'incorrect'
+
+
+def test_worker_redis_endpoint_keeps_a_failed_lookup_out_of_evidence(lab):
+    containers, collector, context = lab
+    containers['worker'].exec_reply = SimpleNamespace(exit_code=2, output=b'')
+    record = run('worker_redis_endpoint', collector, context)
+    assert record['status'] == 'failed' and 'exit 2' in record['error']
+    empty = ProbeContext(dict(IDS), dict(NETWORKS), {}, {}, 'sha256:' + 'h' * 64)
+    assert run('worker_redis_endpoint', collector, empty)['status'] == 'unavailable'
 
 
 def test_worker_process_state_reports_stopped_without_exec(lab):

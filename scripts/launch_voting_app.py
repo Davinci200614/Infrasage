@@ -3,6 +3,7 @@
 import argparse
 import json
 from pathlib import Path
+import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -10,19 +11,24 @@ if __package__ in (None, ''):
     sys.path.insert(0, str(ROOT))
 
 import docker
-from backend.collectors.tcp_probe import helper_source_sha  # noqa: F401 - used by launcher tests
-from lab.investigation_service import (  # noqa: F401 - stable CLI-facing names
-    HELPER_IMAGE_TAG, POLICIES, attempts_value, confidence_value, resolve_investigation_args,
+from backend.collectors.tcp_probe import helper_source_sha as helper_source_sha  # used by launcher tests
+from lab.investigation_service import (  # stable CLI-facing names
+    HELPER_IMAGE_TAG as HELPER_IMAGE_TAG, POLICIES, attempts_value, confidence_value,
+    resolve_investigation_args,
 )
 from lab.voting_app import IsolationError, VotingAppLab
 from scripts.demo_live_investigation import main as investigate
+from scripts.setup_voting_app_lab import compose_environment
+
+# Stable CLI-facing names consumed by launcher tests.
+__all__ = ['main', 'helper_source_sha', 'HELPER_IMAGE_TAG']
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(
         description=__doc__,
         epilog='Only stopping options are forwarded; targets always come from the owned manifest.')
-    parser.add_argument('action', choices=('start', 'status', 'investigate'))
+    parser.add_argument('action', choices=('start', 'status', 'investigate', 'stop'))
     parser.add_argument('--max-attempts', '--max-tests', dest='max_attempts', type=attempts_value)
     parser.add_argument('--confidence-threshold', '--confidence', dest='confidence_threshold',
                         type=confidence_value)
@@ -32,8 +38,8 @@ def main(argv=None):
                                           ('--confidence-threshold', args.confidence_threshold),
                                           ('--policy', args.policy))
                  if value is not None for item in (flag, str(value))]
-    if overrides and args.action == 'status':
-        parser.error('status takes no investigation options')
+    if overrides and args.action in ('status', 'stop'):
+        parser.error(f'{args.action} takes no investigation options')
     manifest_path = ROOT / 'lab/voting-app-manifest.json'
     if not manifest_path.exists():
         parser.exit(1, 'No Voting App manifest. Run ./infrasage.sh start first.\n')
@@ -43,6 +49,15 @@ def main(argv=None):
         lab = VotingAppLab(client, json.loads(manifest_path.read_text()), '',
                            ROOT / 'experiments/data/phase2c')
         lab.validate_resources()
+        if args.action == 'stop':
+            manifest = json.loads(manifest_path.read_text())
+            subprocess.run(
+                ['docker', 'compose', '-p', manifest['project'],
+                 '-f', str(ROOT / 'lab' / 'compose.yaml'), 'down', '-v', '--remove-orphans'],
+                env=compose_environment(manifest), check=True, timeout=180)
+            manifest_path.unlink()
+            print('Voting App lab removed: containers, networks and volumes.')
+            return 0
         if args.action == 'status':
             for service in sorted(lab.manifest['services']):
                 container = lab.owned_container(service)

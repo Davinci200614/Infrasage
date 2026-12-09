@@ -1,6 +1,6 @@
 # Project review: generality and capabilities
 
-Review date: 2026-12-09, on `integration/consolidated` after the console redesign.
+Review date: 2026-12-09, on `feat/clean-baseline` after the console redesign.
 It answers two questions: how much of InfraSage is tied to the Voting App, and how
 capable each part is today.
 
@@ -52,7 +52,7 @@ HTML files.
 ### Finished, for this lab
 
 - The Bayesian diagnosis engine, the planner, and abstention when evidence is weak.
-- The 17 live probes, with failed acquisitions kept out of the likelihood updates.
+- The 17 runtime-bound probes, with failed acquisitions kept out of the likelihood updates.
 - The calibrated `HEALTHY` verdict.
 - The calibrated model: 90/90 on held-out runs and 18/18 live.
 - The 11 read-only LLM tools and the chat agent, with an offline fallback.

@@ -2,7 +2,7 @@
 
 **Twin on the calibrated engine — 2026-12-08 (code and tests; no live run yet):**
 `fix/clean-baseline` was merged into this branch. That brought in the pure
-Core V1, 17 live probes, the `no_fault` HEALTHY baseline, the calibrated model,
+Core V1, 17 runtime-bound probes, the `no_fault` HEALTHY baseline, the calibrated model,
 the LLM tools, the API and the watchdog. The changes:
 
 - **Removed:** the old `backend/core/{collector_manager,diagnostic_adapter,collection_orchestrator}.py`,
@@ -88,7 +88,7 @@ Isolation passes as a runtime check. Fault-symptom coupling records one miss:
 `backend/twin/scoring/aggregate.py`, `backend/twin/validation.py`, the lab
 compose files, `infrasage.sh`, `pytest.ini` and `tests/test_live_investigation.py`
 match `main`. The branch keeps the 2 live tests in `tests.yaml` and the trimmed
-`requirements.txt`. `pytest -q` passes (456 tests).
+`requirements.txt`. `pytest -q` passes (755 tests).
 
 **Live lab record — 2026-12-08:** the stack ran from `lab/compose.twin.yaml` and
 `lab/docker-compose.infrasage.yml` as project `infrasage-lab`. `./test_twin.sh`

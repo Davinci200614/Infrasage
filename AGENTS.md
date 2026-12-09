@@ -110,7 +110,7 @@ with a Docker Voting App lab adapter. The supported launcher is
 - The twin reaches diagnosis only through `backend/api/investigate.py`
   (`investigate(LabTarget, energy_client=None, *, exhaustive=False)`). That
   bridge resolves the five services by Compose labels and runs the same
-  calibrated engine, adapter and 17 live probes as the launcher. The twin lab
+  calibrated engine, adapter and 17 runtime-bound probes as the launcher. The twin lab
   has a single `back-tier` network, so both probe network roles map to it; twin
   results test how the model transfers rather than re-measure it.
 - Calibration-split runs use `exhaustive=True` (every bound probe, guide §14).
@@ -151,7 +151,10 @@ watchdog. FastAPI and the chatbot are available as a local prototype.
 The topology graph and React UI remain reserved.
 
 - The catalogue has 16 hypotheses (15 faults plus the `no_fault` healthy
-  baseline) and 22 tests, 17 of them live probes. Add a probe or hypothesis
+  baseline) and 22 tests, 17 of them runtime-bound probes. `availability.live`
+  means a statically verified binding. The Voting App adapter binds these 17 at
+  runtime, so the catalogue keeps `live: false` and `live_binding: null`.
+  Add a probe or hypothesis
   only with all of the following:
   - a catalogue entry;
   - a likelihood row in every test;

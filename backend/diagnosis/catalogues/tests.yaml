@@ -1,6 +1,8 @@
 schema_version: 1
 catalogue_id: voting-app-bootstrap-tests
 version: 0.2.0
+# availability.live means a statically verified binding. The Voting App adapter
+# binds these tests at runtime, so the 17 executable probes keep live: false.
 live_execution_policy: deny_until_bound_and_verified
 assumption_policy: All tests are modelable; Netdata capabilities are assumed only for simulation; do not execute
   unspecified endpoints.

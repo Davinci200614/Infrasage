@@ -189,3 +189,26 @@ def test_status_rejects_investigation_options(environment):
     with pytest.raises(SystemExit):
         launcher.main(['status', '--max-attempts', '3'])
     execute.assert_not_called()
+
+
+def test_stop_removes_the_owned_lab_and_manifest(environment, monkeypatch):
+    client, lab, execute = environment
+    manifest_path = launcher.ROOT / 'lab' / 'voting-app-manifest.json'
+    manifest_path.write_text(json.dumps({'project': 'p', 'token': 't', 'images': {}}))
+    calls = []
+    monkeypatch.setattr(launcher.subprocess, 'run',
+                        lambda command, **kwargs: calls.append(command))
+    assert launcher.main(['stop']) == 0
+    lab.validate_resources.assert_called_once()
+    assert calls[0][-3:] == ['down', '-v', '--remove-orphans']
+    assert not manifest_path.exists()
+    client.images.get.assert_not_called()
+    execute.assert_not_called()
+    client.close.assert_called_once()
+
+
+def test_stop_rejects_investigation_options(environment):
+    client, lab, execute = environment
+    with pytest.raises(SystemExit):
+        launcher.main(['stop', '--max-attempts', '3'])
+    execute.assert_not_called()

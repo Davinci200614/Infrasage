@@ -43,7 +43,9 @@ You can also call the script by its full path from another directory.
 ```bash
 ./infrasage.sh status       # Container states and current application URLs
 ./infrasage.sh investigate  # Run another investigation against the current app
+./infrasage.sh watch        # Read-only watchdog; records incidents
 ./infrasage.sh serve        # Open the diagnostic console on port 8000
+./infrasage.sh stop         # Remove the app containers, networks and volumes
 ./infrasage.sh help         # Command reference
 ```
 
@@ -98,6 +100,13 @@ diagnostic summary to Codex for a short explanation. Exact values come from
 the tool. If Codex is unavailable, the console still shows the tool result.
 Set `INFRASAGE_LLM_PROVIDER=api` to return to HTTP API tool calling.
 
+## Watchdog
+
+Run `./infrasage.sh watch` to start the read-only monitor. It watches the owned
+containers and networks, investigates a failure, and appends the verdict to
+`experiments/data/daemon/incidents.jsonl`. It never starts, stops or injects a
+fault. Use `--interval` and `--cooldown` to tune it, or `--once` for one cycle.
+
 ## OpenCode
 
 This repository includes `opencode.json` and `AGENTS.md` for OpenCode V2. Check
@@ -122,7 +131,8 @@ Start the Voting App
     → Return HEALTHY, a diagnosis, or ABSTAIN with a detailed JSON trace
 ```
 
-An investigation can select 17 live checks across all five services and the host:
+An investigation can select 17 runtime-bound checks across all five services
+and the host:
 
 | Area | Checks |
 | --- | --- |
@@ -133,6 +143,11 @@ An investigation can select 17 live checks across all five services and the host
 | Frontends | Vote and result HTTP on their loopback ports |
 | Logs | Worker error signature over the last 120 s (Redis, Postgres or other error) |
 | Host | CPU load, available memory and Docker-root disk usage |
+
+The catalogue keeps `availability.live: false` and `live_binding: null` for
+these 17 probes. The Voting App adapter binds them at runtime. In this
+repository, `live: true` means a statically verified binding, not a probe that
+can run.
 
 The catalogue includes a `no_fault` hypothesis for the healthy baseline. When it
 passes the confidence threshold, the launcher reports `HEALTHY` rather than
@@ -222,7 +237,7 @@ launcher threshold and prints:
 - top-1 and selective accuracy;
 - wrong-diagnosis and healthy false-alarm rates;
 - a per-scenario correct/wrong/abstain table. See the [evaluation method and options](docs/MATHEMATICAL_ENGINE.md#offline-likelihood-calibration)
-and the [live trace findings](docs/PIPELINE_READINESS.md#december-8-calibration-dataset).
+and the [calibration manifest](backend/diagnosis/catalogues/calibration_manifest.json).
 
 ## Digital twin
 
@@ -240,7 +255,7 @@ Each run follows the same sequence:
 3. Inject one fault from `backend/twin/catalogues/faults.yaml` and verify it.
 4. Write the ground-truth label to a write-once store.
 5. Diagnose through `backend/api/investigate.py`, which uses the same calibrated
-   engine and 17 live probes as `./infrasage.sh investigate`.
+   engine and 17 runtime-bound probes as `./infrasage.sh investigate`.
 6. Score the run, revert the fault and tear the lab down.
 
 Calibration-split runs execute every bound probe. Nothing in the diagnostic
@@ -290,8 +305,8 @@ and [status](docs/STATUS.md).
   baseline. Controlled fault testing and explicit restoration are documented below.
 
 The generated manifest contains machine-specific resource identities and is not
-committed. Preserve it while its lab exists. This launcher does not remove lab
-containers, networks or database volumes.
+committed. Preserve it while its lab exists. `./infrasage.sh stop` removes the
+lab containers, networks and database volumes, then deletes the manifest.
 
 ## Development and detailed documentation
 
@@ -310,8 +325,8 @@ python3 -m pytest
 ```
 
 - [Mathematical engine, assumptions and simulation commands](docs/MATHEMATICAL_ENGINE.md)
-- [Live investigation configuration and trace format](docs/PHASE2B2_AUTONOMOUS_INVESTIGATION.md)
-- [Voting App validation, controlled faults and restoration](docs/PHASE2C_VOTING_APP_VALIDATION.md)
-- [Worker-to-Redis diagnostic and helper details](docs/PHASE2B1_WORKER_REDIS_CONNECTIVITY.md)
-- [Pipeline fault-test results and readiness improvements](docs/PIPELINE_READINESS.md)
+- [Project overview](docs/PROJECT_OVERVIEW.md) and [review](docs/PROJECT_REVIEW.md)
+- [Implementation and catalogue strategy](docs/IMPLEMENTATION_NOTES.md)
+- [Lab setup and constraints](docs/LAB.md)
+- [Manual collector checks](docs/MANUAL_CHECKS.md)
 - [Digital twin development guide](docs/DIGITAL_TWIN_DEVELOPMENT_GUIDE.md) and [phase status](docs/STATUS.md)

@@ -1,0 +1,49 @@
+{
+  "schema_version": 1,
+  "model_id": "voting-app-synthetic-bootstrap",
+  "model_version": "0.3.0+offline",
+  "source_dataset": "experiments/data/phaseB",
+  "dataset_sha256": "7af6ce09f86e741014de3b48f2bd042e306e6f05855e9b7af852a3071084a23c",
+  "runs": 90,
+  "scenario_counts": {
+    "db_stopped": 10,
+    "healthy": 10,
+    "redis_port_unavailable": 10,
+    "redis_stopped": 10,
+    "result_stopped": 10,
+    "vote_stopped": 10,
+    "worker_db_network_interruption": 10,
+    "worker_network_interruption": 10,
+    "worker_stopped": 10
+  },
+  "estimator": {
+    "command": [
+      ".venv/bin/python",
+      "-m",
+      "backend.diagnosis.probability_estimator",
+      "--input",
+      "experiments/data/phaseB",
+      "--catalogues",
+      "backend/diagnosis/catalogues",
+      "--baseline-probabilities",
+      "backend/diagnosis/catalogues/probabilities.prior.json",
+      "--output",
+      "backend/diagnosis/generated/probabilities.calibrated.json",
+      "--alpha",
+      "0.1",
+      "--prior-strength",
+      "5.0",
+      "--test-fraction",
+      "0.3333333333333333",
+      "--seed",
+      "42",
+      "--folds",
+      "3",
+      "--confidence-threshold",
+      "0.80"
+    ],
+    "method": "dirichlet_with_baseline_prior"
+  },
+  "raw_traces_in_git": false,
+  "note": "The raw traces are excluded by the experiments/data policy. Copy the local phaseB directory into experiments/data/ and run the command to refit. The input must hash to dataset_sha256."
+}

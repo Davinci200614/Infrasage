@@ -20,7 +20,8 @@ For how much of the project is tied to this application, and capability ratings,
 
 1. **Catalogue.** `backend/diagnosis/catalogues/` holds the model:
    - `knowledge.yaml`: 16 hypotheses (15 faults plus `no_fault`);
-   - `tests.yaml`: 22 tests, 17 of them live probes;
+   - `tests.yaml`: 22 tests, 17 of them runtime-bound probes. `availability.live`
+     stays false because the adapter binds these probes at runtime;
    - `probabilities.json`: for each test and each hypothesis, how likely every outcome
      is. It was calibrated on 90 fault-injection runs.
 2. **Planner.** `backend/optimization/planner.py` picks the next probe with the most
@@ -47,7 +48,10 @@ For how much of the project is tied to this application, and capability ratings,
 | Host | `host_cpu_saturation`, `host_memory_pressure`, `host_disk_pressure` |
 | Other | `other_unknown`, `no_fault` (healthy) |
 
-### The 17 live probes
+### The 17 runtime-bound probes
+
+The adapter binds these probes at runtime, so the catalogue keeps
+`availability.live: false` for them.
 
 | Target | Probes |
 |---|---|

@@ -1103,9 +1103,11 @@ class VotingAppDiagnostics:
                 revalidated.append(self._normalize_extended(binding, evidence.metadata.get('execution_result')))
             else:
                 revalidated.append(self._revalidate(binding, evidence) if binding else evidence)
+        # Every round of one diagnosis re-opens the open world at the catalogue prior.
         return InvestigationRequest(initial_beliefs or catalogue.initial_prior, tuple(bindings.values()),
                                     maximum_duration_seconds, tuple(revalidated),
-                                    tuple(excluded_tests), tuple(excluded_groups))
+                                    tuple(excluded_tests), tuple(excluded_groups),
+                                    open_world_prior=dict(catalogue.initial_prior))
 
 
 def run_voting_app_investigation(catalogues: LoadedCatalogues, manager: CollectorManager,

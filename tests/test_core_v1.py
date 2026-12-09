@@ -102,3 +102,58 @@ def test_request_rejects_malformed_exclusions():
             InvestigationRequest({'sensor_fault': 1.0}, (), **{field: ('',)})
         with pytest.raises(ValueError, match=field):
             InvestigationRequest({'sensor_fault': 1.0}, (), **{field: ['leaf_probe']})
+
+
+def _three_tests():
+    rows = {
+        'A': {'a': {'ok': .2, 'bad': .79, 'weird': .01}, 'b': {'ok': .7, 'bad': .29, 'weird': .01}},
+        'B': {'a': {'ok': .6, 'bad': .39, 'weird': .01}, 'b': {'ok': .3, 'bad': .69, 'weird': .01}},
+        'C': {'a': {'ok': .5, 'bad': .4999, 'weird': .0001}, 'b': {'ok': .5, 'bad': .4999, 'weird': .0001}},
+    }
+    other = {'ok': .3, 'bad': .3, 'weird': .4}
+    return [DiagnosticTest(name, ('ok', 'bad', 'weird'), {**row, 'other': other}, .1, .1)
+            for name, row in rows.items()]
+
+
+def _round(beliefs, outcomes, max_tests, *, excluded=(), open_world=(), open_world_prior=None):
+    tests = _three_tests()
+    executed = []
+
+    class Adapter:
+        def check_capability(self, binding):
+            return Capability(True, 'scripted')
+
+        def execute(self, binding, *, deadline_seconds):
+            test_id = binding.test.identifier
+            executed.append(test_id)
+            return Evidence(Observation(test_id, 'target', ExecutionStatus.COMPLETED, outcomes[test_id]),
+                            {'source': 'script'}, measurement_id=('script', test_id))
+
+    request = InvestigationRequest(
+        beliefs, tuple(CandidateBinding(test, 'target', test.identifier, 2.0) for test in tests),
+        excluded_tests=excluded, excluded_groups=excluded, open_world_prior=open_world_prior)
+    live = run_live_investigation(
+        request, Adapter(), DiagnosticPolicy('fixed', ('A', 'B', 'C')),
+        StoppingConfig(max_tests=max_tests, confidence_threshold=1.0, unknown_hypotheses=open_world or None))
+    return live.result.final_beliefs, executed
+
+
+@pytest.mark.parametrize('open_world, outcomes', [
+    ((), {'A': 'bad', 'B': 'ok', 'C': 'ok'}),
+    (('other',), {'A': 'bad', 'B': 'ok', 'C': 'weird'}),  # C re-opens the open world
+])
+def test_resuming_gives_the_same_posterior_as_one_run(open_world, outcomes):
+    prior = {'a': .45, 'b': .45, 'other': .1}
+    single, _ = _round(prior, outcomes, 3, open_world=open_world)
+    first, ran_first = _round(prior, outcomes, 1, open_world=open_world)
+    resumed, ran_second = _round(first, outcomes, 2, excluded=tuple(ran_first), open_world=open_world,
+                                 open_world_prior=prior)
+    assert ran_first == ['A'] and ran_second == ['B', 'C']
+    assert resumed == pytest.approx(single, rel=1e-12, abs=1e-15)
+
+
+def test_open_world_prior_must_be_a_distribution_over_the_same_hypotheses():
+    with pytest.raises(ValueError, match='open-world prior'):
+        InvestigationRequest({'a': .5, 'b': .5}, (), open_world_prior={'a': 1.0})
+    with pytest.raises(ValueError):
+        InvestigationRequest({'a': .5, 'b': .5}, (), open_world_prior={'a': .7, 'b': .7})

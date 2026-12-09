@@ -62,3 +62,31 @@ def test_named_leader_still_diagnoses():
     config = StoppingConfig(confidence_threshold=0.8, unknown_hypotheses=OPEN)
     decision, _ = stopping_decision({'named': 0.9, 'other': 0.1}, [], 1, 1, 0, config)
     assert decision == Decision.DIAGNOSED
+
+
+def test_open_world_update_properties_on_random_models():
+    import math
+    import random
+    from backend.diagnosis.bayesian import OPEN_WORLD_THRESHOLD
+
+    rng = random.Random(20261209)
+    for _ in range(300):
+        names = [f'h{i}' for i in range(rng.randint(2, 6))] + ['other']
+        outcomes = ('normal', 'odd')
+
+        def row():
+            odd = rng.choice([rng.uniform(1e-6, 1e-3), rng.uniform(0.0, 0.5)])
+            return {'normal': 1 - odd, 'odd': odd}
+        likelihoods = {name: row() for name in names}
+        weights = [rng.uniform(0.01, 1) for _ in names]
+        prior = {name: w / sum(weights) for name, w in zip(names, weights)}
+        test = DiagnosticTest('probe', outcomes, likelihoods, 1.0, 1.0)
+        named = [n for n in names if n != 'other']
+        for outcome in outcomes:
+            posterior = bayesian_update(prior, test, outcome, open_world=('other',), open_world_prior=prior)
+            assert math.isclose(sum(posterior.values()), 1.0, rel_tol=1e-9)
+            closed = bayesian_update(prior, test, outcome)
+            marginal = sum(prior[n] * likelihoods[n][outcome] for n in named) / sum(prior[n] for n in named)
+            if marginal >= OPEN_WORLD_THRESHOLD:
+                # No re-open: the open-world rule changes nothing.
+                assert posterior == pytest.approx(closed)

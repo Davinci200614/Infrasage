@@ -168,6 +168,9 @@ class InvestigationRequest:
     # tests and evidence groups that already reported.
     excluded_tests: tuple[str, ...] = ()
     excluded_groups: tuple[str, ...] = ()
+    # The prior an open-world cause re-opens at. A resumed round passes the first
+    # round's prior, so splitting evidence across rounds never changes the posterior.
+    open_world_prior: Mapping[str, float] | None = None
 
     def __post_init__(self) -> None:
         if isinstance(self.maximum_duration_seconds, bool):
@@ -177,6 +180,10 @@ class InvestigationRequest:
             values = getattr(self, name)
             if not isinstance(values, tuple) or any(not isinstance(v, str) or not v for v in values):
                 raise ValueError(f'{name} must be a tuple of non-empty strings')
+        if self.open_world_prior is not None:
+            validate_distribution(self.open_world_prior, 'open-world prior')
+            if set(self.open_world_prior) != set(self.initial_beliefs):
+                raise ValueError('open-world prior must cover exactly the belief hypotheses')
 
 
 class InvestigationAdapter(Protocol):

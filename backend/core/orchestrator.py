@@ -201,6 +201,8 @@ def run_live_investigation(request: InvestigationRequest, adapter: Investigation
     config = stopping or StoppingConfig()
     state = _InvestigationState(request.initial_beliefs, [b.test for b in request.candidates],
                                 policy or DiagnosticPolicy('ratio'), config)
+    if request.open_world_prior is not None:
+        state.initial_beliefs = dict(request.open_world_prior)
     # Consumed by an earlier round: continue the diagnosis without repeating work.
     state.consumed.update(request.excluded_tests)
     state.groups.update(request.excluded_groups)

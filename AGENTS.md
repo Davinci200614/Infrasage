@@ -73,12 +73,26 @@ with a Docker Voting App lab adapter. The supported launcher is
     investigation store, and `redaction.py` credential masking.
   - `backend/` must not import from `scripts/`; shared launcher logic lives in
     `lab/investigation_service.py`.
-- `backend/agent/` uses those tools for bounded chat and offline commands.
-  The local Codex CLI option explains tool results from the same command router.
-  `backend/agent/evaluation.py` and `scripts/eval_agent.py` score the agent on
-  synthetic replay scenarios in `tests/agent_eval/fixtures/`.
+- `backend/agent/` uses those tools in a model-driven adaptive loop. The model
+  gets the goal and every tool, chooses the order, and after each
+  `run_investigation` reads the decision, the leaders, `failed_checks` and
+  `skipped_checks`, then accepts, refines or abstains. A refine calls
+  `run_investigation(resume_from=<id>, include_tests=[...])`. One message allows
+  at most 3 rounds, 24 probes and 120 seconds.
+  - `InvestigationRequest.excluded_tests` and `excluded_groups` keep a resumed
+    round on the stored posterior. A consumed probe or evidence group never
+    reports twice. The planner and the Bayesian engine stay the only decision
+    makers, and the model never computes a probability.
+  - The offline keyword router is the no-provider fallback only. The local Codex
+    CLI option explains tool results from that router.
+  - The chat reply carries `rounds`. The console posts to `POST /api/chat/runs`
+    and polls `GET /api/chat/runs/{id}`, and each finished run appends one line
+    to `experiments/data/agent/chat_runs.jsonl`.
+  - `backend/agent/evaluation.py` and `scripts/eval_agent.py` score the agent on
+    synthetic replay scenarios in `tests/agent_eval/fixtures/`.
 - `backend/main.py` serves the FastAPI routes and zero-build browser console
-  in `backend/api/`. The web interface exposes the read-only diagnostic tools.
+  in `backend/api/`. The web interface exposes the read-only diagnostic tools,
+  the investigation timeline and the live chat run timeline.
 - `backend/daemon/` is the read-only V2 watchdog. It verifies manifest
   ownership, watches owned containers and network detaches through filtered
   Docker events plus a fallback poll, and calls `run_investigation`. It never
@@ -240,7 +254,7 @@ git diff --check
 ```
 
 Both pytest invocations must collect the same suite and pass. The prototype
-suite includes 755 tests (including the twin). The Core search must return zero matches
+suite includes 777 tests (including the twin). The Core search must return zero matches
 (`rg` exit status 1). Catalogue validation and the whitespace check must pass.
 When generating a model, validate it with
 `python3 scripts/validate_catalogues.py --probabilities PATH`.

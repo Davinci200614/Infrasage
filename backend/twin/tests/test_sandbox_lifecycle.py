@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import subprocess
 
 import pytest
+import requests
 import yaml
 
 from backend.twin import sandbox
@@ -17,6 +19,7 @@ class FakeDocker:
         self.projects: set[str] = set()
         self.left = {"containers": [], "volumes": [], "networks": []}
         self.timeout: str | None = None
+        self.vote_row = "a"
 
     def run(self, *args: str, timeout: float = 30):
         self.calls.append(args)
@@ -33,8 +36,15 @@ class FakeDocker:
             elif "down" in args:
                 self.projects.discard(project)
             return self._done("")
+        if args[0] == "ps" and "-aq" in args and any("com.docker.compose.service=" in a for a in args):
+            service = next(a.rsplit("=", 1)[-1] for a in args if "com.docker.compose.service=" in a)
+            return self._done(f"cid-{service}\n")
         if args[0] == "ps" and "-aq" in args:
             return self._done("\n".join(self.left["containers"]))
+        if args[0] == "inspect" and "-f" in args and "Ports" in args[-2]:
+            return self._done(json.dumps({"80/tcp": [{"HostIp": "127.0.0.1", "HostPort": "32777"}]}))
+        if args[0] == "exec" and "psql" in args:
+            return self._done(self.vote_row + "\n")
         if args[0] == "volume" and "ls" in args:
             return self._done("\n".join(self.left["volumes"]))
         if args[0] == "network" and "ls" in args:
@@ -104,3 +114,34 @@ def test_residue_is_queried_by_project_label(env):
 def test_path_must_belong_to_the_project(tmp_path):
     with pytest.raises(sandbox.SandboxError, match="does not belong"):
         sandbox.Sandbox("infrasage-sbx-abc123", tmp_path / "other/compose.yaml")
+
+
+def test_warm_up_posts_a_vote_and_confirms_the_row(env, monkeypatch):
+    fake, box = env
+    sent = {}
+
+    def post(url, **kwargs):
+        sent["url"], sent["cookies"] = url, kwargs["cookies"]
+        return type("Response", (), {"status_code": 200})()
+
+    monkeypatch.setattr(sandbox.requests, "post", post)
+    assert box.warm_up(timeout=1) is True
+    assert sent["url"] == "http://127.0.0.1:32777/"
+    assert sent["cookies"]["voter_id"].startswith("sandbox-")
+    assert any(call[0] == "exec" and "psql" in call for call in fake.calls)
+
+
+def test_warm_up_fails_when_the_vote_never_lands(env, monkeypatch):
+    fake, box = env
+    fake.vote_row = ""
+    monkeypatch.setattr(sandbox.requests, "post",
+                        lambda *args, **kwargs: type("Response", (), {"status_code": 200})())
+    assert box.warm_up(timeout=0.01) is False
+
+
+def test_warm_up_fails_when_the_post_fails(env, monkeypatch):
+    _, box = env
+    def post(*args, **kwargs):
+        raise requests.ConnectionError("refused")
+    monkeypatch.setattr(sandbox.requests, "post", post)
+    assert box.warm_up(timeout=0.01) is False

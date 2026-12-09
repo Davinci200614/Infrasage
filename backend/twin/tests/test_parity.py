@@ -46,6 +46,15 @@ def test_reports_a_probe_that_one_side_did_not_run():
     assert report.differences[0].real is None
 
 
+def test_common_only_ignores_a_probe_that_one_side_did_not_run():
+    real = _result("healthy", ("redis_runtime_state", "completed", "running"))
+    sandbox = _result("healthy", ("redis_runtime_state", "completed", "running"),
+                      ("worker_redis_connectivity", "completed", "connected"))
+    assert not parity.compare(real, sandbox).equal
+    report = parity.compare(real, sandbox, common_only=True)
+    assert report.equal and report.compared == 1
+
+
 def test_probe_investigates_both_targets(monkeypatch):
     calls = []
 

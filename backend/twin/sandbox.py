@@ -8,13 +8,16 @@ a time is the caller's rule; this module only builds and writes the file.
 
 from __future__ import annotations
 
+import json
 import re
 import subprocess
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+import requests
 import yaml
 
 from backend.twin import ROOT, catalogues, docker
@@ -221,6 +224,33 @@ def existing_projects() -> set[str]:
     return _projects("ps", "-a") | _projects("network", "ls")
 
 
+def _container_id(project: str, service: str) -> str:
+    proc = docker.run("ps", "-aq", "--filter", f"label=com.docker.compose.project={project}",
+                      "--filter", f"label=com.docker.compose.service={service}")
+    ids = proc.stdout.split()
+    if proc.returncode or len(ids) != 1:
+        raise SandboxError(f"expected one {project}/{service} container, found {ids or 'none'}")
+    return ids[0]
+
+
+def _vote_url(project: str) -> str:
+    """The loopback URL the sandbox published for the vote frontend."""
+    cid = _container_id(project, "vote")
+    proc = docker.run("inspect", "-f", "{{json .NetworkSettings.Ports}}", cid)
+    if proc.returncode:
+        raise SandboxError(f"cannot inspect {project}/vote ports: {proc.stderr.strip()}")
+    try:
+        ports = json.loads(proc.stdout)
+    except json.JSONDecodeError as error:
+        raise SandboxError(f"invalid port data for {project}/vote") from error
+    loopback = [binding for binding in (ports.get("80/tcp") or [])
+                if binding.get("HostIp") == "127.0.0.1"
+                and str(binding.get("HostPort", "")).isdigit()]
+    if len(loopback) != 1:
+        raise SandboxError(f"{project}/vote has no single loopback port")
+    return f"http://127.0.0.1:{loopback[0]['HostPort']}/"
+
+
 @dataclass(frozen=True)
 class Sandbox:
     project: str
@@ -262,6 +292,31 @@ class Sandbox:
         left = self.residue()
         if any(left.values()):
             raise SandboxError(f"residue after teardown: {left}")
+
+    def warm_up(self, timeout: float = 15.0) -> bool:
+        """Submit one vote and confirm its row reaches the database.
+
+        A fresh worker survives a Redis stop. A warm worker exits, as the real
+        lab's does, so every fault run needs one vote first (T1 finding).
+        """
+        url = _vote_url(self.project)
+        voter = f"sandbox-{uuid4().hex}"
+        try:
+            response = requests.post(url, data={"vote": "a"}, cookies={"voter_id": voter}, timeout=5)
+        except requests.RequestException:
+            return False
+        if response.status_code >= 400:
+            return False
+        db = _container_id(self.project, "db")
+        deadline = time.monotonic() + timeout
+        sql = f"select vote from votes where id = '{voter}'"
+        while time.monotonic() < deadline:
+            row = docker.run("exec", db, "psql", "-U", "postgres", "-d", "postgres", "-tAc", sql,
+                             timeout=10)
+            if row.returncode == 0 and row.stdout.strip() == "a":
+                return True
+            time.sleep(0.25)
+        return False
 
     def residue(self) -> dict[str, list[str]]:
         """What this project still owns. All lists empty means a clean teardown."""

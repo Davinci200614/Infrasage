@@ -37,10 +37,12 @@ def _outcomes(result: InvestigationResult) -> dict[str, tuple[str, str]]:
     return {test.test_id: (test.execution_status, test.outcome) for test in result.tests}
 
 
-def compare(real: InvestigationResult, sandbox: InvestigationResult) -> ParityReport:
+def compare(real: InvestigationResult, sandbox: InvestigationResult,
+            *, common_only: bool = False) -> ParityReport:
     real_outcomes = _outcomes(real)
     sandbox_outcomes = _outcomes(sandbox)
-    test_ids = sorted(set(real_outcomes) | set(sandbox_outcomes))
+    test_ids = sorted(set(real_outcomes) & set(sandbox_outcomes) if common_only
+                      else set(real_outcomes) | set(sandbox_outcomes))
     differences = tuple(
         Difference(test_id, real_outcomes.get(test_id), sandbox_outcomes.get(test_id))
         for test_id in test_ids

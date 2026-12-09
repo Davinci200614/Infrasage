@@ -131,6 +131,12 @@ with a Docker Voting App lab adapter. The supported launcher is
   random host port. Environment values come only from the declared
   `lab/compose.yaml`. A running key that is neither declared nor an image
   default fails closed.
+- T2 confirmation sandbox: `backend/twin/confirmation.py` takes an abstained
+  result, reproduces each top suspect in its own fresh T1 sandbox, and compares
+  the probe pattern with the real one. The evidence is labelled and never
+  enters the likelihood update. A suspect with no catalogued fault is reported,
+  not guessed. `scripts/confirm_sandbox.py` runs it and requires
+  `--allow-fault-injection`.
 - The twin reaches diagnosis only through `backend/api/investigate.py`
   (`investigate(LabTarget, energy_client=None, *, exhaustive=False)`). That
   bridge resolves the five services by Compose labels and runs the same
@@ -265,7 +271,7 @@ git diff --check
 ```
 
 Both pytest invocations must collect the same suite and pass. The prototype
-suite includes 822 tests (including the twin). The Core search must return zero matches
+suite includes 836 tests (including the twin). The Core search must return zero matches
 (`rg` exit status 1). Catalogue validation and the whitespace check must pass.
 When generating a model, validate it with
 `python3 scripts/validate_catalogues.py --probabilities PATH`.

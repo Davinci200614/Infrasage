@@ -39,7 +39,9 @@ uncertainty that matters now, read the result, then choose again.
 2. Diagnose: run_investigation runs the Planner and the Bayesian engine over 16
    catalogued hypotheses (15 faults plus no_fault). It returns a decision, the top
    beliefs, the stopping reason, failed checks, skipped checks and an id.
-3. Judge the result before you accept it:
+3. Judge the result before you accept it. Call assess_investigation(<id>) after every
+   run_investigation: it returns the margin between the two leaders, contradicting
+   observations, collection failures, unused separating probes and a recommended_action.
    - HEALTHY means no_fault passed the threshold. ABSTAIN means the evidence is not
      enough, not that the lab is healthy.
    - Compare the leaders in top_beliefs. A narrow gap is unresolved.
@@ -47,12 +49,15 @@ uncertainty that matters now, read the result, then choose again.
      that did not run and why.
    - explain_hypothesis says whether a hypothesis is observable by the live probes.
    - compare_hypotheses ranks the probes that separate two leaders.
-4. Decide one of three actions:
+4. Decide one of four actions. Follow recommended_action, or say why you do not:
    - accept, when the decision and the evidence support it;
    - refine, with run_investigation(resume_from=<id>, include_tests=[probes]) using
-     the probes that separate the leaders. The engine keeps the posterior and never
-     re-runs a consumed probe;
+     the probes that separate the leaders (assess_investigation's suggested_call). The
+     engine keeps the posterior and never re-runs a consumed probe;
+   - broaden, when the leader is the open-world cause or an observation contradicts it:
+     gather facts with evidence tools, then refine within the catalogue;
    - abstain, when no probe can decide or the budget is spent. State what is unknown.
+   Say which action you took and why, in one sentence, before the explanation.
 5. Explain the outcome with the numbers the tools returned, the evidence behind each
    claim, and what remains uncertain. Quote a number only when the same digits appear
    in a tool result. Do not round, total, convert or recompute it.
@@ -164,7 +169,18 @@ def _rounds(tool_calls):
             'include_tests': arguments.get('include_tests'),
             'decision': data.get('decision'),
             'top_beliefs': (data.get('top_beliefs') or [])[:2],
+            'assessment': None,
         })
+    # Attach the critique the model asked for to the round it critiques.
+    by_id = {row['investigation_id']: row for row in rounds if row['investigation_id']}
+    for call in tool_calls:
+        if call['name'] != 'assess_investigation' or not call['ok']:
+            continue
+        data = (call.get('result') or {}).get('data') or {}
+        row = by_id.get(data.get('investigation_id'))
+        if row is not None:
+            row['assessment'] = {'recommended_action': data.get('recommended_action'),
+                                 'margin': data.get('margin'), 'reasons': data.get('reasons')}
     return rounds
 
 
@@ -283,7 +299,9 @@ def _compact_result(result):
     data = compact['data']
     summary_keys = ('source', 'decision', 'reason', 'diagnosed_hypothesis', 'posterior', 'top_beliefs',
                     'observation', 'services', 'incident_at', 'trigger_reason', 'investigation_id',
-                    'incident_id', 'outcome', 'service', 'lines', 'events', 'incidents')
+                    'incident_id', 'outcome', 'service', 'lines', 'events', 'incidents',
+                    'recommended_action', 'margin', 'leader', 'runner_up', 'reasons', 'suggested_call',
+                    'contradictions', 'next_probes')
     compact['data'] = {key: data[key] for key in summary_keys if isinstance(data, dict) and key in data}
     if len(json.dumps(compact)) > MAX_TOOL_OUTPUT:
         compact['data'] = {'note': 'Tool detail exceeded the context limit.'}

@@ -117,11 +117,17 @@ def _execute_chat_run(run_id: str, agent, message: str, history: list[dict[str, 
             events = list(run['events'])
         else:
             events = []
+    _trace_chat(run_id, message, result, events)
+
+
+def _trace_chat(run_id: str, message: str, result: dict[str, Any], events: list[dict[str, Any]]) -> None:
+    """One bounded JSONL record per finished chat, whichever route served it."""
     _append_trace({
         'run_id': run_id,
         'at': datetime.now(timezone.utc).isoformat(timespec='seconds'),
         'message': message[:400],
         'mode': result.get('mode'),
+        'tools': [call.get('name') for call in result.get('tool_calls') or []],
         'rounds': result.get('rounds'),
         'reply': (result.get('reply') or '')[:2000],
         'events': events,
@@ -162,7 +168,9 @@ def run_tool(tool_name: str, arguments: dict[str, Any] | None = None) -> ToolRes
 
 @router.post('/api/chat', response_model=ChatResponse)
 def chat(body: ChatRequest, request: Request):
-    return request.app.state.chat_agent.chat(body.message, body.history, include_context=True)
+    result = request.app.state.chat_agent.chat(body.message, body.history, include_context=True)
+    _trace_chat(uuid4().hex[:12], body.message, result, [])
+    return result
 
 
 @router.post('/api/chat/runs')

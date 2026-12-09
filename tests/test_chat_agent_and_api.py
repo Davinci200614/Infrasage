@@ -21,6 +21,14 @@ from backend.tools import TOOL_REGISTRY
 from backend.tools.schemas import ToolResult
 
 
+@pytest.fixture(autouse=True)
+def isolated_agent_trace(tmp_path, monkeypatch):
+    """No test may append to the real experiments/data/agent trace."""
+    trace = tmp_path / 'agent' / 'chat_runs.jsonl'
+    monkeypatch.setattr('backend.api.routes.AGENT_TRACE', trace)
+    return trace
+
+
 def tool_message(*calls):
     return {'role': 'assistant', 'content': None, 'reasoning_content': 'private provider field',
             'tool_calls': [{'id': call_id, 'type': 'function',
@@ -489,6 +497,35 @@ def test_chat_endpoint_and_validation(api):
     assert client.post('/api/chat', json={'message': '  '}).status_code == 422
     assert client.post('/api/tools/restart_worker', json={}).status_code == 404
     execute.assert_called_once_with('list_services', {})
+
+
+def test_synchronous_chat_writes_one_trace_record(api, isolated_agent_trace):
+    client, _ = api
+    assert client.post('/api/chat', json={'message': 'status'}).status_code == 200
+    records = [json.loads(line) for line in isolated_agent_trace.read_text().splitlines()]
+    assert len(records) == 1
+    assert records[0]['message'] == 'status' and records[0]['tools'] == ['list_services']
+    assert records[0]['mode'] == 'offline_fallback' and len(records[0]['run_id']) == 12
+
+
+def test_a_round_carries_the_assessment_the_agent_asked_for(monkeypatch):
+    provider, requests = mocked_client(
+        tool_message(('a', 'run_investigation', {})),
+        tool_message(('b', 'assess_investigation', {'investigation_id': 'abc123def456'})),
+        reply('Refining is needed; the two leaders are close.'))
+    assessment = {'investigation_id': 'abc123def456', 'recommended_action': 'refine', 'margin': 0.05,
+                  'reasons': ['close leaders']}
+    monkeypatch.setattr('backend.agent.chat_agent.dispatch', Mock(side_effect=[
+        ToolResult(tool='run_investigation', ok=True,
+                   data={'investigation_id': 'abc123def456', 'decision': 'ABSTAIN'}),
+        ToolResult(tool='assess_investigation', ok=True, data=assessment)]))
+    with provider:
+        result = ChatAgent(LLMConfig(), client=provider).chat('Find the cause.')
+    assert result['rounds'] == [{
+        'ok': True, 'investigation_id': 'abc123def456', 'resumed_from': None, 'include_tests': None,
+        'decision': 'ABSTAIN', 'top_beliefs': [],
+        'assessment': {'recommended_action': 'refine', 'margin': 0.05, 'reasons': ['close leaders']}}]
+    assert 'assess_investigation' in requests[0]['messages'][0]['content']
 
 
 def test_fourth_live_investigation_in_one_message_is_refused_without_touching_the_lab(monkeypatch):

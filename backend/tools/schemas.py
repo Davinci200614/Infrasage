@@ -1,21 +1,32 @@
 """Pydantic argument schemas and OpenAI/Ollama function-tool export."""
+from pathlib import Path
 from typing import Any, Literal
 
+import yaml
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, model_validator
 
-from lab.voting_app_probes import EXTENDED_PROBES
+from lab.voting_app_probes import LIVE_PROBES
 
-# Must agree with the lab adapter: the four original probes plus every extended probe.
-PROBE_SERVICES: dict[str, str] = {
-    'redis_runtime_state': 'redis',
-    'redis_service_health': 'redis',
-    'worker_runtime_state': 'worker',
-    'worker_redis_connectivity': 'worker',
-    **{test_id: spec.service for test_id, spec in EXTENDED_PROBES.items()},
-}
+ROOT = Path(__file__).resolve().parents[2]
+PROBE_SERVICES: dict[str, str] = dict(LIVE_PROBES)
+
+
+def _declared_services() -> tuple[str, ...]:
+    """The services the declared lab compose defines, so no list is duplicated here."""
+    try:
+        data = yaml.safe_load((ROOT / 'lab/compose.yaml').read_text(encoding='utf-8')) or {}
+    except (OSError, yaml.YAMLError) as error:
+        raise RuntimeError('lab/compose.yaml is required for the tool schemas') from error
+    services = data.get('services') if isinstance(data, dict) else None
+    if not isinstance(services, dict) or not services:
+        raise RuntimeError('lab/compose.yaml declares no services')
+    return tuple(sorted(services))
+
+
+SERVICE_NAMES = _declared_services()
 ProbeName = Literal[tuple(PROBE_SERVICES)]
-TargetService = Literal['db', 'redis', 'result', 'vote', 'worker']
-ServiceName = Literal['db', 'redis', 'result', 'vote', 'worker']
+ServiceName = Literal[tuple(SERVICE_NAMES)]
+TargetService = ServiceName
 StreamName = Literal['both', 'stdout', 'stderr']
 PolicyName = Literal['ratio', 'information_gain', 'weighted', 'fixed']
 IDENTIFIER = r'^[a-z][a-z0-9_]*$'

@@ -62,6 +62,9 @@ with a Docker Voting App lab adapter. The supported launcher is
 
 - `backend/tools/` exposes 14 read-only, Pydantic-validated LLM tools;
   `registry.dispatch()` returns failures as data with `warnings`.
+  `backend/tools/schemas.py` derives service names from `lab/compose.yaml` and
+  probe names from `lab.voting_app_probes.LIVE_PROBES`. Do not add a second
+  list.
   - The evidence layer (`evidence.py`: `list_services`, `inspect_service`,
     `get_logs`, `get_recent_events`, `test_connectivity`, `explain_path`,
     `get_config_diff`) returns bounded, redacted facts. It never feeds likelihood
@@ -273,7 +276,7 @@ git diff --check
 ```
 
 Both pytest invocations must collect the same suite and pass. The prototype
-suite includes 847 tests (including the twin). The Core search must return zero matches
+suite includes 848 tests (including the twin). The Core search must return zero matches
 (`rg` exit status 1). Catalogue validation and the whitespace check must pass.
 When generating a model, validate it with
 `python3 scripts/validate_catalogues.py --probabilities PATH`.

@@ -4,6 +4,8 @@ import json
 from unittest.mock import MagicMock, Mock
 
 import pytest
+import yaml
+from pydantic import ValidationError
 
 from backend.core.models import Decision
 from backend.daemon.incidents import append_incident
@@ -16,6 +18,18 @@ from lab import voting_app_diagnostics as diagnostics_module
 from tests.test_live_investigation import (
     EXTENDED_ARGS, HELPER, PING, RID, RUNTIME, TCP, WID, WORKER, extended_raw, raw_result,
 )
+
+def test_schemas_derive_names_from_the_adapter_and_the_declared_compose():
+    from backend.tools import schemas
+    from lab.voting_app_probes import LIVE_PROBES
+    declared = yaml.safe_load((schemas.ROOT / 'lab/compose.yaml').read_text(encoding='utf-8'))
+    assert schemas.PROBE_SERVICES == LIVE_PROBES
+    assert set(schemas.SERVICE_NAMES) == set(declared['services'])
+    for service in schemas.SERVICE_NAMES:
+        schemas.InspectServiceArgs(service=service)
+    with pytest.raises(ValidationError):
+        schemas.InspectServiceArgs(service='not-a-service')
+
 
 PROBE_ARGS = ['--redis-id', RID, '--worker-id', WID, '--redis-host', 'redis',
               '--redis-port', '6379', '--helper-image', HELPER, *EXTENDED_ARGS]

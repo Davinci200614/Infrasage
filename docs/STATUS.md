@@ -1,5 +1,13 @@
 # Integration status — 2026-12-09
 
+**Agent names from the adapter — 2026-12-09 (done):**
+`backend/tools/schemas.py` derives the five service names from
+`lab/compose.yaml` and the 17 probe names from
+`lab.voting_app_probes.LIVE_PROBES`. The console builds its service list from
+the `/api/status` response instead of a fixed array. No second list remains in
+the validation path. The prompt keeps the Voting App pipeline description; it
+is context, not validation.
+
 **Twin runs as agent scenarios — 2026-12-09 (done):**
 `backend/agent/evaluation.scenario_from_run` turns a frozen twin run into a
 replay scenario with the recorded decision, posterior, probes, failed checks and

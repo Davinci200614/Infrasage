@@ -339,6 +339,20 @@ EXTENDED_PROBES: dict[str, ProbeSpec] = {
 }
 
 
+# Probes the adapter binds outside ``EXTENDED_PROBES``.
+LEGACY_PROBES: dict[str, str] = {
+    'redis_runtime_state': 'redis',
+    'worker_runtime_state': 'worker',
+    'redis_service_health': 'redis',
+    'worker_redis_connectivity': 'worker',
+}
+# The one live probe list the tool schemas and the adapter share.
+LIVE_PROBES: dict[str, str] = {
+    **LEGACY_PROBES,
+    **{test_id: spec.service for test_id, spec in EXTENDED_PROBES.items()},
+}
+
+
 def execute_probe(test_id: str, collector: DockerCollector, context: ProbeContext,
                   deadline_at: float) -> dict[str, Any]:
     """Run one extended probe once; failures are returned as data, never raised."""

@@ -580,7 +580,6 @@
 
   <script>
     const byId = id => document.getElementById(id);
-    const serviceNames = ['vote', 'result', 'worker', 'redis', 'db'];
     const STORE_KEY = 'infrasage.chats.v1';
     const MAX_CHATS = 30;
     let chats = loadChats();
@@ -760,17 +759,18 @@
     }
     function labView() {
       const services = lab.services || {};
-      const known = serviceNames.filter(name => services[name]);
-      const running = serviceNames.filter(name => {
+      const names = Object.keys(services);
+      const known = names.filter(name => services[name]);
+      const running = names.filter(name => {
         const info = services[name];
         return info && info.status === 'running' && info.health !== 'unhealthy';
       });
-      const down = serviceNames.filter(name => {
+      const down = names.filter(name => {
         const info = services[name];
         return info && ['exited', 'dead', 'stopped', 'removing'].includes(info.status);
       });
       const verdict = lab.verdict;
-      const base = { running: running.length, total: serviceNames.length, down, verdict };
+      const base = { running: running.length, total: names.length, down, verdict };
       if (lab.statusError && /manifest/i.test(lab.statusError)) return { ...base, kind: 'missing' };
       if (lab.statusError) return { ...base, kind: 'error', error: lab.statusError };
       if (!known.length) return { ...base, kind: 'checking' };
@@ -778,7 +778,7 @@
       if (verdict && verdict.decision === 'DIAGNOSED') return { ...base, kind: 'fault' };
       if (verdict && verdict.decision === 'HEALTHY') return { ...base, kind: 'healthy' };
       if (verdict && verdict.decision === 'ABSTAIN') return { ...base, kind: 'abstain' };
-      if (running.length === serviceNames.length) return { ...base, kind: 'healthy' };
+      if (running.length === names.length) return { ...base, kind: 'healthy' };
       return { ...base, kind: 'unknown' };
     }
     function verdictValue(verdict) {
@@ -1133,7 +1133,7 @@
       return ['warn', state];
     }
     function renderServices(services) {
-      byId('services').replaceChildren(...serviceNames.map(name => {
+      byId('services').replaceChildren(...Object.keys(services).map(name => {
         const [tone, state] = serviceTone(services[name]);
         const item = element('li', 'service');
         const dot = element('span', 'dot' + (tone ? ' ' + tone : '')); dot.setAttribute('aria-hidden', 'true');

@@ -9,13 +9,15 @@ caller's rule; this module only builds and writes the file.
 from __future__ import annotations
 
 import re
+import subprocess
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
 import yaml
 
-from backend.twin import ROOT
+from backend.twin import ROOT, catalogues, docker
 from backend.twin.topology import Network, Service, Topology
 
 DECLARED_COMPOSE = ROOT / "lab/compose.yaml"
@@ -23,6 +25,8 @@ SANDBOX_ROOT = ROOT / "experiments/data/sandboxes"
 DEFAULT_MEMORY = "256m"
 DEFAULT_CPUS = 0.5
 SANDBOX_ID = re.compile(r"^[a-z0-9]{4,32}$")
+SANDBOX_LABEL = "label=org.infrasage.twin=sandbox"
+TIMEOUTS = catalogues.load("workloads")["timeouts_seconds"]
 
 
 class SandboxError(RuntimeError):
@@ -194,3 +198,78 @@ def write_sandbox(topology: Topology, sandbox_id: str | None = None,
     path = directory / "compose.yaml"
     path.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
     return project, path
+
+
+def _check(proc: subprocess.CompletedProcess, action: str) -> subprocess.CompletedProcess:
+    if proc.returncode:
+        raise SandboxError(f"{action} failed ({proc.returncode}): {(proc.stderr or proc.stdout).strip()}")
+    return proc
+
+
+def _projects(*args: str) -> set[str]:
+    proc = docker.run(*args, "--filter", SANDBOX_LABEL, "--format",
+                      '{{.Label "com.docker.compose.project"}}')
+    if proc.returncode:
+        raise SandboxError(f"cannot list sandbox projects: {proc.stderr.strip()}")
+    return set(proc.stdout.split())
+
+
+def existing_projects() -> set[str]:
+    """Sandbox projects that still own a container or a network."""
+    return _projects("ps", "-a") | _projects("network", "ls")
+
+
+@dataclass(frozen=True)
+class Sandbox:
+    project: str
+    compose_path: Path
+
+    def __post_init__(self) -> None:
+        if self.compose_path.parent.name != self.project:
+            raise SandboxError(f"{self.compose_path} does not belong to {self.project}")
+
+    @classmethod
+    def create(cls, topology: Topology, sandbox_id: str | None = None,
+               root: str | Path = SANDBOX_ROOT, **kwargs: Any) -> "Sandbox":
+        project, path = write_sandbox(topology, sandbox_id, root, **kwargs)
+        return cls(project, path)
+
+    @property
+    def compose_args(self) -> tuple[str, ...]:
+        return ("compose", "-p", self.project, "-f", str(self.compose_path))
+
+    def up(self) -> None:
+        """Start one sandbox. Refuse when another one still owns resources."""
+        others = existing_projects() - {self.project}
+        if others:
+            raise SandboxError(f"another sandbox exists: {', '.join(sorted(others))}")
+        try:
+            _check(docker.run(*self.compose_args, "up", "-d", "--wait",
+                              timeout=TIMEOUTS["stack_up"]), "compose up")
+        except (SandboxError, subprocess.TimeoutExpired) as error:
+            try:
+                self.down()
+            except SandboxError as teardown:
+                raise SandboxError(f"start failed: {error}; teardown failed: {teardown}") from error
+            raise SandboxError(f"start failed: {error}") from error
+
+    def down(self) -> None:
+        """Remove the project with its volumes, then refuse a dirty residue."""
+        _check(docker.run(*self.compose_args, "down", "-v", "--remove-orphans",
+                          timeout=TIMEOUTS["teardown"]), "compose down")
+        left = self.residue()
+        if any(left.values()):
+            raise SandboxError(f"residue after teardown: {left}")
+
+    def residue(self) -> dict[str, list[str]]:
+        """What this project still owns. All lists empty means a clean teardown."""
+        label = f"label=com.docker.compose.project={self.project}"
+        queries = {
+            "containers": ("ps", "-aq", "--filter", label),
+            "volumes": ("volume", "ls", "-q", "--filter", label),
+            "networks": ("network", "ls", "-q", "--filter", label),
+        }
+        found: dict[str, list[str]] = {}
+        for kind, args in queries.items():
+            found[kind] = docker.run(*args, timeout=30).stdout.split()
+        return found

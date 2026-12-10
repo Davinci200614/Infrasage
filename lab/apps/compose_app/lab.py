@@ -225,11 +225,19 @@ class ComposeLab:
             for role in topology.networks.get(service, ()):
                 if role in targets.networks and not _attached(container, targets.networks[role]):
                     targets.networks[role].connect(container, aliases=[service])
+        restarted = set()
         for service in reversed(topology.pipeline()):  # dependencies first
             container = targets.containers[service]
             container.reload()
             if container.status != 'running':
                 container.start()
+                restarted.add(service)
+        # A client that keeps one connection open (many do) never recovers on its own when a
+        # dependency restarts; restart running dependents, as Compose's depends_on restart would.
+        for service in reversed(topology.pipeline()):
+            if service not in restarted and topology.upstream(service) & restarted:
+                targets.containers[service].restart(timeout=10)
+                restarted.add(service)
         _compose(manifest['project'], manifest['files'], 'up', '-d', '--wait', '--wait-timeout', '180', timeout=400)
         self._refresh_ports()
         return self.status()

@@ -226,3 +226,28 @@ def test_ownership_token_and_adopted_projects_refuse_faults(tmp_path, monkeypatc
     containers['db'].labels['com.docker.compose.project'] = 'someone-else'
     with pytest.raises(compose_lab.OwnershipError, match='not owned'):
         lab.inject('stop', 'db', allow_fault_injection=True)
+
+
+def test_restore_starts_what_stopped_and_restarts_its_running_dependents(tmp_path, monkeypatch, topology):
+    monkeypatch.setattr(compose_lab, 'STATE_ROOT', tmp_path)
+    monkeypatch.setattr(compose_lab, '_compose', lambda *args, **kwargs: None)
+    containers = make_targets(topology, 'db_stopped').containers
+    calls = []
+    for service, container in containers.items():
+        container.start = lambda s=service: calls.append(('start', s))
+        container.restart = lambda timeout=None, s=service: calls.append(('restart', s))
+    client = MagicMock()
+    client.containers.get.side_effect = lambda identifier: next(c for c in containers.values() if c.id == identifier)
+    client.networks.get.side_effect = lambda identifier: SimpleNamespace(
+        id=identifier, attrs={'Labels': {'com.docker.compose.project': 'infrasage-c-shop'}})
+    lab = compose_lab.ComposeLab(client, 'shop')
+    lab.dir.mkdir(parents=True)
+    (lab.dir / 'manifest.json').write_text(json.dumps({
+        'project': 'infrasage-c-shop', 'files': ['x'], 'owned': True, 'token': 'tok',
+        'containers': {s: c.id for s, c in containers.items()},
+        'networks': {r: n.id for r, n in NETWORKS.items()}, 'ports': {}, 'port_keys': {},
+        'topology': topology.to_json()}))
+    lab.restore()
+    # db was stopped: start it, then restart api, web and worker (they depend on it); cache is untouched.
+    assert calls[0] == ('start', 'db')
+    assert {c for c in calls[1:]} == {('restart', 'api'), ('restart', 'web'), ('restart', 'worker')}

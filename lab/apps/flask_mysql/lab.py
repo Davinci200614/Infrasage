@@ -137,11 +137,16 @@ class FlaskMysqlLab:
         attached = backend.attrs.get('NetworkSettings', {}).get('Networks') or {}
         if not any(net.get('NetworkID') == targets.networks['backnet'].id for net in attached.values()):
             targets.networks['backnet'].connect(backend, aliases=['backend'])
+        db_restarted = False
         for service in ('db', 'backend', 'proxy'):  # dependency order
             container = targets.containers[service]
             container.reload()
             if container.status != 'running':
                 container.start()
+                db_restarted = db_restarted or service == 'db'
+            elif service == 'backend' and db_restarted:
+                # The sample keeps one MySQL connection from its first request and never reconnects.
+                container.restart(timeout=10)
         _compose('up', '-d', '--wait', '--wait-timeout', '120', timeout=300)
         self._record_ports()  # a restarted container may publish a new random port
         return self.status()

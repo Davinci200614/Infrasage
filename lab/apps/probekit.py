@@ -16,7 +16,7 @@ import requests
 
 HTTP_TIMEOUT = 3.0
 TCP_TIMEOUT = 2.0
-TCP_DEADLINE = 8.0
+TCP_DEADLINE = 15.0  # helper start-up through a busy Docker daemon can take seconds
 # The TCP helper's socket outcomes, mapped to the generic catalogue outcomes.
 TCP_OUTCOMES = {'connected': 'connected', 'refused': 'refused', 'timeout': 'timeout',
                 'dns_error': 'dns_error', 'network_unreachable': 'unreachable'}

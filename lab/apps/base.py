@@ -29,7 +29,7 @@ from backend.optimization.planner import DiagnosticPolicy
 from lab.apps.probekit import Probe, ProbeUnavailable, Targets
 
 NULL_HYPOTHESES = ('no_fault',)
-PROBE_TIMEOUT = 10.0
+PROBE_TIMEOUT = 20.0
 
 
 class LabApp:

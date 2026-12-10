@@ -3,9 +3,10 @@ from typing import Any
 
 from backend.daemon.incidents import INCIDENTS_PATH, read_incidents
 from backend.tools.lab_access import APP
+from lab.apps.registry import DEFAULT as DEFAULT_APP
 from backend.tools.schemas import GetIncidentArgs, ListIncidentsArgs
 
-LEGACY_APPLICATION = 'voting-app'  # incidents recorded before they named their application
+LEGACY_APPLICATION = DEFAULT_APP  # incidents recorded before they named their application
 
 
 def _records() -> list[dict[str, Any]]:

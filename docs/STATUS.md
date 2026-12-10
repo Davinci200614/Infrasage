@@ -2,6 +2,53 @@
 
 Open work and the next step live in `docs/INTEGRATION_GAPS.md`.
 
+**Any application — 2026-12-10 (measured live):**
+
+- App registry (`INFRASAGE_APP`, `./infrasage.sh --app NAME serve|watch`): live chats with
+  an LLM on all three apps. flask-mysql healthy: HEALTHY 0.999 after the agent's check;
+  flask-mysql db frozen: DIAGNOSED `db_process_frozen` 0.996 via the check; Compose
+  project healthy: HEALTHY 0.995.
+- Generic Compose adapter on the flask-mysql compose file (`infrasage-c-flaskgen`, 11
+  generated hypotheses, 15 probes): exhaustive runs diagnosed db, backend and proxy
+  stopped, db frozen and backend detached (0.995-0.9999); the adaptive round got 4/5
+  and the agent check caught the frozen db (0.979). Healthy: HEALTHY 0.90, 0.997 checked.
+- Watchdog `--agent` on the Compose project: db stop -> incident DIAGNOSED `db_stopped`,
+  agent answer stored (13.4 s, 7 steps).
+- flask-mysql calibration: 24/24 valid runs (12 calibration, 12 held out), every
+  exhaustive verdict correct.
+- Findings: the vendored sample keeps one MySQL connection, so after a db restart, freeze
+  or network cut it fails until the backend restarts; restore now restarts clients and
+  verifies the app serves. Under load the TCP helper's Docker calls can time out; such
+  probes are reported unavailable, never as evidence.
+
+**Sandbox campaign with the agent check — 2026-12-10, 24 evaluation runs (seeds 401-407), all valid:**
+
+| Fault | Engine | After the agent's HEALTHY check |
+| --- | --- | --- |
+| worker stopped ×4 | 4 correct | 4 correct |
+| redis network unreachable ×4 | 4 correct | 4 correct |
+| postgres unavailable ×4 | 2 correct, 2 abstain | unchanged |
+| redis stopped ×4 | 1 correct, 3 abstain | unchanged |
+| unknown cause ×4 | 4 false HEALTHY | 4 ABSTAIN (no false all-clear) |
+| latent wrong endpoint ×4 | 4 false HEALTHY | 2 ABSTAIN, 2 still HEALTHY |
+
+The check removed 6 of 8 false HEALTHY verdicts and changed no correct one.
+
+**Blocked by permissions (run these yourself; they write only under `experiments/data/`):**
+
+```sh
+D=experiments/data/apps/flask_mysql
+python3 -m backend.diagnosis.probability_estimator --input $D/calibration \
+  --catalogues backend/diagnosis/catalogues/flask_mysql \
+  --baseline-probabilities backend/diagnosis/catalogues/flask_mysql/probabilities.json \
+  --alpha 0.1 --prior-strength 5 --output $D/candidate.json
+python3 scripts/validate_catalogues.py backend/diagnosis/catalogues/flask_mysql --probabilities $D/candidate.json
+python3 scripts/score_held_out.py --input $D/evaluation --catalogues backend/diagnosis/catalogues/flask_mysql \
+  --model estimate=backend/diagnosis/catalogues/flask_mysql/probabilities.json --model fitted=$D/candidate.json
+```
+
+The twin endpoint fit commands are below (unchanged).
+
 **Second application, agent-check campaign, endpoint runs — 2026-12-10:**
 
 - `./infrasage.sh --app flask-mysql` (vendored awesome-compose `nginx-flask-mysql`): db,

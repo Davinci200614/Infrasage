@@ -58,6 +58,7 @@ validate in the twin, with no remediation of the real lab.
 | flask-mysql healthy | HEALTHY 0.858 | HEALTHY 0.999 |
 | Sandbox: latent wrong endpoint ×3 | no_fault | no_fault (probe runs and reads incorrect; the rows do not move) |
 | Sandbox: redis stopped ×3 | 2 correct, 1 abstain | unchanged (no HEALTHY first round) |
+| Sandbox, 24 runs (seeds 401-407) | 11 correct, 5 abstain, 8 false HEALTHY | 6 of 8 false HEALTHY become ABSTAIN; no correct verdict changed |
 
 Calibration-campaign runs for the latent endpoint: 6 calibration and 4 held-out sandbox
 runs, all valid. Exporting and fitting them was not done in this session (the export writes
@@ -147,23 +148,23 @@ HTML files.
 | Calibration | 6.5/10 | 90 demo-lab runs plus a 30-run sandbox fit (not promoted). A measured gap: the latent wrong endpoint stays HEALTHY even when its probe reads `incorrect`. Host-pressure and Postgres-saturation rows are estimates. |
 | LLM toolkit and agent | 9/10 | Deterministic critique, HEALTHY check, twin validation in the loop, wrap-up on budget, every round traced. Live: frozen worker caught, Redis stopped confirmed in a sandbox. Weak spots: explanations beyond the evidence, validation skipped when steps run short. |
 | Adaptive-loop specification | 8.5/10 | Investigate → critique → refine/broaden → re-investigate → validate → re-examine, all bounded (3 rounds, 24 probes, 1 validation, 14 steps, 900 s), LLM never computes a probability, no remediation, full trace. Missing: re-examination after a refuted validation has not been seen live. |
-| Evaluation | 8/10 | 988 tests, an agent-check campaign mode, a second application measured live, replay fixtures from measured runs (a measured miss is marked, not hidden), held-out scorer. Live samples are small: one run per scenario, two 6-run campaigns. |
-| Web console | 9/10 | Everything before, plus a command palette, a settings sheet (answer length reaches the agent), chat search/pin/rename/export, an Incidents tab that opens the watchdog's agent answer, skeleton loading; split into CSS and JS files with a headless browser test. Weak spots: no login, chats live in one browser, the browser test is opt-in. |
+| Evaluation | 8.5/10 | 1,000+ tests, the agent check scored in campaigns, a 24-run flask-mysql calibration campaign (24/24 exhaustive verdicts correct), the generic adapter measured on 5 faults, live chats on three apps. Fits from new traces still need the operator (permission). |
+| Web console | 9/10 | Command palette, settings, chat search/pin/rename/export, Incidents tab, optional sign-in (`INFRASAGE_CONSOLE_TOKEN`), chats kept on the server per app, title and commands from the active app; browser test enforced in CI. Weak spot: one shared token, no per-user accounts. |
 | Transparency of the agent | 8.5/10 | What it did, with which tool, how long, and what the engine concluded are all on screen, built from tool data rather than model text. The model's notes are shown as its own words and are not checked. |
 | Safety guardrails | 8.5/10 | Injector limited to the twin lab and sandboxes; one live action at a time across all entry points. |
-| Watchdog | 7/10 | Can now ask the agent about each incident and store its answer (mocked tests; not yet fired live with an LLM). Still demo-lab only. |
+| Watchdog | 8/10 | Runs on any registered app; fired live on a generic Compose project: incident DIAGNOSED db_stopped and the agent's answer (LLM, 13 s, 7 steps) stored on it. Incidents name their app. |
 | Digital twin | 8/10 | T1 matched sandbox with 19/19 healthy parity, T2 confirmation, sandbox calibration. Twin model not promoted. |
 | **Current stage, this application** | **8.5/10** | A working, bounded, traceable adaptive diagnosis loop with sandbox validation and a console that shows its work. Not production: no auth, one lab, small live samples, one known model gap. |
 | **Demo and thesis readiness** | **9/10** | The loop, the critique, the sandbox check and the trace can be shown live and read by someone new. |
-| **Production readiness** | **5.5/10** | Needs auth, persistence and larger live samples; the second application is engine-level only. |
-| **Ready for other applications** | **6.5/10** | A second, unmodified third-party app runs on the unchanged Core with its own adapter, probes, catalogue and faults, and the agent's HEALTHY rule transfers to it. Not yet: the agent tools, chat and console serve only the Voting App, and the new catalogue is uncalibrated. |
+| **Production readiness** | **6/10** | Sign-in and server-side chats exist; still one shared token, small live samples, and new apps start with uncalibrated estimates. |
+| **Ready for other applications** | **8/10** | Tools, agent, console and watchdog serve any registered app with no app names in their code (enforced by a test). Any Docker Compose project can be started or adopted and gets generated probes and a catalogue; on flask-mysql the generated model diagnosed all 5 injected faults exhaustively. Limits: generated likelihoods are rules, not fits; one app per server process; the digital twin exists only for the Voting App. |
 
 ## Recommended next steps
 
-1. **Fit the latent wrong endpoint** from the 6 calibration runs collected today (commands
-   in STATUS), score it on the held-out runs, then decide promotion.
-2. **Wire the second application into the agent**: an app registry (`INFRASAGE_APP`) so the
-   tools, chat and console serve either lab.
-3. **Calibrate flask-mysql** with repeated fault runs (its rows are engineering estimates).
-4. **Ground the explanation**: flag events older than the current fault window.
-5. Fire one live watchdog incident with `--agent` and an LLM configured.
+1. **Run the two blocked fits** (commands in STATUS): the twin endpoint candidate and the
+   flask-mysql candidate. Both write only under `experiments/data/`; review before promotion.
+2. **Calibration for generated catalogues**: a `calibrate` command for the Compose adapter,
+   like flask-mysql's, so a new app moves from rules to fitted rows.
+3. **A 'stale client connection' hypothesis** for the generic catalogue: the sample backend
+   served 500s with every probe healthy after a db restart.
+4. Per-user sign-in instead of one shared token; switch apps without restarting the server.

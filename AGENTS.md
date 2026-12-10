@@ -66,18 +66,21 @@ with a Docker Voting App lab adapter. The supported launcher is
 - `backend/tools/` exposes 15 read-only, Pydantic-validated LLM tools plus one
   opt-in sandbox action tool, `validate_in_twin`. No tool changes the real lab.
   `registry.dispatch()` returns failures as data with `warnings`.
-  Application names come only from the adapter descriptor
-  `lab/voting_app_descriptor.py` (`VOTING_APP`): services and UI services from
-  `lab/compose.yaml`, aliases, pipeline, live probes, open-world hypotheses and
-  default probes. Tool schemas, tool descriptions, the agent prompt, the offline
-  router and the console (`GET /api/adapter`) read it. Do not add a second list;
-  `tests/test_adapter_descriptor.py` fails on new name literals there.
+  The tools serve the active application (`lab/apps/registry.py`, see
+  Applications below), and application names come only from its adapter
+  descriptor (for the Voting App, `lab/voting_app_descriptor.py`: services and UI
+  services from `lab/compose.yaml`, aliases, pipeline, live probes, open-world
+  hypotheses and default probes). Tool schemas, tool descriptions, the agent
+  prompt, the offline router and the console (`GET /api/adapter`) read it. Do not
+  add a second list; `tests/test_adapter_descriptor.py` fails on new name
+  literals and on any application named in tools, agent, routes or console.
   `run_investigation`, `run_probe` and `validate_in_twin` share one
   process-wide lock, so only one live action runs at a time; a busy call
   returns failure data.
   - The sandbox action layer (`twin_validation.py`: `validate_in_twin`) exists
     only when the operator sets `INFRASAGE_AGENT_TWIN_VALIDATION=1` (process
-    environment or `.env`); otherwise the model never sees it and dispatch
+    environment or `.env`) and the active app has a digital twin (only the
+    Voting App); otherwise the model never sees it and dispatch
     refuses it. That setting is the standing explicit request for sandbox fault
     injection. It injects catalogued faults only into disposable `infrasage-sbx-*`
     copies, through `python -m backend.twin.agent_validation` in a separate
@@ -103,7 +106,7 @@ with a Docker Voting App lab adapter. The supported launcher is
     lists an unused probe that could refute `no_fault`; the suggested refine sets
     `run_all_included`, so the threshold cannot stop that round before each listed
     probe reports (`StoppingConfig.minimum_successful_observations`).
-  - `lab_access.py` owns manifest checks, `store.py` the thread-safe
+  - `lab_access.py` opens the active app's ownership-checked lab, `store.py` the thread-safe
     investigation store, and `redaction.py` credential masking.
   - `backend/` must not import from `scripts/`; shared launcher logic lives in
     `lab/investigation_service.py`.
@@ -117,8 +120,10 @@ with a Docker Voting App lab adapter. The supported launcher is
   abstention narrowed to one or two suspects, with `validate_in_twin`; a refuted
   validation leads to a refine on `differing_probes`. One message allows at
   most 3 rounds, 24 probes, 1 validation, 14 tool calls and 120 seconds of
-  investigation time; sandbox time is not counted, and no message exceeds 900
-  seconds. When the budget is spent, the last call asks the model for its answer.
+  investigation time; the validation takes no tool step and its sandbox time is
+  not counted, and no message exceeds 900 seconds. `get_recent_events` marks
+  events older than a container's current run (`before_current_start`), and the
+  prompt forbids blaming the present on them. When the budget is spent, the last call asks the model for its answer.
   - `InvestigationRequest.excluded_tests` and `excluded_groups` keep a resumed
     round on the stored posterior, and `open_world_prior` (the catalogue prior)
     keeps the open-world re-open identical across rounds: resuming gives the
@@ -149,10 +154,15 @@ with a Docker Voting App lab adapter. The supported launcher is
   holds the markup; `static/css/` and `static/js/` (classic scripts loaded in
   order, no build step) are served under `/static`. The console adds a command
   palette (Ctrl+K), a settings sheet, chat search, pin and rename, chat export and
-  an Incidents tab. `tests/test_console_browser.py` drives it in headless Firefox
-  when Selenium is installed and is skipped otherwise.
+  an Incidents tab. `backend/api/auth.py` adds an optional sign-in: with
+  `INFRASAGE_CONSOLE_TOKEN` set, every `/api/` route except the session routes
+  needs a bearer token or the HttpOnly cookie `POST /api/login` sets (an HMAC of
+  the token). `GET/PUT /api/chats` keeps chats per application in
+  `experiments/data/agent/chats/`; the browser copy is the offline cache.
+  `tests/test_console_browser.py` drives the console in headless Firefox when
+  Selenium is installed; CI installs it and fails if the test is skipped.
 - `backend/daemon/` is the read-only V2 watchdog. It verifies manifest
-  ownership, watches owned containers and network detaches through filtered
+  ownership of the active app, watches owned containers and network detaches through filtered
   Docker events plus a fallback poll, and calls `run_investigation`. It never
   injects faults, restores, starts or restarts lab services. Incidents are
   appended to `experiments/data/daemon/incidents.jsonl`. With `--agent` (or
@@ -160,21 +170,54 @@ with a Docker Voting App lab adapter. The supported launcher is
   chat agent about each incident and stores its bounded answer as `agent_run`;
   the watchdog's own verdict is unchanged and no LLM means a recorded skip.
 
-### Second application
+### Applications
 
+- `lab/apps/registry.py` names the applications (`voting-app`, the default,
+  `flask-mysql` and `compose`) and the active one, from `INFRASAGE_APP` (process
+  environment, else `.env`). `./infrasage.sh --app NAME serve|watch` runs the
+  console or watchdog on that app; other actions go to the app's own script.
+  The choice is read once per process, because tool schemas are built from the
+  active app's descriptor at import. Every app is a `LabApp`
+  (`lab/apps/base.py`): name, title, descriptor, catalogue, `owned()` (an
+  ownership-checked lab view), `investigate(...)` with the agent's round
+  controls, and `probe(name)`. `GET /api/apps` lists them; `/api/adapter` adds
+  the active app's title and start and watch commands.
+- `lab/apps/voting_app.py` wraps the demo lab path unchanged. Apps whose probes
+  are functions of resolved `Targets` share `ProbeTableAdapter`,
+  `run_table_investigation` (the launcher's payload shape, resume and
+  `run_all_included`) and `table_agent_check` (the agent's HEALTHY check) in
+  `base.py`, and the read-only probe kit `lab/apps/probekit.py` (runtime, PID 1
+  state, health, loopback HTTP, network attachment, and TCP through the pinned
+  helper in the source container's namespace). A `run_all_included` round that
+  attempted every probe judges the final posterior, so one probe that failed to
+  collect cannot force ABSTAIN. Probe events reach the console through
+  `lab/progress.py`.
 - `lab/apps/flask_mysql/` runs the docker/awesome-compose `nginx-flask-mysql`
   sample, vendored unmodified in `upstream/` (see its `SOURCE.md`; the fixed
   sample password is replaced by a per-machine one in the ignored `state/`).
   `compose.infrasage.yml` only publishes random loopback ports and adds labels.
   The lab (`lab.py`, project `infrasage-app2`, ignored `manifest.json`) checks
   ownership before every change and offers five faults with verify and restore.
-  `probes.py` holds nine read-only probes; `investigation.py` binds them to the
-  unchanged Core engine and can run the agent's HEALTHY check. Its catalogue is
+  `probes.py` holds nine read-only probes from the kit. Its catalogue is
   `backend/diagnosis/catalogues/flask_mysql/` (7 hypotheses, 9 tests,
   engineering estimates marked uncalibrated).
-- `./infrasage.sh --app flask-mysql start|stop|status|investigate|inject|restore`
-  runs it; `inject` needs `--allow-fault-injection`. The agent tools, chat and
-  console still serve the Voting App only.
+  `./infrasage.sh --app flask-mysql start|stop|status|investigate|inject|restore`
+  runs it; `inject` and `calibrate --runs N` need `--allow-fault-injection`.
+  `calibrate` writes estimator-format traces (label added after the diagnosis is
+  frozen; even runs calibration, odd held out) to
+  `experiments/data/apps/flask_mysql/`.
+- `lab/apps/compose_app/` diagnoses any Docker Compose project with nothing
+  hand-written. `start --file PATH [--file ...] [--name N]` runs it as
+  `infrasage-c-N` with loopback-only random ports and a per-project token label;
+  `adopt --project P --file PATH` attaches read-only. The ignored
+  `state/<name>/` holds the manifest, the normalized config and the generated
+  catalogue. `model.py` reads services, `depends_on`, networks and health checks,
+  measures which published port speaks HTTP and the port each service listens
+  on, and generates the descriptor, the probes and an uncalibrated catalogue
+  (per service stopped, frozen and, with a health check, unhealthy; per service
+  and network on a dependency path, detached) from written propagation rules.
+  Faults (`stop`, `freeze`, `detach`) run only on projects InfraSage started.
+  `INFRASAGE_COMPOSE_PROJECT` picks the project when several exist.
 
 ### CLI entry points
 
@@ -182,7 +225,8 @@ with a Docker Voting App lab adapter. The supported launcher is
 - `scripts/demo_live_investigation.py` runs a bound live investigation.
 - `scripts/demo_real_observation.py` demonstrates a Netdata observation.
 - `scripts/run_voting_app_experiments.py` runs the experiment harness.
-- `scripts/watch_voting_app.py` runs the watchdog (`./infrasage.sh watch`).
+- `scripts/watch_voting_app.py` runs the watchdog on the active app (`./infrasage.sh [--app NAME] watch`).
+- `scripts/compose_app_lab.py` and `scripts/flask_mysql_lab.py` run the other applications.
 - `./infrasage.sh serve` starts the V2 web prototype on `127.0.0.1:8000`.
 - `scripts/validate_catalogues.py` validates the bundled or alternate model.
 
@@ -360,7 +404,7 @@ git diff --check
 ```
 
 Both pytest invocations must collect the same suite and pass. The prototype
-suite includes 988 tests (including the twin). The Core search must return zero matches
+suite includes 1,017 tests (including the twin). The Core search must return zero matches
 (`rg` exit status 1). Catalogue validation and the whitespace check must pass.
 When generating a model, validate it with
 `python3 scripts/validate_catalogues.py --probabilities PATH`.

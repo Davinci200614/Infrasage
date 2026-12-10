@@ -34,7 +34,19 @@ Open work and the next step live in `docs/INTEGRATION_GAPS.md`.
 
 The check removed 6 of 8 false HEALTHY verdicts and changed no correct one.
 
-**Blocked by permissions (run these yourself; they write only under `experiments/data/`):**
+**Fits run 2026-12-10 (operator allowed; nothing promoted):**
+
+- flask-mysql: 52 rows fitted from 12 calibration runs; validates. On the 12 held-out runs
+  both the engineering estimate and the fit are 12/12 correct (true-cause posterior
+  0.995 vs 0.996): the estimate was already adequate for these five faults.
+- Voting App wrong endpoint: 19 rows fitted from the 6 endpoint calibration runs only,
+  starting from `probabilities.prior.json`; validates. On 58 held-out twin runs it stops
+  every false verdict (wrong endpoint 15/15 and unknown 8/8 become ABSTAIN, wrong-diagnosis
+  rate 0.30 -> 0) but loses the other faults' calibration (correct on fault runs 0.50 ->
+  0.08, abstention 0.17 -> 0.93). Not promotable: the fit needs the original 90 demo-lab
+  runs plus the endpoint runs in one training set.
+
+**Commands used:**
 
 ```sh
 D=experiments/data/apps/flask_mysql

@@ -13,7 +13,7 @@ test of the calibrated model, not a re-measurement of it.
 """
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 import ipaddress
 import json
 import math
@@ -25,6 +25,7 @@ import docker
 from backend.core.orchestrator import StoppingConfig
 from backend.diagnosis.catalogue_loader import load_catalogues
 from backend.optimization.planner import DiagnosticPolicy
+from backend.tools.diagnosis import healthy_refuters
 from lab.investigation_service import (
     DEFAULT_CONFIDENCE, DEFAULT_DEADLINE, DEFAULT_MAX_ATTEMPTS, DEFAULT_MAX_ENERGY, NULL_HYPOTHESES, helper_image,
 )
@@ -182,11 +183,55 @@ def _measure_action(energy_client, test_func):
     return raw, None, 'not_measured'
 
 
-def investigate(target: LabTarget, energy_client=None, *, exhaustive: bool = False) -> InvestigationResult:
+def _agent_check(catalogues, manager, config, live, energy_measure) -> dict[str, Any]:
+    """The agent's HEALTHY check without the model: the rule assess_investigation applies.
+
+    When the first round ends HEALTHY, every unused probe that could refute no_fault runs
+    in one resumed round that may not stop before each reports. It starts from the first
+    round's posterior and excludes its tests and evidence groups, so the pair equals one
+    run over the same evidence. The first round's verdict is left as it was.
+    """
+    observations = live.result.observations
+    attempted = list(dict.fromkeys(obs.test_identifier for obs in observations))
+    groups = sorted({group for test_id in attempted
+                     for group in [catalogues.test_metadata.get(test_id, {}).get('evidence_group')]
+                     if isinstance(group, str)})
+    unavailable = {obs.test_identifier for obs in observations
+                   if _map_execution_status(obs.execution_status) != 'completed'}
+    refuters = [row['test_id'] for row in healthy_refuters(
+        catalogues, {'excluded_tests': attempted, 'excluded_groups': groups}, unavailable)
+        if row['test_id'] in config.test_ids]
+    if not refuters:
+        return {'ran': False, 'reason': 'no unused bound probe could refute no_fault'}
+    stopping = StoppingConfig(confidence_threshold=DEFAULT_CONFIDENCE, max_tests=len(refuters),
+                              max_energy_joules=DEFAULT_MAX_ENERGY,
+                              minimum_successful_observations=len(refuters))
+    second = run_voting_app_investigation(
+        catalogues, manager, replace(config, test_ids=tuple(refuters)),
+        DiagnosticPolicy('ratio', tuple(refuters), .02, .01), stopping,
+        energy_measure=energy_measure, initial_beliefs=dict(live.result.final_beliefs),
+        excluded_tests=attempted, excluded_groups=groups)
+    diagnosed = second.result.diagnosed_hypothesis
+    return {
+        'ran': True,
+        'rule': 'assess_investigation: HEALTHY is not accepted while an unused probe could refute no_fault',
+        'probes': refuters,
+        'decision': diagnosed if diagnosed is not None else 'abstain',
+        'posterior': dict(second.result.final_beliefs),
+        'tests': [{'test_id': obs.test_identifier, 'outcome': _map_outcome(obs.observed_outcome),
+                   'execution_status': _map_execution_status(obs.execution_status)}
+                  for obs in second.result.observations],
+    }
+
+
+def investigate(target: LabTarget, energy_client=None, *, exhaustive: bool = False,
+                agent_check: bool = False) -> InvestigationResult:
     """Investigate one Compose project with the calibrated engine and every bindable live probe.
 
     ``exhaustive`` runs every bound probe without stopping early; callers set it from
-    the run's split (calibration), never from the fault.
+    the run's split (calibration), never from the fault. ``agent_check`` adds the agent's
+    HEALTHY check (see ``_agent_check``) to a non-exhaustive run and records it in the
+    payload beside the unchanged first verdict.
     """
     started = time.monotonic()
     catalogues = load_catalogues(VOTING_APP_CATALOGUE_DIR, research_mode=True)
@@ -225,11 +270,17 @@ def investigate(target: LabTarget, energy_client=None, *, exhaustive: bool = Fal
         ) for obs in live.result.observations]
         diagnosed = live.result.diagnosed_hypothesis
         decision = diagnosed if diagnosed is not None else 'abstain'
+        check = None
+        if agent_check and not exhaustive:
+            check = (_agent_check(catalogues, manager, config, live,
+                                  measure if energy_client is not None else None)
+                     if diagnosed in NULL_HYPOTHESES else {'ran': False, 'reason': 'first round was not HEALTHY'})
         payload = json.loads(json.dumps({
             'model': {k: catalogues.metadata['model'][k] for k in ('model_id', 'version', 'status')},
             'stopping': asdict(stopping) | {'exhaustive': exhaustive},
             'healthy': diagnosed in NULL_HYPOTHESES,
             'investigation': asdict(live),
+            **({'agent_check': check} if check is not None else {}),
         }, default=str, allow_nan=False))
         return InvestigationResult(decision, decision == 'abstain', dict(live.result.final_beliefs),
                                    tests, len(tests), time.monotonic() - started, payload)

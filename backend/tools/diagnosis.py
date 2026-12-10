@@ -327,7 +327,7 @@ def _unbindable(payload) -> set[str]:
     return {check['test_id'] for check in payload['skipped_checks'] if check.get('reason') != stopped}
 
 
-def _healthy_refuters(loaded, consumed, unavailable) -> list[dict[str, Any]]:
+def healthy_refuters(loaded, consumed, unavailable) -> list[dict[str, Any]]:
     """Unused live probes that could refute no_fault: some hypothesis predicts another outcome."""
     null = NULL_HYPOTHESES[0]
     others = [h for h in loaded.initial_prior if h not in NULL_HYPOTHESES]
@@ -386,7 +386,7 @@ def assess_investigation(args: AssessInvestigationArgs) -> dict[str, Any]:
     next_probes = _separating(loaded, leader['hypothesis'], runner_up['hypothesis'],
                               consumed['excluded_tests'], consumed['excluded_groups'])[:ASSESS_PROBES]
     decision = payload['decision']
-    unchecked = (_healthy_refuters(loaded, consumed, _unbindable(payload) | {
+    unchecked = (healthy_refuters(loaded, consumed, _unbindable(payload) | {
                      check['test_id'] for check in payload['failed_checks'] if 'test_id' in check})
                  if decision == 'HEALTHY' and leader['hypothesis'] in NULL_HYPOTHESES else [])
     reasons = []

@@ -213,3 +213,32 @@ def test_run_uses_the_supplied_lifecycle_project_and_target(lab_env, run_env):
     assert "reset" in calls and calls[-1] == "down"
     assert any("infrasage-sbx-test" in arg for call in lab_env.calls for arg in call
                if isinstance(arg, str))
+
+
+@pytest.mark.parametrize("seed", [421, 420])
+def test_agent_check_is_a_campaign_option_scored_beside_the_engine_verdict(lab_env, run_env, seed):
+    seen = {}
+    check = {"ran": True, "rule": "r", "probes": ["worker_redis_endpoint"], "decision": "redis_process_stopped",
+             "posterior": {"redis_process_stopped": 0.9}, "tests": [
+                 {"test_id": "worker_redis_endpoint", "outcome": "incorrect", "execution_status": "completed"}]}
+
+    def stub(target, energy_client=None, *, exhaustive=False, agent_check=False):
+        seen.update(exhaustive=exhaustive, agent_check=agent_check)
+        return InvestigationResult("no_fault", False, {"no_fault": 0.85}, [], 0, 0.1, payload={"agent_check": check})
+
+    record = experiment.run("redis_process_stopped", seed=seed, run_id=RUN_ID, target=lab_env.target,
+                            investigate=stub, warmup_seconds=0.0, agent_check=True)
+    assert seen == {"exhaustive": seed % 2 == 0, "agent_check": True}
+    assert record["diagnosis"]["decision"] == "no_fault" and record["diagnosis"]["agent_check"] == check
+    assert record["scored"] == {"correct": False, "abstained": False, "agent_check": {
+        "decision": "redis_process_stopped", "correct": True, "abstained": False}}
+    jsonschema.validate(record, json.loads(SCHEMA_PATH.read_text()))
+
+
+def test_without_the_option_the_investigate_call_is_unchanged(lab_env, run_env):
+    def stub(target, energy_client=None, *, exhaustive=False):  # no agent_check keyword at all
+        return experiment.stub_investigate(target)
+
+    record = experiment.run("redis_process_stopped", seed=421, run_id=RUN_ID, target=lab_env.target,
+                            investigate=stub, warmup_seconds=0.0)
+    assert "agent_check" not in record["scored"] and "agent_check" not in record["diagnosis"]

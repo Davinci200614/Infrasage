@@ -114,6 +114,7 @@ def run(
     measure_energy: bool = False,
     lifecycle: object = lab,
     project: str = LAB_PROJECT,
+    agent_check: bool = False,
 ) -> dict:
     """Run one fault experiment end to end and return the persisted run record."""
     faults = catalogues.load("faults")["faults"]
@@ -199,13 +200,22 @@ def run(
         # Pass energy client to investigation for per-test measurement
         # Calibration runs execute every bound probe (guide section 14). The split comes from
         # the seed, never from the fault, so this choice carries no ground truth.
-        result = investigate(target_identity, energy_client, exhaustive=record["split"] == "calibration")  # 7
+        # The agent check is a campaign option, the same for every fault; never chosen from the label.
+        options = {"agent_check": True} if agent_check else {}
+        result = investigate(target_identity, energy_client, exhaustive=record["split"] == "calibration", **options)  # 7
         payload = result.payload
         reference = _investigation_reference(rid) if payload is not None else None
         record["diagnosis"] = _diagnosis(result, reference)  # 8
+        check = (payload or {}).get("agent_check")
+        if check is not None:
+            record["diagnosis"]["agent_check"] = check
         # The label reaches the record only now: diagnosis is frozen and scored.
         record["ground_truth_label"] = str(fault["label_cause"])
         record["scored"] = {"correct": result.decision == str(fault["label_cause"]), "abstained": result.abstained}  # 9
+        if check is not None:
+            final = check["decision"] if check.get("ran") else result.decision
+            record["scored"]["agent_check"] = {"decision": final, "correct": final == str(fault["label_cause"]),
+                                               "abstained": final == "abstain"}
     except _RunError as err:
         record["lab_status"] = err.status
     except Exception as error:

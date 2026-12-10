@@ -310,6 +310,68 @@
           "type": "number",
           "minimum": 0,
           "description": "Total investigation elapsed time in seconds"
+        },
+        "agent_check": {
+          "type": "object",
+          "description": "Optional: the agent's HEALTHY check (assess_investigation rule) run after a HEALTHY evaluation verdict, without a model",
+          "required": [
+            "ran"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "ran": {
+              "type": "boolean"
+            },
+            "reason": {
+              "type": "string"
+            },
+            "rule": {
+              "type": "string"
+            },
+            "probes": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "decision": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "posterior": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            },
+            "tests": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "test_id",
+                  "outcome",
+                  "execution_status"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "test_id": {
+                    "type": "string"
+                  },
+                  "outcome": {
+                    "type": "string"
+                  },
+                  "execution_status": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -335,6 +397,30 @@
         "abstained": {
           "type": "boolean",
           "description": "Investigation abstained"
+        },
+        "agent_check": {
+          "type": "object",
+          "description": "Optional: the verdict after the agent's check, scored against the label after freezing",
+          "required": [
+            "decision",
+            "correct",
+            "abstained"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "decision": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "correct": {
+              "type": "boolean"
+            },
+            "abstained": {
+              "type": "boolean"
+            }
+          }
         }
       }
     },

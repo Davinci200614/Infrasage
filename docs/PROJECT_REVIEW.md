@@ -1,6 +1,6 @@
 # Project review: generality and capabilities
 
-Review date: 2026-12-10, on `feat/adaptive-hardening` (updated after the console redesign; 21 commits, 955 tests).
+Review date: 2026-12-10, on `feat/adaptive-hardening` (updated after the second application, console v2, watchdog follow-up and agent-check campaign; 988 tests).
 It answers two questions: how much of InfraSage is tied to the Voting App, and how
 capable each part is today.
 
@@ -31,6 +31,9 @@ validate in the twin, with no remediation of the real lab.
 | HEALTHY check | HEALTHY is accepted only after every unused refuting probe ran (`run_all_included`) | live: frozen worker now ABSTAIN `other_unknown` 1.0 instead of HEALTHY |
 | Agent wrap-up | The tool-less last call is told to answer; 14 tool steps | live: a frozen-worker reply went from one planning line to a full answer |
 | Evaluation | `score_held_out.py`, two 6-run sandbox campaigns, replay fixtures from measured runs | 941 tests |
+| Second application | docker/awesome-compose `nginx-flask-mysql`, vendored unmodified; 9 probes, 5 faults, own catalogue, unchanged Core | live: 4/5 faults diagnosed on the first round; the frozen db caught by the agent check (0.998) |
+| Console v2 | Split into files; command palette, settings (answer length, accent, text size, steps, send key), chat search/pin/rename/export, Incidents tab | browser test in headless Firefox |
+| Agent check in campaigns | `--agent-check` scores the engine verdict and the post-check verdict side by side | 6-run campaign |
 | Transparency | Every step has a label, a summary from the tool's own data, its layer and duration; fixed reply format; console verdict card from `rounds`, live trace, toolkit panel, Markdown report | live: a healthy check in 38 s, reply in the format, trace streamed |
 
 ### Measured, live
@@ -42,6 +45,24 @@ validate in the twin, with no remediation of the real lab.
 | Wrong endpoint (latent), agent | HEALTHY 0.815 (wrong) | refine 12 probes, `worker_redis_endpoint` = incorrect, still HEALTHY 0.9891 (wrong) |
 | Healthy lab, agent path | HEALTHY 0.815 after 7 probes | HEALTHY 0.995 after 19 probes (20.3 s more), accept |
 | Sandbox campaign, engine only (seeds 301 and 303) | — | 4/5 and 3/5 faults correct; the frozen worker and wrong endpoint are HEALTHY in both, because the campaign runs the engine without the agent's check |
+
+### Measured, 2026-12-10 (second round)
+
+| Run | Engine | After the agent's HEALTHY check |
+| --- | --- | --- |
+| flask-mysql db stopped | db_service_stopped 0.911 | (not HEALTHY, no check) |
+| flask-mysql backend stopped | backend_service_stopped 0.806 | (no check) |
+| flask-mysql proxy stopped | proxy_service_stopped 0.822 | (no check) |
+| flask-mysql backend detached from backnet | backend_db_network_failure 0.853 | (no check) |
+| flask-mysql db frozen (SIGSTOP) | HEALTHY, no_fault 0.858 | db_process_frozen 0.998 (5 refuting probes) |
+| flask-mysql healthy | HEALTHY 0.858 | HEALTHY 0.999 |
+| Sandbox: latent wrong endpoint ×3 | no_fault | no_fault (probe runs and reads incorrect; the rows do not move) |
+| Sandbox: redis stopped ×3 | 2 correct, 1 abstain | unchanged (no HEALTHY first round) |
+
+Calibration-campaign runs for the latent endpoint: 6 calibration and 4 held-out sandbox
+runs, all valid. Exporting and fitting them was not done in this session (the export writes
+under `experiments/data/`, outside the agent's permitted scope); the commands are in
+STATUS.
 
 ### What the runs exposed
 
@@ -126,34 +147,23 @@ HTML files.
 | Calibration | 6.5/10 | 90 demo-lab runs plus a 30-run sandbox fit (not promoted). A measured gap: the latent wrong endpoint stays HEALTHY even when its probe reads `incorrect`. Host-pressure and Postgres-saturation rows are estimates. |
 | LLM toolkit and agent | 9/10 | Deterministic critique, HEALTHY check, twin validation in the loop, wrap-up on budget, every round traced. Live: frozen worker caught, Redis stopped confirmed in a sandbox. Weak spots: explanations beyond the evidence, validation skipped when steps run short. |
 | Adaptive-loop specification | 8.5/10 | Investigate → critique → refine/broaden → re-investigate → validate → re-examine, all bounded (3 rounds, 24 probes, 1 validation, 14 steps, 900 s), LLM never computes a probability, no remediation, full trace. Missing: re-examination after a refuted validation has not been seen live. |
-| Evaluation | 7.5/10 | 941 tests, replay fixtures from measured runs (a measured miss is marked, not hidden), held-out scorer. Live samples are small: one run per scenario, two 6-run campaigns. |
-| Web console | 8.5/10 | Verdict card from the engine, live step trace with the agent's notes, toolkit by layer, reports, five themes, compact density, phone layout. Weak spots: one 1,900-line file, no browser tests (only landmark checks), no login, chats live in one browser. |
+| Evaluation | 8/10 | 988 tests, an agent-check campaign mode, a second application measured live, replay fixtures from measured runs (a measured miss is marked, not hidden), held-out scorer. Live samples are small: one run per scenario, two 6-run campaigns. |
+| Web console | 9/10 | Everything before, plus a command palette, a settings sheet (answer length reaches the agent), chat search/pin/rename/export, an Incidents tab that opens the watchdog's agent answer, skeleton loading; split into CSS and JS files with a headless browser test. Weak spots: no login, chats live in one browser, the browser test is opt-in. |
 | Transparency of the agent | 8.5/10 | What it did, with which tool, how long, and what the engine concluded are all on screen, built from tool data rather than model text. The model's notes are shown as its own words and are not checked. |
 | Safety guardrails | 8.5/10 | Injector limited to the twin lab and sandboxes; one live action at a time across all entry points. |
-| Watchdog | 6.5/10 | Works, but has only been tested against the demo lab. |
+| Watchdog | 7/10 | Can now ask the agent about each incident and store its answer (mocked tests; not yet fired live with an LLM). Still demo-lab only. |
 | Digital twin | 8/10 | T1 matched sandbox with 19/19 healthy parity, T2 confirmation, sandbox calibration. Twin model not promoted. |
 | **Current stage, this application** | **8.5/10** | A working, bounded, traceable adaptive diagnosis loop with sandbox validation and a console that shows its work. Not production: no auth, one lab, small live samples, one known model gap. |
 | **Demo and thesis readiness** | **9/10** | The loop, the critique, the sandbox check and the trace can be shown live and read by someone new. |
-| **Production readiness** | **5/10** | Needs auth, persistence, a second application and larger live samples. |
-| **Ready for other applications** | **4.5/10** | Core, estimator, tools, agent and console are application-independent behind one descriptor. Probes, catalogue and twin remain Voting App code, and no second application exists yet. |
+| **Production readiness** | **5.5/10** | Needs auth, persistence and larger live samples; the second application is engine-level only. |
+| **Ready for other applications** | **6.5/10** | A second, unmodified third-party app runs on the unchanged Core with its own adapter, probes, catalogue and faults, and the agent's HEALTHY rule transfers to it. Not yet: the agent tools, chat and console serve only the Voting App, and the new catalogue is uncalibrated. |
 
 ## Recommended next steps
 
-1. **Calibrate the latent wrong endpoint** from the twin's `connectivity_or_endpoint`
-   calibration-split runs (separate output, validate, then decide on promotion).
-2. **Measure the agent path on the twin**: run the HEALTHY check's refine inside the
-   sandbox campaign, so evaluation numbers reflect what the agent does.
-3. **Ground the explanation**: flag events older than the current fault window, and
-   reserve one step for `validate_in_twin` when it is enabled.
-4. **Decide the twin-fitted model** with the evaluation runs (12 so far).
-5. **Console engineering**: split `index.html` into modules and add a browser test of the trace and verdict card.
-6. **A second application** behind its own descriptor and adapter, to prove the
-   generality claim.
-7. Fire one live watchdog incident, and let it open a chat run automatically.
-
-Done since the first review: names from one adapter descriptor, frozen-worker
-detection, the sandbox calibration campaign, `assess_investigation`, resume
-equivalence, the injector allowlist, the shared live-action lock, twin validation in
-the agent loop (opt-in, sandbox-only), the evaluation campaigns, the HEALTHY check,
-chain consumption across resumed rounds, the frozen-worker and wrong-endpoint demo
-scenarios, and the agent wrap-up.
+1. **Fit the latent wrong endpoint** from the 6 calibration runs collected today (commands
+   in STATUS), score it on the held-out runs, then decide promotion.
+2. **Wire the second application into the agent**: an app registry (`INFRASAGE_APP`) so the
+   tools, chat and console serve either lab.
+3. **Calibrate flask-mysql** with repeated fault runs (its rows are engineering estimates).
+4. **Ground the explanation**: flag events older than the current fault window.
+5. Fire one live watchdog incident with `--agent` and an LLM configured.

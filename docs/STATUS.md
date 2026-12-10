@@ -2,6 +2,31 @@
 
 Open work and the next step live in `docs/INTEGRATION_GAPS.md`.
 
+**Second application, agent-check campaign, endpoint runs — 2026-12-10:**
+
+- `./infrasage.sh --app flask-mysql` (vendored awesome-compose `nginx-flask-mysql`): db,
+  backend and proxy stopped and the backnet detach diagnosed on the first round
+  (0.81-0.91). The frozen db reads HEALTHY 0.858; `--agent-check` runs 5 refuting probes
+  and reaches `db_process_frozen` 0.998. A healthy lab stays HEALTHY (0.999).
+- `run_sandbox_calibration.py --agent-check`, seeds 301-305: latent wrong endpoint ×3
+  stays `no_fault` after the check (model gap confirmed with the probe run); redis stopped
+  2 correct and 1 abstain, unchanged.
+- `connectivity_or_endpoint` sandbox runs for calibration: seeds 200-210 (6 calibration)
+  and 201-207 (4 evaluation), all valid. Not yet exported or fitted. To do it (writes
+  under `experiments/data/twin/`, bundled model untouched):
+
+  ```sh
+  T=experiments/data/twin/endpoint-2026-12-10
+  python3 -m backend.twin.scoring.export_traces --split calibration --output $T/calibration
+  python3 -m backend.twin.scoring.export_traces --split evaluation --output $T/evaluation
+  python3 -m backend.diagnosis.probability_estimator --input $T/calibration \
+    --baseline-probabilities backend/diagnosis/catalogues/probabilities.prior.json \
+    --alpha 0.1 --prior-strength 5 --output $T/candidate.json
+  python3 scripts/validate_catalogues.py --probabilities $T/candidate.json
+  python3 scripts/score_held_out.py --input $T/evaluation \
+    --model bundled=backend/diagnosis/catalogues/probabilities.json --model twin=$T/candidate.json
+  ```
+
 **Silent faults through the agent — 2026-12-10 (measured, demo lab, one run each):**
 New demo scenarios `worker_frozen` (SIGSTOP) and `worker_redis_endpoint_wrong`
 (`/etc/hosts` override), restored and verified after each run.

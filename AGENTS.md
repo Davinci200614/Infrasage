@@ -137,18 +137,44 @@ with a Docker Voting App lab adapter. The supported launcher is
     Markdown report; `GET /api/tools` lists the toolkit. It posts to `POST /api/chat/runs` and polls
     `GET /api/chat/runs/{id}`. Every finished chat, including synchronous
     `POST /api/chat`, appends one line to `experiments/data/agent/chat_runs.jsonl`.
+    `ChatRequest.detail` (`brief`, `standard`, `detailed`) changes only the reply
+    length; the headings and the numbers rule stay.
   - `backend/agent/evaluation.py` and `scripts/eval_agent.py` score the agent on
     synthetic replay scenarios in `tests/agent_eval/fixtures/`.
     `scenario_from_run` and `scripts/export_agent_scenarios.py` turn a frozen
     twin run into the same shape without using its label.
 - `backend/main.py` serves the FastAPI routes and zero-build browser console
   in `backend/api/`. The web interface exposes the read-only diagnostic tools,
-  the investigation timeline and the live chat run timeline.
+  the investigation timeline and the live chat run timeline. `static/index.html`
+  holds the markup; `static/css/` and `static/js/` (classic scripts loaded in
+  order, no build step) are served under `/static`. The console adds a command
+  palette (Ctrl+K), a settings sheet, chat search, pin and rename, chat export and
+  an Incidents tab. `tests/test_console_browser.py` drives it in headless Firefox
+  when Selenium is installed and is skipped otherwise.
 - `backend/daemon/` is the read-only V2 watchdog. It verifies manifest
   ownership, watches owned containers and network detaches through filtered
   Docker events plus a fallback poll, and calls `run_investigation`. It never
   injects faults, restores, starts or restarts lab services. Incidents are
-  appended to `experiments/data/daemon/incidents.jsonl`.
+  appended to `experiments/data/daemon/incidents.jsonl`. With `--agent` (or
+  `INFRASAGE_WATCH_AGENT=1`), `backend/daemon/agent_follow_up.py` also asks the
+  chat agent about each incident and stores its bounded answer as `agent_run`;
+  the watchdog's own verdict is unchanged and no LLM means a recorded skip.
+
+### Second application
+
+- `lab/apps/flask_mysql/` runs the docker/awesome-compose `nginx-flask-mysql`
+  sample, vendored unmodified in `upstream/` (see its `SOURCE.md`; the fixed
+  sample password is replaced by a per-machine one in the ignored `state/`).
+  `compose.infrasage.yml` only publishes random loopback ports and adds labels.
+  The lab (`lab.py`, project `infrasage-app2`, ignored `manifest.json`) checks
+  ownership before every change and offers five faults with verify and restore.
+  `probes.py` holds nine read-only probes; `investigation.py` binds them to the
+  unchanged Core engine and can run the agent's HEALTHY check. Its catalogue is
+  `backend/diagnosis/catalogues/flask_mysql/` (7 hypotheses, 9 tests,
+  engineering estimates marked uncalibrated).
+- `./infrasage.sh --app flask-mysql start|stop|status|investigate|inject|restore`
+  runs it; `inject` needs `--allow-fault-injection`. The agent tools, chat and
+  console still serve the Voting App only.
 
 ### CLI entry points
 
@@ -193,8 +219,12 @@ with a Docker Voting App lab adapter. The supported launcher is
   lab also offers `worker_frozen` and `worker_redis_endpoint_wrong`; a replay
   fixture whose measured verdict misses its label is marked `known_model_gap`.
   `scripts/score_held_out.py` scores fixed models on held-out traces.
+  `run_sandbox_calibration.py --agent-check` runs the agent's HEALTHY check
+  (`healthy_refuters`, no model) after a HEALTHY evaluation verdict and scores
+  both verdicts (`diagnosis.agent_check`, `scored.agent_check`).
 - The twin reaches diagnosis only through `backend/api/investigate.py`
-  (`investigate(LabTarget, energy_client=None, *, exhaustive=False)`). That
+  (`investigate(LabTarget, energy_client=None, *, exhaustive=False,
+  agent_check=False)`). That
   bridge resolves the five services by Compose labels and runs the same
   calibrated engine, adapter and 19 runtime-bound probes as the launcher. The twin lab
   has a single `back-tier` network, so both probe network roles map to it; twin
@@ -330,7 +360,7 @@ git diff --check
 ```
 
 Both pytest invocations must collect the same suite and pass. The prototype
-suite includes 955 tests (including the twin). The Core search must return zero matches
+suite includes 988 tests (including the twin). The Core search must return zero matches
 (`rg` exit status 1). Catalogue validation and the whitespace check must pass.
 When generating a model, validate it with
 `python3 scripts/validate_catalogues.py --probabilities PATH`.

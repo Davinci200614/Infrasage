@@ -2,7 +2,16 @@
 from typing import Any
 
 from backend.daemon.incidents import INCIDENTS_PATH, read_incidents
+from backend.tools.lab_access import APP
 from backend.tools.schemas import GetIncidentArgs, ListIncidentsArgs
+
+LEGACY_APPLICATION = 'voting-app'  # incidents recorded before they named their application
+
+
+def _records() -> list[dict[str, Any]]:
+    """The active application's incidents only: one log serves every app's watchdog."""
+    return [record for record in read_incidents(INCIDENTS_PATH)
+            if (record.get('application') or LEGACY_APPLICATION) == APP.name]
 
 
 def _investigation(record: dict[str, Any]) -> dict[str, Any]:
@@ -13,7 +22,8 @@ def _investigation(record: dict[str, Any]) -> dict[str, Any]:
 def _summary(record: dict[str, Any]) -> dict[str, Any]:
     trigger = record.get('trigger_event') or {}
     data = _investigation(record)
-    return {'incident_id': record['incident_id'], 'timestamp': record.get('timestamp'),
+    return {'incident_id': record['incident_id'], 'application': record.get('application') or LEGACY_APPLICATION,
+            'timestamp': record.get('timestamp'),
             'trigger_reason': trigger.get('reason'), 'degraded': trigger.get('degraded'),
             'restarted': trigger.get('restarted'),
             'decision': data.get('decision'), 'diagnosed_hypothesis': data.get('diagnosed_hypothesis'),
@@ -33,13 +43,13 @@ def _agent_summary(run: Any) -> dict[str, Any] | None:
 
 
 def list_incidents(args: ListIncidentsArgs) -> dict[str, Any]:
-    records = read_incidents(INCIDENTS_PATH)
+    records = _records()
     newest = list(reversed(records))[:args.limit]
     return {'total': len(records), 'incidents': [_summary(record) for record in newest]}
 
 
 def get_incident(args: GetIncidentArgs) -> dict[str, Any]:
-    records = read_incidents(INCIDENTS_PATH)
+    records = _records()
     if not records:
         raise LookupError('No daemon incidents recorded; run ./infrasage.sh watch to capture them.')
     if args.incident_id is None:

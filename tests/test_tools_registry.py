@@ -477,3 +477,16 @@ def test_run_all_included_runs_every_included_probe_past_the_threshold(lab_env, 
             'run_all_included': run_all, 'max_attempts': 2, 'confidence_threshold': 0.01})
         assert result.ok, result.error
         assert len(calls) == expected and set(calls) <= set(unused)
+
+
+def test_incident_tools_show_only_the_active_application(isolated_state):
+    incidents = isolated_state
+    from backend.daemon.incidents import append_incident as add
+    base = {'trigger_event': {'reason': 'docker_event'}, 'investigation_result': {'ok': False}}
+    add({**base, 'incident_id': 'a' * 32}, incidents)                               # legacy: the demo lab
+    add({**base, 'incident_id': 'b' * 32, 'application': 'flask-mysql'}, incidents)  # another app
+    add({**base, 'incident_id': 'c' * 32, 'application': 'voting-app'}, incidents)
+    listed = registry.dispatch('list_incidents', {})
+    assert [i['incident_id'] for i in listed.data['incidents']] == ['c' * 32, 'a' * 32]
+    assert registry.dispatch('get_incident', {}).data['incident_id'] == 'c' * 32
+    assert not registry.dispatch('get_incident', {'incident_id': 'b' * 32}).ok

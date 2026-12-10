@@ -58,11 +58,11 @@ def parse_args(argv=None):
 
 def main(argv=None):
     args = parse_args(argv)
+    app = active_app()
     config = MonitorConfig(interval=args.interval, cooldown=args.cooldown, once=args.once,
                            max_cycles=args.max_cycles, incidents_path=args.incidents,
                            confidence_threshold=args.confidence_threshold,
-                           max_attempts=args.max_attempts, policy=args.policy)
-    app = active_app()
+                           max_attempts=args.max_attempts, policy=args.policy, application=app.name)
     try:
         with single_instance(LOCK_PATH), app.owned() as (lab, client):
             follow_up = None

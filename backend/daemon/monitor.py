@@ -46,6 +46,8 @@ class MonitorConfig:
     confidence_threshold: float = 0.80
     max_attempts: int = 8
     policy: str = 'ratio'
+    # The application this watchdog serves; every incident carries it so apps never mix.
+    application: str = 'voting-app'
 
     def __post_init__(self):
         for name in ('interval', 'cooldown', 'confidence_threshold'):
@@ -259,6 +261,7 @@ class Monitor:
         record = {
             'schema_version': SCHEMA_VERSION,
             'incident_id': uuid.uuid4().hex,
+            'application': self.config.application,
             'timestamp': datetime.now(timezone.utc).isoformat(),
             'trigger_event': {'reason': reason, 'events': events, 'degraded': problems, 'restarted': restarts,
                               'fingerprint_before': before, 'fingerprint_after': current,

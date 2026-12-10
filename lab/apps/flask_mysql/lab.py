@@ -130,26 +130,54 @@ class FlaskMysqlLab:
     def restore(self) -> dict[str, str]:
         """Undo every scenario: resume the db, reconnect backnet, start what is stopped."""
         targets = self.targets()
+        repaired = False
         db = targets.containers['db']
         if db.status == 'running' and _pid1_state(db) == 'frozen':
             db.kill(signal='SIGCONT')
+            repaired = True
         backend = targets.containers['backend']
         attached = backend.attrs.get('NetworkSettings', {}).get('Networks') or {}
         if not any(net.get('NetworkID') == targets.networks['backnet'].id for net in attached.values()):
             targets.networks['backnet'].connect(backend, aliases=['backend'])
-        db_restarted = False
+            repaired = True
         for service in ('db', 'backend', 'proxy'):  # dependency order
             container = targets.containers[service]
             container.reload()
             if container.status != 'running':
                 container.start()
-                db_restarted = db_restarted or service == 'db'
-            elif service == 'backend' and db_restarted:
-                # The sample keeps one MySQL connection from its first request and never reconnects.
+                repaired = repaired or service == 'db'
+            elif service == 'backend' and repaired:
+                # The sample keeps one MySQL connection from its first request and never
+                # reconnects; after any repair on its db path that connection is dead.
                 container.restart(timeout=10)
         _compose('up', '-d', '--wait', '--wait-timeout', '120', timeout=300)
-        self._record_ports()  # a restarted container may publish a new random port
+        ports = self._record_ports()  # a restarted container may publish a new random port
+        if not _serves(ports.get('proxy')):
+            # Seen after a SIGSTOP/SIGCONT of MariaDB: health checks pass but logins hang.
+            # A clean restart in dependency order is the restore of last resort.
+            for service in ('db', 'backend', 'proxy'):
+                self.targets().containers[service].restart(timeout=10)
+            _compose('up', '-d', '--wait', '--wait-timeout', '120', timeout=300)
+            ports = self._record_ports()
+            if not _serves(ports.get('proxy')):
+                raise RuntimeError('restore: the app still does not serve after a full restart')
         return self.status()
+
+
+def _serves(port: int | None, patience: float = 45.0) -> bool:
+    """True once GET / on the loopback port answers below 400 (the sample's first request is slow)."""
+    import requests
+    if port is None:
+        return False
+    deadline = time.monotonic() + patience
+    while time.monotonic() < deadline:
+        try:
+            if requests.get(f'http://127.0.0.1:{port}/', timeout=10).status_code < 400:
+                return True
+        except requests.RequestException:
+            pass
+        time.sleep(1)
+    return False
 
 
 def _pid1_state(container) -> str:

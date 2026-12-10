@@ -218,29 +218,49 @@ class ComposeLab:
             raise PermissionError('an adopted project is never changed by InfraSage')
         targets = self.targets()
         topology = self.topology()
+        repaired, reconnected, restarted = set(), set(), set()
         for service, container in targets.containers.items():
             container.reload()
             if container.status == 'running' and pid1_state(container) == 'frozen':
                 container.kill(signal='SIGCONT')
+                repaired.add(service)
             for role in topology.networks.get(service, ()):
                 if role in targets.networks and not _attached(container, targets.networks[role]):
                     targets.networks[role].connect(container, aliases=[service])
-        restarted = set()
+                    repaired.add(service)
+                    reconnected.add(service)
         for service in reversed(topology.pipeline()):  # dependencies first
             container = targets.containers[service]
             container.reload()
             if container.status != 'running':
                 container.start()
+                repaired.add(service)
                 restarted.add(service)
-        # A client that keeps one connection open (many do) never recovers on its own when a
-        # dependency restarts; restart running dependents, as Compose's depends_on restart would.
+        # A client that keeps one connection open (many do) never recovers by itself after its
+        # dependency was restarted, resumed or cut off; restart those clients, as Compose's
+        # depends_on restart would. A service that was itself reconnected restarts too.
         for service in reversed(topology.pipeline()):
-            if service not in restarted and topology.upstream(service) & restarted:
+            if service not in restarted and (service in reconnected or topology.upstream(service) & repaired):
                 targets.containers[service].restart(timeout=10)
                 restarted.add(service)
         _compose(manifest['project'], manifest['files'], 'up', '-d', '--wait', '--wait-timeout', '180', timeout=400)
         self._refresh_ports()
+        if not self._serving():
+            # Some servers pass their health check but stay broken after a freeze or a cut;
+            # a clean restart in dependency order is the restore of last resort.
+            for service in reversed(topology.pipeline()):
+                self.targets().containers[service].restart(timeout=10)
+            _compose(manifest['project'], manifest['files'], 'up', '-d', '--wait', '--wait-timeout', '180',
+                     timeout=400)
+            self._refresh_ports()
+            if not self._serving():
+                raise RuntimeError('restore: the app still does not serve after a full restart')
         return self.status()
+
+    def _serving(self) -> bool:
+        """Every HTTP service answers GET / below 400 on its loopback port."""
+        manifest = self.manifest()
+        return all(_serves(port) for port in (manifest.get('ports') or {}).values())
 
     def _refresh_ports(self) -> None:
         """A restarted container may publish a new random port."""
@@ -269,6 +289,21 @@ def pid1_state(container) -> str:
         if line.startswith('State:'):
             return 'frozen' if line.split()[1] in ('T', 't') else 'running'
     return 'unknown'
+
+
+def _serves(port: int | None, patience: float = 45.0) -> bool:
+    """True once GET / answers below 400; a service still warming up gets ``patience`` seconds."""
+    if port is None:
+        return False
+    deadline = time.monotonic() + patience
+    while time.monotonic() < deadline:
+        try:
+            if requests.get(f'http://127.0.0.1:{port}/', timeout=10).status_code < 400:
+                return True
+        except requests.RequestException:
+            pass
+        time.sleep(1)
+    return False
 
 
 def _speaks_http(port: int, patience: float = 20.0) -> bool:

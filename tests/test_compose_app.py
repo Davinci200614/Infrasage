@@ -251,3 +251,35 @@ def test_restore_starts_what_stopped_and_restarts_its_running_dependents(tmp_pat
     # db was stopped: start it, then restart api, web and worker (they depend on it); cache is untouched.
     assert calls[0] == ('start', 'db')
     assert {c for c in calls[1:]} == {('restart', 'api'), ('restart', 'web'), ('restart', 'worker')}
+
+
+def test_restore_escalates_to_a_full_restart_when_the_app_still_does_not_serve(tmp_path, monkeypatch, topology):
+    monkeypatch.setattr(compose_lab, 'STATE_ROOT', tmp_path)
+    monkeypatch.setattr(compose_lab, '_compose', lambda *args, **kwargs: None)
+    answers = iter([False, True])
+    monkeypatch.setattr(compose_lab, '_serves', lambda port: next(answers))
+    containers = make_targets(topology, 'no_fault').containers
+    restarts = []
+    for service, container in containers.items():
+        container.restart = lambda timeout=None, s=service: restarts.append(s)
+    client = MagicMock()
+    client.containers.get.side_effect = lambda identifier: next(c for c in containers.values() if c.id == identifier)
+    client.networks.get.side_effect = lambda identifier: SimpleNamespace(
+        id=identifier, attrs={'Labels': {'com.docker.compose.project': 'infrasage-c-shop'}})
+    lab = compose_lab.ComposeLab(client, 'shop')
+    lab.dir.mkdir(parents=True)
+    (lab.dir / 'manifest.json').write_text(json.dumps({
+        'project': 'infrasage-c-shop', 'files': ['x'], 'owned': True, 'token': 'tok',
+        'containers': {s: c.id for s, c in containers.items()},
+        'networks': {r: n.id for r, n in NETWORKS.items()}, 'ports': {'web': 1001}, 'port_keys': {},
+        'topology': topology.to_json()}))
+    lab.restore()
+    # Nothing looked broken, but the app did not serve: every service restarts, dependencies first.
+    assert restarts == list(reversed(topology.pipeline()))
+
+
+def test_the_kit_tcp_config_is_one_the_pinned_helper_accepts():
+    from backend.collectors.tcp_probe import valid_probe_config
+    config = dict(redis_host='10.0.0.3', redis_port=3306, connection_timeout=probekit.TCP_TIMEOUT,
+                  execution_deadline=probekit.TCP_DEADLINE, helper_image='sha256:' + 'a' * 64)
+    assert valid_probe_config(config)

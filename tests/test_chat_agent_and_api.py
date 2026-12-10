@@ -735,3 +735,93 @@ def test_the_validation_step_is_absent_while_the_tool_is_off():
     assert '4b. Validate' not in system_prompt()
     assert '4b. Validate' in system_prompt(True)
     assert '{validation}' not in system_prompt() + system_prompt(True)
+
+
+def test_events_and_calls_carry_layer_label_summary_and_duration(monkeypatch):
+    from backend.agent.chat_agent import NOTE_LIMIT
+    intent = tool_message(('a', 'run_investigation', {}), ('b', 'assess_investigation', {}))
+    intent['content'] = 'Healthy so far; checking the probes it skipped. ' * 20
+    provider, _ = mocked_client(intent, reply('**Verdict:** healthy.'))
+
+    def execute(name, arguments):
+        if name == 'run_investigation':
+            return ToolResult(tool=name, ok=True, data={
+                'investigation_id': 'abc123def456', 'decision': 'HEALTHY',
+                'top_beliefs': [{'hypothesis': 'no_fault', 'posterior': 0.8149682316864483}],
+                'verified_observations': [{'test_id': f't{i}', 'outcome': 'ok'} for i in range(7)],
+                'failed_checks': [], 'skipped_checks': []})
+        return ToolResult(tool=name, ok=True, data={
+            'investigation_id': 'abc123def456', 'recommended_action': 'refine',
+            'healthy_unchecked_probes': [{'test_id': f'p{i}'} for i in range(12)]})
+    monkeypatch.setattr('backend.agent.chat_agent.dispatch', execute)
+    events = []
+    with provider:
+        result = ChatAgent(LLMConfig(), client=provider).chat('Is it healthy?', on_event=events.append)
+
+    notes = [e for e in events if e['phase'] == 'note']
+    assert len(notes) == 1 and len(notes[0]['text']) <= NOTE_LIMIT
+    started = [e for e in events if e['phase'] == 'tool_started']
+    assert [(e['label'], e['layer']) for e in started] == [
+        ('Run investigation', 'inference'), ('Check the result', 'inference')]
+    finished = [e for e in events if e['phase'] == 'tool_finished']
+    # Rounded the way the model sees it, then quoted verbatim.
+    assert finished[0]['summary'] == 'healthy, no_fault 0.815, 7 probes'
+    assert finished[0]['leader'] == {'hypothesis': 'no_fault', 'posterior': 0.815}
+    assert finished[1]['summary'] == 'refine: 12 unused probes could refute healthy'
+    assert all(isinstance(e['duration_ms'], int) for e in finished)
+    call = result['tool_calls'][0]
+    assert call['label'] == 'Run investigation' and call['summary'] == finished[0]['summary']
+    assert call['layer'] == 'inference' and 'duration_ms' in call
+
+
+@pytest.mark.parametrize(('name', 'arguments', 'label'), [
+    ('get_logs', {'service': 'svc', 'tail': 50}, 'Read svc logs (50 lines)'),
+    ('run_investigation', {'resume_from': 'abc123def456', 'include_tests': ['a', 'b'],
+                           'run_all_included': True}, 'Resume abc123def456 with 2 probes, all must report'),
+    ('validate_in_twin', {'hypotheses': ['h1', 'h2']}, 'Validate h1 and h2 in a sandbox'),
+    ('test_connectivity', {'from_service': 'x', 'to_service': 'y', 'port': 6379}, 'Test x to y on port 6379'),
+    ('unknown_tool', {}, 'Unknown tool'),
+])
+def test_step_labels_come_from_the_arguments(name, arguments, label):
+    from backend.agent.chat_agent import _step_label
+    assert _step_label(name, arguments) == label
+
+
+@pytest.mark.parametrize(('name', 'result', 'summary'), [
+    ('validate_in_twin', {'ok': True, 'data': {'interpretation': 'refuted', 'differing_probes': ['p'],
+                                               'elapsed_seconds': 55.6}}, 'sandbox refuted, 1 probe differ, 55.6 s'),
+    ('list_services', {'ok': True, 'data': {'services': {'a': {'status': 'running'}, 'b': {'status': 'exited'},
+                                                          'c': {'status': 'running'}}}}, '1 exited, 2 running'),
+    ('run_probe', {'ok': False, 'error': 'busy'}, 'failed: busy'),
+    ('get_logs', {'ok': True, 'data': 'not a dict'}, 'done'),
+    ('inspect_service', {'ok': True, 'data': {'status': 'exited', 'exit_code': 143}}, 'exited, exit 143'),
+])
+def test_step_summaries_quote_the_tool_data(name, result, summary):
+    from backend.agent.chat_agent import _step_summary
+    assert _step_summary(name, result) == summary
+
+
+def test_prompt_asks_for_the_reply_format():
+    from backend.agent.chat_agent import system_prompt
+    prompt = system_prompt(False)
+    for heading in ('**Verdict:**', '### What happened', '### Evidence', '### Still uncertain', '### Next step'):
+        assert heading in prompt
+    assert 'reply format' in WRAP_UP
+
+
+@pytest.mark.parametrize('enabled', [False, True])
+def test_tools_endpoint_lists_the_toolkit_and_marks_the_sandbox_writer(monkeypatch, enabled):
+    from backend.tools import TOOL_REGISTRY
+    from backend.tools.twin_validation import SWITCH
+    if enabled:
+        monkeypatch.setenv(SWITCH, '1')
+    with TestClient(create_app(ChatAgent(LLMConfig())),
+                    backend_options={'use_uvloop': find_spec('uvloop') is not None}) as client:
+        body = client.get('/api/tools').json()
+    rows = {row['name']: row for row in body['tools']}
+    assert set(rows) == set(TOOL_REGISTRY)
+    assert [name for name, row in rows.items() if row['writes']] == ['validate_in_twin']
+    assert rows['validate_in_twin']['enabled'] is enabled
+    assert all(row['summary'].endswith('.') for row in rows.values())
+    assert body['limits']['rounds'] == 3 and body['limits']['tool_steps'] == MAX_TOOL_STEPS
+    assert body['catalogue']['probes'] == 19

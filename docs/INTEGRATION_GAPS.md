@@ -207,7 +207,7 @@ belong in a release artifact.
 | Live-action lock | One investigation or probe at a time, every entry point |
 | Application names | One adapter descriptor; guard test against literals |
 | Bound probes | 19, `worker_redis_endpoint` added this session |
-| Tests | 941 pass |
+| Tests | 955 pass |
 | Catalogue validation | passes |
 | Sandbox calibration | 30 valid runs, 25 traces |
 | T1 healthy parity | 19/19 |

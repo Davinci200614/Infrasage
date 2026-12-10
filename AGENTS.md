@@ -129,7 +129,12 @@ with a Docker Voting App lab adapter. The supported launcher is
   - The offline keyword router is the no-provider fallback only. The local Codex
     CLI option explains tool results from that router.
   - The chat reply carries `rounds`, each with the assessment the model asked
-    for. The console posts to `POST /api/chat/runs` and polls
+    for, and every tool call carries a plain-language `label`, a `summary` built
+    from the tool's own data, its `layer` and `duration_ms`; live events carry the
+    same, plus the model's own `note`. Replies follow one format (Verdict, What
+    happened, Evidence, Still uncertain, Next step). The console renders a verdict
+    card from `rounds` (never from the model's text), the step trace and a
+    Markdown report; `GET /api/tools` lists the toolkit. It posts to `POST /api/chat/runs` and polls
     `GET /api/chat/runs/{id}`. Every finished chat, including synchronous
     `POST /api/chat`, appends one line to `experiments/data/agent/chat_runs.jsonl`.
   - `backend/agent/evaluation.py` and `scripts/eval_agent.py` score the agent on
@@ -325,7 +330,7 @@ git diff --check
 ```
 
 Both pytest invocations must collect the same suite and pass. The prototype
-suite includes 941 tests (including the twin). The Core search must return zero matches
+suite includes 955 tests (including the twin). The Core search must return zero matches
 (`rg` exit status 1). Catalogue validation and the whitespace check must pass.
 When generating a model, validate it with
 `python3 scripts/validate_catalogues.py --probabilities PATH`.

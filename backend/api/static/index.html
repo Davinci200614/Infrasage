@@ -8,15 +8,18 @@
     // Apply the saved theme before first paint.
     try {
       const theme = localStorage.getItem('infrasage.theme');
-      if (['light', 'light-cobalt', 'light-graphite', 'dark'].includes(theme)) document.documentElement.dataset.theme = theme;
+      if (['light', 'light-cobalt', 'light-graphite', 'dark', 'midnight'].includes(theme)) document.documentElement.dataset.theme = theme;
+      if (localStorage.getItem('infrasage.density') === 'compact') document.documentElement.dataset.density = 'compact';
     } catch {}
   </script>
   <style>
     /* Light "field instrument" theme: neutral paper, one petrol accent, hard edges.
+       Colour encodes the tool layer and nothing is decorated: slate gathers evidence,
+       petrol infers, indigo is the one tool that writes (to a disposable sandbox only).
        Dark is an explicit choice only, so the default view stays light. */
     :root {
       color-scheme: light;
-      --canvas: #f3f4f2;
+      --canvas: #f4f6f5;
       --surface: #ffffff;
       --raised: #f8f8f6;
       --sunken: #e9eae7;
@@ -33,6 +36,9 @@
       --bad: #a6362d;
       --idle: #a6ada9;
       --user-bubble: #e8e9e5;
+      --layer-evidence: #5a6b75;
+      --layer-inference: #0b5c64;
+      --layer-sandbox: #4f46b5;
       --overlay-shadow: 0 14px 34px rgba(25, 28, 29, .18);
       --sans: "IBM Plex Sans", "Source Sans 3", "Segoe UI", system-ui, sans-serif;
       --mono: "IBM Plex Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
@@ -51,6 +57,7 @@
       --accent: #1b4d89; --accent-soft: #dde8f5; --accent-ink: #ffffff;
       --ok: #166b4a; --warn: #8d621a; --bad: #a3312b;
       --idle: #a3adba; --user-bubble: #e5eaf1;
+      --layer-inference: #1b4d89; --layer-sandbox: #7a3e9d;
     }
     :root[data-theme="light-graphite"] {
       --canvas: #f2f2ef; --surface: #ffffff; --sunken: #e7e7e3;
@@ -66,9 +73,23 @@
       --ink: #e6eae8; --muted: #9ba4a0; --faint: #8a938f; --line: #2a312e; --line-strong: #3a423f;
       --accent: #6cc2c6; --accent-ink: #08201f; --accent-soft: #16302f;
       --ok: #4fb383; --warn: #d0a04c; --bad: #dd7268; --idle: #5a6360; --user-bubble: #222a27;
+      --layer-evidence: #9aabb5; --layer-inference: #6cc2c6; --layer-sandbox: #a29cf2;
       --overlay-shadow: 0 14px 34px rgba(0, 0, 0, .55);
     }
+    :root[data-theme="midnight"] {
+      color-scheme: dark;
+      --canvas: #0d1322; --surface: #131b2e; --raised: #18213a; --sunken: #0f1627;
+      --ink: #eaeef7; --muted: #a3adc4; --faint: #8b96b0; --line: #243049; --line-strong: #34425f;
+      --accent: #86b7ff; --accent-ink: #0a1428; --accent-soft: #1b2b4a;
+      --ok: #5cc995; --warn: #e3b25b; --bad: #f0857b; --idle: #4d5a76; --user-bubble: #1d2740;
+      --layer-evidence: #a7b6c9; --layer-inference: #86b7ff; --layer-sandbox: #b8a6ff;
+      --overlay-shadow: 0 14px 34px rgba(0, 0, 0, .6);
+    }
+    :root[data-density="compact"] { font-size: 14px; }
+    :root[data-density="compact"] .message { margin-bottom: 18px; }
+    :root[data-density="compact"] .thread-inner { padding-top: 20px; }
     ::selection { background: var(--accent-soft); color: var(--ink); }
+    * { scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
 
     * { box-sizing: border-box; }
     [hidden] { display: none !important; }
@@ -391,7 +412,7 @@
     .field input {
       padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: var(--r-sm); background: var(--canvas);
     }
-    .segmented { display: grid; grid-template-columns: repeat(4, 1fr); padding: 3px; border-radius: var(--r-sm); background: var(--sunken); }
+    .segmented { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; padding: 3px; border-radius: var(--r-sm); background: var(--sunken); }
     .segmented button { padding: 6px 0; border-radius: 2px; font-size: .84rem; color: var(--muted); }
     .segmented button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--line-strong); }
     .provider { margin: 0 0 14px; padding: 10px 12px; border-radius: var(--r-sm); background: var(--canvas); font-size: .84rem; }
@@ -403,6 +424,140 @@
     .menu-note { margin: 10px 0 0; font-size: .78rem; color: var(--faint); }
 
     .scrim { display: none; }
+
+    /* ---------- Top bar pills ---------- */
+    .pill {
+      display: inline-flex; align-items: center; gap: 6px; max-width: 34%; padding: 3px 9px;
+      border: 1px solid var(--line); border-radius: 999px; font-size: .8rem; color: var(--muted);
+      white-space: nowrap;
+    }
+    .pill span:last-child { overflow: hidden; text-overflow: ellipsis; }
+    .pill.sandbox { border-color: color-mix(in srgb, var(--layer-sandbox) 45%, var(--line)); }
+    .pill .swatch { width: 8px; height: 8px; border-radius: 2px; background: var(--layer-inference); }
+    .pill.sandbox .swatch { background: var(--layer-sandbox); }
+
+    /* ---------- Verdict card inside a reply (built from the engine's rounds, not the model's text) ---------- */
+    .case {
+      margin: 0 0 14px; padding: 12px 14px 12px 16px; border: 1px solid var(--line); border-left: 3px solid var(--idle);
+      border-radius: var(--r-md); background: var(--raised);
+    }
+    .case[data-tone="healthy"] { border-left-color: var(--ok); }
+    .case[data-tone="diagnosed"] { border-left-color: var(--bad); }
+    .case[data-tone="abstain"], .case[data-tone="unknown"] { border-left-color: var(--warn); }
+    .case-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; }
+    .badge {
+      display: inline-flex; align-items: center; padding: 1px 8px; border-radius: 999px; font-size: .76rem; font-weight: 600;
+      background: var(--sunken); color: var(--muted);
+    }
+    .case[data-tone="healthy"] .badge { background: color-mix(in srgb, var(--ok) 16%, transparent); color: var(--ok); }
+    .case[data-tone="diagnosed"] .badge { background: color-mix(in srgb, var(--bad) 14%, transparent); color: var(--bad); }
+    .case[data-tone="abstain"] .badge, .case[data-tone="unknown"] .badge {
+      background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--warn);
+    }
+    .case-title { margin: 0; font-size: 1.12rem; font-weight: 600; letter-spacing: -.005em; }
+    .case-meter { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; margin: 10px 0 4px; }
+    .case-meter strong { font-variant-numeric: tabular-nums; font-weight: 600; font-size: .92rem; }
+    .case-meter .track { height: 8px; }
+    .case-meter .fill { background: var(--layer-inference); }
+    .case[data-tone="healthy"] .case-meter .fill { background: var(--ok); }
+    .case[data-tone="diagnosed"] .case-meter .fill { background: var(--bad); }
+    .case-note { margin: 0; font-size: .82rem; color: var(--faint); font-variant-numeric: tabular-nums; }
+    .path { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 10px 0 0; padding: 0; list-style: none; }
+    .path li { display: inline-flex; align-items: center; gap: 4px; font-size: .8rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .path li + li::before { content: ""; width: 14px; height: 1px; background: var(--line-strong); margin-right: 2px; }
+    .path b { font-weight: 600; color: var(--ink); }
+    .path .sandbox { color: var(--layer-sandbox); }
+
+    /* ---------- Investigation trace: the agent's own loop, step by step ---------- */
+    .stages { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; margin: 2px 0 12px; padding: 0; list-style: none; }
+    .stages li { padding-top: 6px; border-top: 3px solid var(--sunken); font-size: .76rem; color: var(--faint); }
+    .stages li.done { border-top-color: color-mix(in srgb, var(--accent) 45%, var(--line)); color: var(--muted); }
+    .stages li.active { border-top-color: var(--accent); color: var(--ink); font-weight: 600; }
+    .trace { position: relative; margin: 0; padding: 0; list-style: none; counter-reset: step; }
+    .trace::before {
+      content: ""; position: absolute; left: 9px; top: 8px; bottom: 8px; width: 2px; background: var(--line);
+    }
+    .step { position: relative; display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 2px 10px; padding: 5px 0; }
+    .step-node {
+      position: relative; z-index: 1; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%;
+      border: 2px solid var(--layer-inference); background: var(--surface);
+      font-size: .64rem; font-weight: 700; color: var(--layer-inference); font-variant-numeric: tabular-nums;
+    }
+    .step-node::after { counter-increment: step; content: counter(step); }
+    .step[data-layer="evidence"] .step-node { border-color: var(--layer-evidence); color: var(--layer-evidence); }
+    .step[data-layer="sandbox_action"] .step-node { border-color: var(--layer-sandbox); color: var(--layer-sandbox); }
+    .step.running .step-node { animation: pulse 1.2s infinite ease-in-out; }
+    .step.bad .step-node { border-color: var(--bad); color: var(--bad); }
+    .step-label { font-size: .88rem; font-weight: 500; overflow-wrap: anywhere; }
+    .step-time { font-size: .76rem; color: var(--faint); font-variant-numeric: tabular-nums; align-self: start; padding-top: 2px; }
+    .step-summary {
+      grid-column: 2 / span 2; font-size: .82rem; color: var(--muted); font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
+    }
+    .step.bad .step-summary { color: var(--bad); }
+    .step-bar { grid-column: 2; position: relative; height: 4px; max-width: 160px; margin-top: 3px; border-radius: 2px; background: var(--sunken); }
+    .step-bar i { display: block; height: 100%; border-radius: 2px; background: var(--layer-inference); }
+    .step-bar::after {
+      content: ""; position: absolute; top: -2px; bottom: -2px; left: var(--threshold, 80%); width: 2px; background: var(--ink); opacity: .5;
+    }
+    .step details { grid-column: 2 / span 2; }
+    .step details summary { cursor: pointer; width: max-content; font-size: .74rem; color: var(--faint); list-style: none; opacity: 0; }
+    .step:hover details summary, .step details[open] summary, .step details summary:focus-visible { opacity: 1; }
+    @media (hover: none) { .step details summary { opacity: 1; } }
+    .step details summary::-webkit-details-marker { display: none; }
+    .step details pre {
+      margin: 4px 0 0; padding: 6px 8px; border-radius: var(--r-sm); background: var(--sunken);
+      font-family: var(--mono); font-size: .76rem; overflow-x: auto;
+    }
+    .note-line {
+      grid-column: 2 / span 2; margin: 0; padding: 4px 0 4px 10px; border-left: 2px solid var(--line-strong);
+      font-size: .82rem; font-style: italic; color: var(--muted);
+    }
+    .note-line b { font-style: normal; font-weight: 600; color: var(--faint); }
+    .step.note { grid-template-columns: 20px minmax(0, 1fr); }
+    .step.note .step-node { visibility: hidden; }
+    .step.note .step-node::after { counter-increment: none; content: ""; }
+    .live-trace { margin-top: 2px; }
+    .live-trace .pending { padding: 0 0 8px; }
+    .worked {
+      margin-top: 12px; border: 1px solid var(--line); border-radius: var(--r-md);
+    }
+    .worked > summary {
+      list-style: none; display: flex; align-items: center; gap: 8px; padding: 8px 12px; cursor: pointer;
+      font-size: .86rem; color: var(--muted);
+    }
+    .worked > summary::-webkit-details-marker { display: none; }
+    .worked > summary .chevron { transition: transform .15s ease; }
+    .worked[open] > summary .chevron { transform: rotate(90deg); }
+    .worked > summary em { margin-left: auto; font-style: normal; font-size: .78rem; color: var(--faint); font-variant-numeric: tabular-nums; }
+    .worked-body { padding: 4px 12px 10px; border-top: 1px solid var(--line); }
+    .legend-row { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 8px 0 6px; font-size: .76rem; color: var(--faint); }
+    .legend-row span { display: inline-flex; align-items: center; gap: 6px; }
+    .legend-row i { width: 9px; height: 9px; border-radius: 50%; border: 2px solid var(--layer-inference); }
+    .legend-row i.evidence { border-color: var(--layer-evidence); }
+    .legend-row i.sandbox_action { border-color: var(--layer-sandbox); }
+
+    /* The reply's own section headings (the fixed reply format) */
+    .message.assistant .md h3 { margin: 1.1em 0 .35em; font-size: .9rem; font-weight: 600; color: var(--muted); }
+    .message.assistant .md > p:first-child strong:first-child { color: var(--ink); }
+    .message.assistant .md { max-width: 72ch; line-height: 1.6; }
+
+    /* ---------- Agent toolkit (panel) ---------- */
+    .toolkit-limits { margin: 0 0 10px; font-size: .8rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .toolkit-group { margin: 0 0 10px; }
+    .toolkit-group h4 { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; font-size: .82rem; font-weight: 600; }
+    .toolkit-group h4 i { width: 9px; height: 9px; border-radius: 50%; border: 2px solid var(--layer-inference); }
+    .toolkit-group[data-layer="evidence"] h4 i { border-color: var(--layer-evidence); }
+    .toolkit-group[data-layer="sandbox_action"] h4 i { border-color: var(--layer-sandbox); }
+    .toolkit-group h4 small { margin-left: auto; font-weight: 400; color: var(--faint); }
+    .toolkit-group p { margin: 0 0 6px 17px; font-size: .78rem; color: var(--faint); }
+    .toolkit-group ul { display: flex; flex-wrap: wrap; gap: 4px; list-style: none; margin: 0 0 0 17px; padding: 0; }
+    .toolkit-group li {
+      padding: 1px 7px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface);
+      font-family: var(--mono); font-size: .72rem; color: var(--ink); cursor: help;
+    }
+    .toolkit-group[data-layer="sandbox_action"] li { border-color: color-mix(in srgb, var(--layer-sandbox) 50%, var(--line)); }
+    .toolkit-group li.off { opacity: .5; text-decoration: line-through; }
+
 
     /* ---------- Responsive ---------- */
     @media (max-width: 1180px) {
@@ -452,6 +607,7 @@
     <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path stroke="currentColor" stroke-width="1.8" d="M15 4v16"/></symbol>
     <symbol id="i-menu" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4 7h16M4 12h16M4 17h16"/></symbol>
     <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 4v11M7 10l5 5 5-5M5 19h14"/></symbol>
   </svg>
 
   <div class="app" id="app">
@@ -479,7 +635,8 @@
         <button class="icon-button only-narrow" id="open-sidebar" type="button" aria-label="Open conversations">
           <svg width="20" height="20" aria-hidden="true"><use href="#i-menu"/></svg>
         </button>
-        <h1 id="chat-title">InfraSage Chatbot</h1>
+        <h1 id="chat-title">InfraSage</h1>
+        <span class="pill" id="agent-pill" hidden title=""><i class="swatch" aria-hidden="true"></i><span id="agent-pill-text">Agent</span></span>
         <span class="model-status" id="provider-mode" role="status" title="">
           <span class="dot" id="provider-dot" aria-hidden="true"></span><span id="provider-text">Checking the model…</span>
         </span>
@@ -498,7 +655,7 @@
             <svg width="18" height="18" aria-hidden="true"><use href="#i-send"/></svg>
           </button>
         </form>
-        <p class="composer-hint">Enter sends, Shift+Enter adds a line. Every tool is read-only; answers cite the evidence they used.</p>
+        <p class="composer-hint" id="composer-hint">Enter sends, Shift+Enter adds a line, / jumps here. The agent reads the lab and never changes it.</p>
       </div>
     </main>
 
@@ -539,6 +696,11 @@
           </div>
           <p class="action-note" id="action-note" role="status"></p>
         </section>
+        <section class="panel-block" id="toolkit" aria-labelledby="toolkit-title">
+          <h3 id="toolkit-title">Agent toolkit</h3>
+          <p class="toolkit-limits" id="toolkit-limits">Loading the tools…</p>
+          <div id="toolkit-groups"></div>
+        </section>
       </div>
       <div class="account" id="account">
         <div class="account-menu" id="account-menu" role="dialog" aria-label="Account and settings" hidden>
@@ -553,6 +715,14 @@
               <button type="button" data-theme-choice="light-cobalt">Cobalt</button>
               <button type="button" data-theme-choice="light-graphite">Graphite</button>
               <button type="button" data-theme-choice="dark">Dark</button>
+              <button type="button" data-theme-choice="midnight">Midnight</button>
+            </div>
+          </div>
+          <div class="field">
+            <span class="legend" id="density-legend">Density</span>
+            <div class="segmented" role="group" aria-labelledby="density-legend">
+              <button type="button" data-density-choice="comfortable">Comfortable</button>
+              <button type="button" data-density-choice="compact">Compact</button>
             </div>
           </div>
           <div class="provider">
@@ -871,7 +1041,7 @@
         ['What does the no_fault hypothesis mean?', 'How a HEALTHY verdict is reached', 'explain no_fault'],
       ];
       if (view.kind === 'fault') {
-        const rows = [['Run a full investigation', 'Probe the live lab and rank all 16 causes', 'investigate']];
+        const rows = [['Run a full investigation', 'Probe the live lab and rank every catalogued cause', 'investigate']];
         if (leader) rows.push(['Explain ' + leader[0], 'Prior, likelihoods and observability', 'explain ' + leader[0]]);
         else if (downService) rows.push(['Read the ' + downService + ' logs', 'Bounded, redacted log lines', 'logs ' + downService]);
         rows.push(['Check the lab status', 'Services, health, ports and restarts', 'status']);
@@ -879,13 +1049,13 @@
         return rows.slice(0, 4);
       }
       if (view.kind === 'abstain') return [
-        ['Run a full investigation', 'Probe the live lab and rank all 16 causes', 'investigate'],
+        ['Run a full investigation', 'Probe the live lab and rank every catalogued cause', 'investigate'],
         ['Trace the last investigation', 'Every probe and its outcome', 'trace'],
         ['Check the lab status', 'Services, health, ports and restarts', 'status'],
         ['What does the no_fault hypothesis mean?', 'How a HEALTHY verdict is reached', 'explain no_fault'],
       ];
       return [
-        ['Run a full investigation', 'Probe the live lab and rank all 16 causes', 'investigate'],
+        ['Run a full investigation', 'Probe the live lab and rank every catalogued cause', 'investigate'],
         ['Check the lab status', 'Services, health, ports and restarts', 'status'],
         ['Show recent events', 'Container and network lifecycle events', 'events'],
         ['What does the no_fault hypothesis mean?', 'How a HEALTHY verdict is reached', 'explain no_fault'],
@@ -895,9 +1065,16 @@
       const view = labView();
       const box = element('div', 'welcome');
       box.append(stateBanner(view));
-      box.append(element('h2', '', 'Diagnose the Voting App lab'),
-                 element('p', 'welcome-copy', 'Read-only tools over five services, 22 tests and 17 live probes. ' +
-                                              'Run a diagnosis, check the state, or explain the model.'));
+      const counts = toolkit && toolkit.catalogue;
+      const serviceCount = adapter ? adapter.services.length : null;
+      box.append(element('h2', '', 'What is wrong with the lab?'),
+                 element('p', 'welcome-copy', (counts && serviceCount
+                   ? 'The agent gathers evidence across ' + serviceCount + ' services, ranks ' + counts.hypotheses +
+                     ' causes with ' + counts.probes + ' live probes, checks its own result and shows every step. '
+                   : 'The agent gathers evidence, ranks the catalogued causes with live probes, checks its own result and shows every step. ') +
+                   (toolkit && toolkit.tools.some(tool => tool.writes && tool.enabled)
+                     ? 'It can confirm a cause in a disposable sandbox; the lab itself is never changed.'
+                     : 'It reads the lab and never changes it.')));
       box.append(element('p', 'context-label', 'Assistant context'));
       box.append(contextChips(view));
       const grid = element('div', 'suggestions');
@@ -919,33 +1096,201 @@
               leader ? leader[1].toFixed(3) : '', lab.incidents == null ? '' : lab.incidents,
               modelMode.mode || '', modelMode.model || ''].join('|');
     }
-    function refreshWelcome() {
+    function refreshWelcome(force) {
       if (sending) return;
       const chat = activeChat();
       if (chat && chat.messages.length) return;
       const inner = byId('thread-inner');
-      if (inner.dataset.welcomeSig === welcomeSignature()) return;
+      if (!force && inner.dataset.welcomeSig === welcomeSignature()) return;
       renderThread();
     }
 
-    function toolDisclosure(calls) {
-      const details = element('details', 'tool-calls');
-      const summary = element('summary');
-      const failed = calls.filter(call => !call.ok).length;
-      summary.append(icon('chevron', 14), element('span', '', 'Used ' + calls.length + (calls.length === 1 ? ' tool' : ' tools') +
-                                                   (failed ? ', ' + failed + ' failed' : '')));
-      const list = element('ul', 'tool-list');
-      for (const call of calls) {
-        const row = element('li', 'tool-row');
-        const header = element('header');
-        header.append(element('code', '', call.name), element('span', 'result' + (call.ok ? '' : ' failed'), call.ok ? 'Completed' : 'Failed'));
-        row.append(header);
-        const args = call.arguments && Object.keys(call.arguments).length ? JSON.stringify(call.arguments, null, 2) : null;
-        if (args) row.append(element('pre', '', args));
+    // ---------- Investigation trace and verdict card ----------
+    const STAGES = ['Gather', 'Diagnose', 'Check', 'Refine', 'Validate'];
+    const LAYERS = {
+      evidence: ['Evidence', 'reads facts: services, logs, events, config'],
+      inference: ['Inference', 'runs probes and the Bayesian engine, then checks the result'],
+      sandbox_action: ['Sandbox action', 'writes only to a disposable sandbox copy'],
+    };
+    let toolkit = null;
+    const fmtMs = ms => !Number.isFinite(ms) ? '' : ms < 1000 ? ms + ' ms' : (ms / 1000).toFixed(ms < 10000 ? 1 : 0) + ' s';
+
+    function stageOf(step) {
+      if (step.name === 'validate_in_twin') return 4;
+      if (step.name === 'run_investigation') return /^Resume/.test(step.label || '') ? 3 : 1;
+      if (step.name === 'run_probe') return 1;
+      if (step.layer === 'evidence') return 0;
+      return 2;
+    }
+    function stepsFromEvents(events) {
+      const steps = [];
+      for (const event of events || []) {
+        if (event.phase === 'note') steps.push({ note: event.text });
+        else if (event.phase === 'tool_started') {
+          steps.push({ name: event.tool, layer: event.layer, label: event.label || humanize(event.tool), running: true });
+        } else if (event.phase === 'tool_finished') {
+          const open = [...steps].reverse().find(step => step.name === event.tool && step.running);
+          const target = open || {}; if (!open) steps.push(target);
+          Object.assign(target, { name: event.tool, layer: event.layer, label: event.label || humanize(event.tool),
+                                  running: false, ok: event.ok, summary: event.summary, duration_ms: event.duration_ms,
+                                  leader: event.leader || null });
+        }
+      }
+      return steps;
+    }
+    function stepsFromCalls(calls) {
+      // Chats saved before step labels existed still render, with the tool name as the label.
+      return (calls || []).map(call => ({ ...call, label: call.label || humanize(call.name), running: false }));
+    }
+    function stageStrip(steps, live) {
+      const list = element('ol', 'stages');
+      list.setAttribute('aria-label', 'Investigation loop');
+      const touched = new Set(steps.filter(step => step.name).map(stageOf));
+      const running = [...steps].reverse().find(step => step.running);
+      const active = running ? stageOf(running) : live ? null : -1;
+      STAGES.forEach((name, index) => {
+        const item = element('li', index === active ? 'active' : touched.has(index) ? 'done' : '', name);
+        if (index === active) item.setAttribute('aria-current', 'step');
+        list.append(item);
+      });
+      return list;
+    }
+    function traceList(steps) {
+      const list = element('ol', 'trace');
+      list.style.setProperty('--threshold', (threshold * 100) + '%');
+      for (const step of steps) {
+        if (step.note) {
+          const row = element('li', 'step note');
+          const line = element('p', 'note-line');
+          line.append(element('b', '', 'Agent: '), document.createTextNode(step.note));
+          row.append(element('span', 'step-node'), line);
+          list.append(row);
+          continue;
+        }
+        const tone = step.running ? 'running' : step.ok === false ? 'bad' : 'done';
+        const row = element('li', 'step ' + tone);
+        row.dataset.layer = step.layer || 'inference';
+        const node = element('span', 'step-node'); node.setAttribute('aria-hidden', 'true');
+        row.append(node, element('span', 'step-label', step.label),
+                   element('span', 'step-time', step.running ? 'running' : fmtMs(step.duration_ms)));
+        if (step.summary || step.running) row.append(element('span', 'step-summary', step.running ? 'Working…' : step.summary));
+        const value = step.leader && typeof step.leader.posterior === 'number' ? step.leader.posterior : NaN;
+        if (Number.isFinite(value) && value >= 0 && value <= 1) {
+          const bar = element('span', 'step-bar'); bar.setAttribute('aria-hidden', 'true');
+          const fill = element('i'); fill.style.width = (value * 100) + '%';
+          bar.append(fill); row.append(bar);
+        }
+        if (step.arguments && Object.keys(step.arguments).length) {
+          const details = element('details');
+          details.append(element('summary', '', 'Arguments'), element('pre', '', JSON.stringify(step.arguments, null, 2)));
+          row.append(details);
+        }
         list.append(row);
       }
-      details.append(summary, list);
-      return details;
+      return list;
+    }
+    function layerLegend(steps) {
+      const used = [...new Set(steps.filter(step => step.layer).map(step => step.layer))];
+      const row = element('div', 'legend-row');
+      for (const layer of used) {
+        const item = element('span'); const dot = element('i', layer); dot.setAttribute('aria-hidden', 'true');
+        item.append(dot, document.createTextNode((LAYERS[layer] || [humanize(layer)])[0]));
+        row.append(item);
+      }
+      return row;
+    }
+
+    const unknownCauses = () => new Set((adapter && adapter.unknown_hypotheses) || ['other_unknown']);
+    function caseView(rounds) {
+      const done = (rounds || []).filter(round => round.ok && round.decision && round.top_beliefs?.length);
+      if (!done.length) return null;
+      const last = done.at(-1);
+      const [leader, runner] = last.top_beliefs;
+      const decision = String(last.decision).toUpperCase();
+      const unknown = unknownCauses().has(leader.hypothesis);
+      const tone = decision === 'HEALTHY' ? 'healthy' : decision === 'DIAGNOSED' ? 'diagnosed' : unknown ? 'unknown' : 'abstain';
+      const badge = { healthy: 'Healthy', diagnosed: 'Diagnosed', unknown: 'Unknown cause', abstain: 'Not confirmed' }[tone];
+      const title = tone === 'healthy' ? 'No fault found'
+        : tone === 'diagnosed' ? humanize(leader.hypothesis)
+        : tone === 'unknown' ? 'No catalogued cause fits the evidence'
+        : 'Leading suspect: ' + humanize(leader.hypothesis);
+      const validation = [...done].reverse().map(round => round.validation).find(Boolean) || null;
+      return { tone, badge, title, leader, runner, decision, rounds: done, validation };
+    }
+    function caseCard(rounds) {
+      const view = caseView(rounds);
+      if (!view) return null;
+      const card = element('section', 'case');
+      card.dataset.tone = view.tone;
+      card.setAttribute('aria-label', 'Engine verdict');
+      const head = element('div', 'case-head');
+      head.append(element('span', 'badge', view.badge), element('p', 'case-title', view.title));
+      card.append(head);
+      const meter = element('div', 'case-meter');
+      const track = element('div', 'track'); track.setAttribute('aria-hidden', 'true');
+      track.style.setProperty('--threshold', (threshold * 100) + '%');
+      const fill = element('div', 'fill'); fill.style.width = (view.leader.posterior * 100) + '%';
+      track.append(fill);
+      const value = element('strong', '', percent(view.leader.posterior));
+      value.title = view.leader.hypothesis + ' = ' + view.leader.posterior;
+      meter.append(track, value);
+      card.append(meter);
+      card.append(element('p', 'case-note', 'Posterior of ' + humanize(view.leader.hypothesis) + ' from the engine; ' +
+        Math.round(threshold * 100) + '% is needed for a verdict.' +
+        (view.runner ? ' Runner-up: ' + humanize(view.runner.hypothesis) + ', ' + percent(view.runner.posterior) + '.' : '')));
+      const path = element('ol', 'path');
+      path.setAttribute('aria-label', 'Decision path');
+      const said = { HEALTHY: 'healthy', DIAGNOSED: 'diagnosed', ABSTAIN: 'not confirmed' };
+      view.rounds.forEach((round, index) => {
+        const top = round.top_beliefs[0];
+        const item = element('li');
+        item.title = top.hypothesis + ' = ' + top.posterior;
+        item.append(document.createTextNode('Round ' + (index + 1) + ': ' +
+          (said[String(round.decision).toUpperCase()] || String(round.decision).toLowerCase()) + ' '),
+          element('b', '', percent(top.posterior)));
+        path.append(item);
+        const action = round.assessment && round.assessment.recommended_action;
+        if (action) path.append(element('li', '', 'check says ' + action));
+      });
+      if (view.validation) {
+        const label = view.validation.ok ? 'sandbox ' + (view.validation.interpretation || 'done') : 'sandbox failed';
+        path.append(element('li', 'sandbox', label));
+      }
+      card.append(path);
+      return card;
+    }
+
+    function reportMarkdown(message) {
+      const view = caseView(message.rounds);
+      const lines = ['# InfraSage investigation report', '', 'Generated ' + new Date(message.at || Date.now()).toLocaleString() + '.', ''];
+      if (message.question) lines.push('**Question:** ' + message.question, '');
+      if (view) {
+        lines.push('## Engine verdict', '', '- State: ' + view.badge, '- Leader: ' + view.leader.hypothesis + ' ' + view.leader.posterior);
+        if (view.runner) lines.push('- Runner-up: ' + view.runner.hypothesis + ' ' + view.runner.posterior);
+        lines.push('- Threshold: ' + threshold);
+        if (view.validation) lines.push('- Sandbox validation: ' + (view.validation.interpretation || 'failed'));
+        lines.push('');
+      }
+      lines.push('## Answer', '', message.content || '', '');
+      const steps = stepsFromCalls(message.calls);
+      if (steps.length) {
+        lines.push('## Steps', '', '| # | Step | Layer | Result | Time |', '| --- | --- | --- | --- | --- |');
+        steps.forEach((step, index) => lines.push('| ' + (index + 1) + ' | ' + step.label.replaceAll('|', '\\|') + ' | ' +
+          (step.layer || '') + ' | ' + String(step.summary || (step.ok ? 'done' : 'failed')).replaceAll('|', '\\|') + ' | ' + fmtMs(step.duration_ms) + ' |'));
+        lines.push('');
+      }
+      lines.push('Probabilities come from the Bayesian engine. Sandbox validation never changes them.');
+      return lines.join('\n');
+    }
+    function messageAction(label, iconName, handler) {
+      const button = element('button', 'text-button'); button.type = 'button';
+      button.append(icon(iconName, 14), element('span', '', label));
+      button.addEventListener('click', async () => {
+        try { button.lastChild.textContent = await handler(); }
+        catch { button.lastChild.textContent = label + ' failed'; }
+        setTimeout(() => { button.lastChild.textContent = label; }, 1600);
+      });
+      return button;
     }
 
     function messageNode(message) {
@@ -961,7 +1306,23 @@
         const notice = element('div', 'notice' + (message.error ? ' error' : ''), message.notice);
         body.append(notice);
       }
+      const card = caseCard(message.rounds);
+      if (card) body.append(card);
       body.append(markdown(message.content));
+      const steps = stepsFromCalls(message.calls);
+      if (steps.length) {
+        const worked = element('details', 'worked');
+        const summary = element('summary');
+        const total = steps.reduce((sum, step) => sum + (Number(step.duration_ms) || 0), 0);
+        const failed = steps.filter(step => step.ok === false).length;
+        summary.append(icon('chevron', 14), element('span', '', 'How I worked it out: ' + steps.length +
+          (steps.length === 1 ? ' step' : ' steps') + (failed ? ', ' + failed + ' failed' : '')),
+          element('em', '', total ? fmtMs(total) : ''));
+        const inner = element('div', 'worked-body');
+        inner.append(layerLegend(steps), stageStrip(steps, false), traceList(steps));
+        worked.append(summary, inner);
+        body.append(worked);
+      }
       if (message.context) {
         const details = element('details', 'tool-calls context-call');
         const summary = element('summary');
@@ -969,16 +1330,23 @@
         details.append(summary, element('pre', '', message.context));
         body.append(details);
       }
-      if (message.calls?.length) body.append(toolDisclosure(message.calls));
       const tools = element('div', 'message-tools');
-      const copy = element('button', 'text-button'); copy.type = 'button';
-      copy.append(icon('copy', 14), element('span', '', 'Copy'));
-      copy.addEventListener('click', async () => {
-        try { await navigator.clipboard.writeText(message.content); copy.lastChild.textContent = 'Copied'; }
-        catch { copy.lastChild.textContent = 'Copy failed'; }
-        setTimeout(() => { copy.lastChild.textContent = 'Copy'; }, 1600);
-      });
-      tools.append(copy);
+      tools.append(messageAction('Copy', 'copy', async () => {
+        await navigator.clipboard.writeText(message.content); return 'Copied';
+      }));
+      if (!message.error) {
+        tools.append(messageAction('Copy report', 'copy', async () => {
+          await navigator.clipboard.writeText(reportMarkdown(message)); return 'Report copied';
+        }));
+        tools.append(messageAction('Download report', 'download', async () => {
+          const blob = new Blob([reportMarkdown(message)], { type: 'text/markdown' });
+          const link = element('a'); link.href = URL.createObjectURL(blob);
+          link.download = 'infrasage-report-' + new Date(message.at || Date.now()).toISOString().slice(0, 19).replaceAll(':', '') + '.md';
+          document.body.append(link); link.click(); link.remove();
+          setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+          return 'Downloaded';
+        }));
+      }
       body.append(tools);
       entry.setAttribute('aria-label', 'InfraSage reply');
       entry.append(mark, body);
@@ -989,7 +1357,7 @@
       const chat = activeChat();
       const inner = byId('thread-inner');
       const empty = !chat || !chat.messages.length;
-      byId('chat-title').textContent = empty ? 'InfraSage Chatbot' : chat.title;
+      byId('chat-title').textContent = empty ? 'InfraSage' : chat.title;
       if (empty) {
         inner.replaceChildren(renderWelcome());
         inner.dataset.welcomeSig = welcomeSignature();
@@ -1006,36 +1374,31 @@
     function pendingNode() {
       const entry = element('article', 'message assistant');
       const mark = element('div', 'avatar-assistant'); mark.append(icon('mark', 18));
+      const body = element('div', 'content live-trace');
       const status = element('div', 'pending');
       const dots = element('span', 'pulse'); dots.append(element('i'), element('i'), element('i'));
-      const label = element('span', '', 'Working');
+      const label = element('span', '', 'Reading the question');
       status.append(dots, label);
-      entry.append(mark, status);
+      const strip = element('div'); const trace = element('div');
+      body.append(status, strip, trace);
+      entry.append(mark, body);
       const started = Date.now();
-      const timer = setInterval(() => {
+      let stepCount = 0;
+      const tick = () => {
         const seconds = Math.round((Date.now() - started) / 1000);
-        label.textContent = seconds < 2 ? 'Working' : 'Working for ' + seconds + ' s';
-      }, 1000);
-      return { entry, stop: () => clearInterval(timer) };
-    }
-
-    function renderChatSteps(list, events) {
-      const rows = [];
-      for (const event of events || []) {
-        if (event.phase === 'tool_started') rows.push({ tool: event.tool, tone: 'running' });
-        else if (event.phase === 'tool_finished') {
-          const open = [...rows].reverse().find(row => row.tool === event.tool && row.tone === 'running');
-          if (open) { open.tone = event.ok ? 'done' : 'bad'; open.decision = event.decision; }
-          else rows.push({ tool: event.tool, tone: event.ok ? 'done' : 'bad', decision: event.decision });
-        }
-      }
-      list.replaceChildren(...rows.map(row => {
-        const item = element('li', 'run-step ' + row.tone);
-        const label = String(row.tool).replaceAll('_', ' ')
-          + (row.decision ? ' — ' + String(row.decision).toLowerCase() : '');
-        item.append(element('i'), element('span', '', label));
-        return item;
-      }));
+        label.textContent = (stepCount ? 'Working: ' + stepCount + (stepCount === 1 ? ' step' : ' steps') : 'Reading the question') +
+          (seconds >= 2 ? ', ' + seconds + ' s' : '');
+      };
+      const timer = setInterval(tick, 1000);
+      const render = events => {
+        const steps = stepsFromEvents(events);
+        stepCount = steps.filter(step => step.name).length;
+        tick();
+        if (!steps.length) return;
+        strip.replaceChildren(stageStrip(steps, true));
+        trace.replaceChildren(traceList(steps));
+      };
+      return { entry, render, stop: () => clearInterval(timer) };
     }
 
     function setSending(value) {
@@ -1057,15 +1420,16 @@
       byId('thread').scrollTop = byId('thread').scrollHeight;
       try {
         const started = await request('/api/chat/runs', { message, history: chat.history || [] });
-        const steps = element('ol', 'run-steps');
-        steps.style.gridColumn = '2';
-        steps.style.margin = '8px 0 0';
-        pending.entry.append(steps);
         let response;
+        let seen = -1;
         for (;;) {
           await new Promise(resolve => setTimeout(resolve, 400));
           const state = await request('/api/chat/runs/' + started.run_id);
-          renderChatSteps(steps, state.events);
+          if ((state.events || []).length !== seen) {
+            seen = (state.events || []).length;
+            pending.render(state.events);
+            byId('thread').scrollTop = byId('thread').scrollHeight;
+          }
           if (state.state === 'running') continue;
           if (state.state === 'error') throw new Error(state.error || 'The chat run failed.');
           response = state.result;
@@ -1073,8 +1437,14 @@
         }
         if (!response) throw new Error('The chat run returned no result.');
         chat.history = response.history;
-        const calls = (response.tool_calls || []).map(call => ({ name: call.name, arguments: call.arguments, ok: call.ok }));
-        const reply = { role: 'assistant', content: response.reply, calls };
+        // Keep only what the trace and the report need: the browser stores every chat.
+        const calls = (response.tool_calls || []).map(call => ({
+          name: call.name, arguments: call.arguments, ok: call.ok, label: call.label, summary: call.summary,
+          layer: call.layer, duration_ms: call.duration_ms,
+          leader: call.name === 'run_investigation' ? (call.result?.data?.top_beliefs || [])[0] || null : null,
+        }));
+        const reply = { role: 'assistant', content: response.reply, calls, rounds: response.rounds || [],
+                        question: message, at: new Date().toISOString() };
         if (response.context) reply.context = response.context;
         if (response.mode === 'offline_fallback') {
           reply.notice = 'Answered by offline commands' + (response.fallback_reason ? ': ' + response.fallback_reason + '.' : '.');
@@ -1152,7 +1522,8 @@
         renderServices(lab.services);
         byId('status-note').textContent = result.ok
           ? 'Updated ' + lab.checkedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
-          : result.error;
+          : /manifest/i.test(result.error || '') ? 'Lab not started. Run ./infrasage.sh start.'
+          : String(result.error || 'Lab state unavailable.').replace(/^[A-Za-z]+Error:\s*/, '');
       } catch (error) {
         lab.services = {};
         lab.statusError = error.message;
@@ -1401,7 +1772,7 @@
       if (!activeChat()?.messages.length) renderThread();
     });
 
-    const THEMES = ['light', 'light-cobalt', 'light-graphite', 'dark'];
+    const THEMES = ['light', 'light-cobalt', 'light-graphite', 'dark', 'midnight'];
     function currentTheme() {
       try {
         const saved = localStorage.getItem('infrasage.theme');
@@ -1466,15 +1837,75 @@
     }
     byId('scrim').addEventListener('click', closeDrawers);
 
+    // ---------- Agent toolkit ----------
+    async function loadToolkit() {
+      toolkit = await request('/api/tools');
+      const limits = toolkit.limits;
+      byId('toolkit-limits').textContent = 'Per message: up to ' + limits.rounds + ' investigation rounds, ' +
+        limits.probes + ' probes, ' + limits.validations + ' sandbox validation and ' + limits.tool_steps + ' tool calls.';
+      const groups = byId('toolkit-groups');
+      groups.replaceChildren(...Object.keys(LAYERS).map(layer => {
+        const tools = toolkit.tools.filter(tool => tool.layer === layer);
+        if (!tools.length) return document.createTextNode('');
+        const group = element('div', 'toolkit-group'); group.dataset.layer = layer;
+        const heading = element('h4'); const dot = element('i'); dot.setAttribute('aria-hidden', 'true');
+        const on = tools.filter(tool => tool.enabled).length;
+        heading.append(dot, document.createTextNode(LAYERS[layer][0]), element('small', '', on + ' of ' + tools.length + ' on'));
+        const list = element('ul');
+        for (const tool of tools) {
+          const item = element('li', tool.enabled ? '' : 'off', tool.name);
+          item.title = (tool.writes ? 'Writes to a disposable sandbox only. ' : '') + tool.summary +
+            (tool.enabled ? '' : ' Off on this server: set INFRASAGE_AGENT_TWIN_VALIDATION=1.');
+          item.tabIndex = 0;
+          list.append(item);
+        }
+        group.append(heading, element('p', '', LAYERS[layer][1]), list);
+        return group;
+      }));
+      const sandbox = toolkit.tools.find(tool => tool.writes);
+      const pill = byId('agent-pill');
+      pill.hidden = false;
+      pill.classList.toggle('sandbox', Boolean(sandbox && sandbox.enabled));
+      byId('agent-pill-text').textContent = sandbox && sandbox.enabled ? 'Agent with sandbox checks' : 'Agent, read-only';
+      pill.title = toolkit.tools.filter(tool => tool.enabled).length + ' tools available to the agent';
+      byId('composer-hint').textContent = 'Enter sends, Shift+Enter adds a line, / jumps here. ' +
+        (sandbox && sandbox.enabled ? 'The agent may test a cause in a disposable sandbox; it never changes the lab.'
+                                    : 'The agent reads the lab and never changes it.');
+      refreshWelcome(true);
+    }
+
+    // ---------- Keyboard ----------
+    document.addEventListener('keydown', event => {
+      const typing = /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName || '');
+      if (event.key === '/' && !typing && !event.ctrlKey && !event.metaKey) { event.preventDefault(); input.focus(); }
+      if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === 'o') {
+        event.preventDefault(); byId('new-chat').click();
+      }
+    });
+
+    // ---------- Density ----------
+    function applyDensity(choice) {
+      const density = choice === 'compact' ? 'compact' : 'comfortable';
+      if (density === 'compact') document.documentElement.dataset.density = 'compact';
+      else delete document.documentElement.dataset.density;
+      try { localStorage.setItem('infrasage.density', density); } catch {}
+      document.querySelectorAll('[data-density-choice]').forEach(button =>
+        button.setAttribute('aria-pressed', String(button.dataset.densityChoice === density)));
+    }
+    document.querySelectorAll('[data-density-choice]').forEach(button =>
+      button.addEventListener('click', () => applyDensity(button.dataset.densityChoice)));
+
     // ---------- Start ----------
     applyTheme(currentTheme());
+    applyDensity((() => { try { return localStorage.getItem('infrasage.density'); } catch { return null; } })());
     renderAccount();
     activeId = chats.find(chat => chat.messages.length)?.id || null;
     renderServices({});
     renderAll();
     setPanel(wide());
     void refreshHealth();
-    loadAdapter().catch(() => {});
+    loadAdapter().then(() => refreshWelcome(true)).catch(() => {});
+    loadToolkit().catch(() => { byId('toolkit-limits').textContent = 'The tool list is unavailable.'; });
     void refreshStatus();
     void refreshWatchdog();
     setInterval(() => { if (!document.hidden) void refreshStatus(); }, 15000);

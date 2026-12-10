@@ -2,6 +2,7 @@
 """Read-only watchdog: investigate when an owned Voting App container fails."""
 import argparse
 import json
+import os
 import math
 from pathlib import Path
 import sys
@@ -51,6 +52,9 @@ def parse_args(argv=None):
     parser.add_argument('--max-attempts', type=attempts_value, default=DEFAULT_MAX_ATTEMPTS)
     parser.add_argument('--confidence-threshold', type=confidence_value, default=DEFAULT_CONFIDENCE)
     parser.add_argument('--policy', choices=POLICIES, default='ratio')
+    parser.add_argument('--agent', action='store_true',
+                        help='After each incident investigation, ask the chat agent about it and store its '
+                             'answer on the incident (also INFRASAGE_WATCH_AGENT=1). Needs an LLM provider.')
     parser.add_argument('--incidents', type=Path, default=INCIDENTS_PATH, help=argparse.SUPPRESS)
     return parser.parse_args(argv)
 
@@ -70,7 +74,12 @@ def main(argv=None):
             client = docker.from_env(timeout=10)
             lab = VotingAppLab(client, json.loads(MANIFEST_PATH.read_text()), '',
                                ROOT / 'experiments/data/phase2c')
-            monitor = Monitor(client, lab, config=config,
+            follow_up = None
+            if args.agent or os.environ.get('INFRASAGE_WATCH_AGENT') == '1':
+                from backend.agent import ChatAgent
+                from backend.daemon.agent_follow_up import make_follow_up
+                follow_up = make_follow_up(ChatAgent())
+            monitor = Monitor(client, lab, config=config, follow_up=follow_up,
                               log=lambda message: print(message, file=sys.stderr, flush=True))
             print(f'Watching owned Voting App services every {config.interval:g}s '
                   f'(cooldown {config.cooldown:g}s); incidents -> {config.incidents_path}',

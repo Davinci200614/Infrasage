@@ -115,6 +115,7 @@ class _State:
 class Monitor:
     def __init__(self, client, lab, *, config: MonitorConfig | None = None,
                  dispatch: Callable | None = None, explain: Callable | None = None,
+                 follow_up: Callable | None = None,
                  clock: Callable[[], float] = time.time, sleep: Callable[[float], None] = time.sleep,
                  log: Callable[[str], None] = lambda message: None):
         self.client = client
@@ -122,6 +123,8 @@ class Monitor:
         self.config = config or MonitorConfig()
         self._dispatch = dispatch
         self._explain = explain
+        # Optional agent follow-up (backend.daemon.agent_follow_up); None keeps the watchdog model-free.
+        self.follow_up = follow_up
         self.clock = clock
         self.sleep = sleep
         self.log = log
@@ -251,6 +254,8 @@ class Monitor:
             'policy': self.config.policy, 'confidence_threshold': self.config.confidence_threshold,
             'max_attempts': self.config.max_attempts})
         trace = self.explain() if investigation.ok else None
+        agent_run = (self.follow_up(investigation.data or {}, problems, restarts)
+                     if self.follow_up is not None else None)
         record = {
             'schema_version': SCHEMA_VERSION,
             'incident_id': uuid.uuid4().hex,
@@ -262,6 +267,8 @@ class Monitor:
             'investigation_result': investigation.model_dump(mode='json'),
             'trace': trace,
         }
+        if agent_run is not None:
+            record['agent_run'] = agent_run
         append_incident(record, self.config.incidents_path)
         self.state.last_key = key
         self.state.last_trigger = now

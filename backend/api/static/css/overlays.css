@@ -84,6 +84,8 @@ kbd {
 .incident[data-tone="warn"] .badge { background: color-mix(in srgb, var(--warn) 15%, transparent); color: var(--warn); }
 .incident time { font-size: .76rem; color: var(--faint); font-variant-numeric: tabular-nums; }
 .incident-title { margin: 0; font-weight: 600; font-size: .92rem; }
+.incident-agent { margin: 2px 0 0; font-size: .84rem; }
+.incident-agent.muted { color: var(--faint); }
 .incident-trigger { margin: 0; font-size: .82rem; color: var(--muted); overflow-wrap: anywhere; }
 .incident .text-button { justify-self: start; margin-left: -8px; }
 .incident-empty { padding: 12px 0; font-size: .86rem; color: var(--faint); }

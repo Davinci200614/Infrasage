@@ -17,7 +17,19 @@ def _summary(record: dict[str, Any]) -> dict[str, Any]:
             'trigger_reason': trigger.get('reason'), 'degraded': trigger.get('degraded'),
             'restarted': trigger.get('restarted'),
             'decision': data.get('decision'), 'diagnosed_hypothesis': data.get('diagnosed_hypothesis'),
-            'investigation_ok': (record.get('investigation_result') or {}).get('ok')}
+            'investigation_ok': (record.get('investigation_result') or {}).get('ok'),
+            'agent': _agent_summary(record.get('agent_run'))}
+
+
+def _agent_summary(run: Any) -> dict[str, Any] | None:
+    """The agent follow-up in one line: its verdict, or why it did not run."""
+    if not isinstance(run, dict):
+        return None
+    if 'reply' not in run:
+        return {'status': 'skipped' if 'skipped' in run else 'failed', 'note': run.get('skipped') or run.get('error')}
+    first = next((line.strip() for line in str(run['reply']).splitlines() if line.strip()), '')
+    return {'status': 'answered', 'run_id': run.get('run_id'), 'verdict': first.replace('**', '')[:300],
+            'rounds': len(run.get('rounds') or []), 'steps': len(run.get('steps') or [])}
 
 
 def list_incidents(args: ListIncidentsArgs) -> dict[str, Any]:
@@ -42,4 +54,5 @@ def get_incident(args: GetIncidentArgs) -> dict[str, Any]:
         **trace, **_summary(record), 'source': 'daemon_incident', 'incident_at': record.get('timestamp'),
         'events': trigger.get('events', []), 'suppressed_repeats': trigger.get('suppressed_repeats'),
         'investigation_error': (record.get('investigation_result') or {}).get('error'),
+        'agent_run': record.get('agent_run'),
     }

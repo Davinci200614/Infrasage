@@ -409,3 +409,63 @@ def test_watch_cli_runs_monitor_and_reports_ownership_failure(tmp_path, monkeypa
     assert 'ownership mismatch' in capsys.readouterr().err
     client.close.assert_called_once()
     assert not (tmp_path / 'i.jsonl').exists()
+
+
+def test_agent_follow_up_is_stored_on_the_incident_and_changes_nothing_else(make_monitor, dispatch, lab):
+    from backend.daemon.agent_follow_up import incident_question, make_follow_up
+    from backend.tools.incident_tools import _agent_summary
+
+    agent = Mock()
+    agent.health.return_value = {'mode': 'llm'}
+    agent.chat.return_value = {'mode': 'llm', 'reply': '**Verdict:** redis is stopped.\n\n### Evidence\n- x',
+                               'rounds': [{'decision': 'DIAGNOSED'}],
+                               'tool_calls': [{'name': 'run_investigation', 'label': 'Run investigation', 'summary': 's',
+                                               'layer': 'inference', 'ok': True, 'duration_ms': 9,
+                                               'result': {'data': 'not stored'}}]}
+
+    def die():
+        lab.containers['redis'].attrs['State'].update(Status='exited')
+        return [event('redis', 'die')]
+    monitor, _ = make_monitor([die], once=True)
+    monitor.follow_up = make_follow_up(agent)
+    assert monitor.run()['incidents'] == 1
+    [record] = records(monitor)
+    run = record['agent_run']
+    question = incident_question({'redis': ['status=exited']}, [], {'decision': 'ABSTAIN', 'diagnosed_hypothesis': None})
+    agent.chat.assert_called_once_with(question, include_context=True)
+    assert 'redis status exited' in question and 'ABSTAIN' in question
+    assert run['reply'].startswith('**Verdict:**') and run['rounds'] == [{'decision': 'DIAGNOSED'}]
+    assert run['steps'] == [{'name': 'run_investigation', 'label': 'Run investigation', 'summary': 's',
+                             'layer': 'inference', 'ok': True, 'duration_ms': 9}]
+    # The watchdog's own verdict is untouched, and it still ran exactly one investigation itself.
+    assert record['investigation_result']['data']['decision'] == 'ABSTAIN' and len(investigations(dispatch)) == 1
+    assert _agent_summary(run) == {'status': 'answered', 'run_id': run['run_id'], 'verdict': 'Verdict: redis is stopped.',
+                                   'rounds': 1, 'steps': 1}
+    assert_read_only(lab)
+
+
+@pytest.mark.parametrize('health, chat, expected', [
+    ({'mode': 'offline_fallback'}, None, {'skipped': 'no LLM provider is configured, so no agent run'}),
+    ({'mode': 'llm'}, RuntimeError('provider down'), {'error': 'RuntimeError: provider down'}),
+])
+def test_agent_follow_up_never_blocks_the_incident(health, chat, expected):
+    from backend.daemon.agent_follow_up import make_follow_up
+    from backend.tools.incident_tools import _agent_summary
+
+    agent = Mock()
+    agent.health.return_value = health
+    agent.chat.side_effect = chat
+    result = make_follow_up(agent)({}, {'worker': ['status=exited']}, [])
+    assert result == expected
+    if chat is None:
+        agent.chat.assert_not_called()
+    assert _agent_summary(result)['status'] == ('skipped' if 'skipped' in expected else 'failed')
+
+
+def test_without_a_follow_up_the_record_has_no_agent_run(make_monitor, lab):
+    def die():
+        lab.containers['redis'].attrs['State'].update(Status='exited')
+        return [event('redis', 'die')]
+    monitor, _ = make_monitor([die], once=True)
+    monitor.run()
+    assert 'agent_run' not in records(monitor)[0]

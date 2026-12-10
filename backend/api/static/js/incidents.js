@@ -54,6 +54,20 @@ function incidentRow(incident) {
     row.append(element('p', 'incident-title', humanize(incident.diagnosed_hypothesis)));
   }
   row.append(element('p', 'incident-trigger', incidentTrigger(incident)));
+  const agent = incident.agent;
+  if (agent && agent.status === 'answered') {
+    const line = element('p', 'incident-agent');
+    line.append(element('b', '', 'Agent: '), document.createTextNode(agent.verdict.replace(/^Verdict:\s*/i, '')));
+    row.append(line);
+    const open = element('button', 'text-button', 'Open the agent’s answer');
+    open.type = 'button';
+    open.addEventListener('click', () => openAgentAnswer(incident).catch(error => {
+      open.textContent = String(error.message || error);
+    }));
+    row.append(open);
+  } else if (agent && agent.note) {
+    row.append(element('p', 'incident-agent muted', 'Agent did not run: ' + agent.note));
+  }
   const ask = element('button', 'text-button', 'Ask the agent about this');
   ask.type = 'button';
   ask.addEventListener('click', () => {
@@ -65,6 +79,23 @@ function incidentRow(incident) {
   });
   row.append(ask);
   return row;
+}
+// The watchdog's stored agent answer opens as a normal chat, verdict card and steps included.
+async function openAgentAnswer(incident) {
+  if (sending) return;
+  const result = await request('/api/tools/get_incident', { incident_id: incident.incident_id });
+  const run = result.ok && result.data.agent_run;
+  if (!run || !run.reply) throw new Error('The agent answer is unavailable.');
+  const existing = chats.find(chat => chat.incidentRun === run.run_id);
+  if (existing) { activeId = existing.id; renderAll(); closeDrawers(); return; }
+  const chat = startChat();
+  chat.incidentRun = run.run_id;
+  chat.title = 'Incident ' + new Date(incident.timestamp).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  chat.messages.push({ role: 'user', content: run.question },
+                     { role: 'assistant', content: run.reply, rounds: run.rounds || [], calls: run.steps || [],
+                       question: run.question, at: incident.timestamp,
+                       notice: 'Asked by the watchdog when it recorded this incident.' });
+  saveChats(); renderAll(); closeDrawers();
 }
 async function loadIncidents() {
   const list = byId('incident-list');

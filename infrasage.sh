@@ -22,6 +22,7 @@ Options for watch:
   --interval S                Event window and fallback poll interval (default 5).
   --cooldown S                Delay before an identical failure is re-investigated (default 30).
   --once | --max-cycles N     Stop after one or N monitoring cycles.
+  --agent                     Also ask the chat agent about each incident (needs an LLM provider).
 Options for serve:
   --host HOST                HTTP bind address (default 127.0.0.1).
   --port PORT                HTTP port (default 8000).

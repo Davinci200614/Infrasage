@@ -1,6 +1,6 @@
 # Project review: generality and capabilities
 
-Review date: 2026-12-10, on `feat/adaptive-hardening` (updated after the HEALTHY check and the silent-fault runs).
+Review date: 2026-12-10, on `feat/adaptive-hardening` (updated after the console redesign; 21 commits, 955 tests).
 It answers two questions: how much of InfraSage is tied to the Voting App, and how
 capable each part is today.
 
@@ -31,6 +31,7 @@ validate in the twin, with no remediation of the real lab.
 | HEALTHY check | HEALTHY is accepted only after every unused refuting probe ran (`run_all_included`) | live: frozen worker now ABSTAIN `other_unknown` 1.0 instead of HEALTHY |
 | Agent wrap-up | The tool-less last call is told to answer; 14 tool steps | live: a frozen-worker reply went from one planning line to a full answer |
 | Evaluation | `score_held_out.py`, two 6-run sandbox campaigns, replay fixtures from measured runs | 941 tests |
+| Transparency | Every step has a label, a summary from the tool's own data, its layer and duration; fixed reply format; console verdict card from `rounds`, live trace, toolkit panel, Markdown report | live: a healthy check in 38 s, reply in the format, trace streamed |
 
 ### Measured, live
 
@@ -126,11 +127,14 @@ HTML files.
 | LLM toolkit and agent | 9/10 | Deterministic critique, HEALTHY check, twin validation in the loop, wrap-up on budget, every round traced. Live: frozen worker caught, Redis stopped confirmed in a sandbox. Weak spots: explanations beyond the evidence, validation skipped when steps run short. |
 | Adaptive-loop specification | 8.5/10 | Investigate → critique → refine/broaden → re-investigate → validate → re-examine, all bounded (3 rounds, 24 probes, 1 validation, 14 steps, 900 s), LLM never computes a probability, no remediation, full trace. Missing: re-examination after a refuted validation has not been seen live. |
 | Evaluation | 7.5/10 | 941 tests, replay fixtures from measured runs (a measured miss is marked, not hidden), held-out scorer. Live samples are small: one run per scenario, two 6-run campaigns. |
-| Web console | 8/10 | Live timelines, names from the API. No login. |
+| Web console | 8.5/10 | Verdict card from the engine, live step trace with the agent's notes, toolkit by layer, reports, five themes, compact density, phone layout. Weak spots: one 1,900-line file, no browser tests (only landmark checks), no login, chats live in one browser. |
+| Transparency of the agent | 8.5/10 | What it did, with which tool, how long, and what the engine concluded are all on screen, built from tool data rather than model text. The model's notes are shown as its own words and are not checked. |
 | Safety guardrails | 8.5/10 | Injector limited to the twin lab and sandboxes; one live action at a time across all entry points. |
 | Watchdog | 6.5/10 | Works, but has only been tested against the demo lab. |
 | Digital twin | 8/10 | T1 matched sandbox with 19/19 healthy parity, T2 confirmation, sandbox calibration. Twin model not promoted. |
-| **Current stage, this application** | **8.5/10** | A working, bounded, traceable adaptive diagnosis loop with sandbox validation. Not production: no auth, one lab, small live samples, one known model gap. |
+| **Current stage, this application** | **8.5/10** | A working, bounded, traceable adaptive diagnosis loop with sandbox validation and a console that shows its work. Not production: no auth, one lab, small live samples, one known model gap. |
+| **Demo and thesis readiness** | **9/10** | The loop, the critique, the sandbox check and the trace can be shown live and read by someone new. |
+| **Production readiness** | **5/10** | Needs auth, persistence, a second application and larger live samples. |
 | **Ready for other applications** | **4.5/10** | Core, estimator, tools, agent and console are application-independent behind one descriptor. Probes, catalogue and twin remain Voting App code, and no second application exists yet. |
 
 ## Recommended next steps
@@ -142,9 +146,10 @@ HTML files.
 3. **Ground the explanation**: flag events older than the current fault window, and
    reserve one step for `validate_in_twin` when it is enabled.
 4. **Decide the twin-fitted model** with the evaluation runs (12 so far).
-5. **A second application** behind its own descriptor and adapter, to prove the
+5. **Console engineering**: split `index.html` into modules and add a browser test of the trace and verdict card.
+6. **A second application** behind its own descriptor and adapter, to prove the
    generality claim.
-6. Fire one live watchdog incident.
+7. Fire one live watchdog incident, and let it open a chat run automatically.
 
 Done since the first review: names from one adapter descriptor, frozen-worker
 detection, the sandbox calibration campaign, `assess_investigation`, resume

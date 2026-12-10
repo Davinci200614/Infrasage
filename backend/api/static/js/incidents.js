@@ -109,7 +109,7 @@ async function loadIncidents() {
     incidentsLoaded = true;
     byId('incident-count').textContent = total ? String(total) : '';
     if (!incidents.length) {
-      list.replaceChildren(element('li', 'incident-empty', 'No incidents yet. Run ./infrasage.sh watch to let the watchdog record them.'));
+      list.replaceChildren(element('li', 'incident-empty', 'No incidents yet. Run ' + ((adapter && adapter.watch_command) || './infrasage.sh watch') + ' to let the watchdog record them.'));
     } else {
       list.replaceChildren(...incidents.map(incidentRow));
     }

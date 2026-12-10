@@ -16,7 +16,7 @@ from openai import (
 from backend.agent.codex_cli import CodexCLI, CodexUnavailable
 from backend.tools import TOOL_REGISTRY, dispatch, openai_tools
 from backend.tools.diagnosis import catalogue_counts
-from lab.voting_app_descriptor import VOTING_APP
+from backend.tools.lab_access import APP
 
 DEFAULT_BASE_URL = 'https://api.deepseek.com'
 DEFAULT_MODEL = 'deepseek-chat'
@@ -48,7 +48,8 @@ MAX_MESSAGE_SECONDS = 900.0
 VALIDATION_TOOL = 'validate_in_twin'
 LIVE_TOOL_BUDGET = {'run_investigation': MAX_INVESTIGATION_ROUNDS, VALIDATION_TOOL: MAX_VALIDATIONS}
 _COUNTS = catalogue_counts()
-_PROMPT_TEMPLATE = f"""You debug the InfraSage {VOTING_APP.application} lab ({VOTING_APP.pipeline_text})
+DESCRIPTOR = APP.descriptor
+_PROMPT_TEMPLATE = f"""You debug the InfraSage {APP.title} lab ({DESCRIPTOR.pipeline_text})
 with read-only tools. You choose the tools. There is no fixed procedure: test the
 uncertainty that matters now, read the result, then choose again.
 1. Gather evidence when the lab context is stale or the symptom is unclear:
@@ -586,16 +587,16 @@ def _service_pattern(descriptor):
     return re.compile(r'\b(' + '|'.join(map(re.escape, words)) + r')\b')
 
 
-_SERVICE_WORDS = _service_pattern(VOTING_APP)
+_SERVICE_WORDS = _service_pattern(DESCRIPTOR)
 
 
-def _service(words, descriptor=VOTING_APP):
-    pattern = _SERVICE_WORDS if descriptor is VOTING_APP else _service_pattern(descriptor)
+def _service(words, descriptor=DESCRIPTOR):
+    pattern = _SERVICE_WORDS if descriptor is DESCRIPTOR else _service_pattern(descriptor)
     match = pattern.search(words)
     return descriptor.resolve_service(match[1]) if match else None
 
 
-def _probe_for(words, service, descriptor=VOTING_APP):
+def _probe_for(words, service, descriptor=DESCRIPTOR):
     """A named probe, else the health or runtime probe of the named service, else the default."""
     named = next((name for name in descriptor.live_probes if name in words), None)
     if named is not None:
@@ -612,7 +613,7 @@ def _probe_for(words, service, descriptor=VOTING_APP):
     return next((name for name in candidates if descriptor.live_probes[name] == service), candidates[0])
 
 
-def _route(message, descriptor=VOTING_APP):
+def _route(message, descriptor=DESCRIPTOR):
     """The no-provider fallback: keywords to one tool call, with names from the adapter descriptor."""
     words = message.lower()
     service = _service(words, descriptor)

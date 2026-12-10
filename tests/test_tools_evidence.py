@@ -4,6 +4,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from lab.apps import voting_app as voting_app_module
 from backend.tools import evidence, lab_access, registry
 from backend.tools.redaction import MASK, redact
 
@@ -41,10 +42,10 @@ IDS = {service: f'{index}' * 64 for index, service in enumerate(SERVICES, start=
 def lab_env(tmp_path, monkeypatch):
     manifest = tmp_path / 'manifest.json'
     manifest.write_text('{}')
-    monkeypatch.setattr(lab_access, 'MANIFEST_PATH', manifest)
+    monkeypatch.setattr(voting_app_module, 'MANIFEST_PATH', manifest)
     client = MagicMock()
     opened = []
-    monkeypatch.setattr(lab_access.docker, 'from_env', lambda **kwargs: opened.append(1) or client)
+    monkeypatch.setattr(voting_app_module.docker, 'from_env', lambda **kwargs: opened.append(1) or client)
     containers = {service: MagicMock(id=IDS[service], status=attrs['State']['Status'], attrs=attrs)
                   for service, attrs in SERVICES.items()}
     for service, container in containers.items():
@@ -54,7 +55,7 @@ def lab_env(tmp_path, monkeypatch):
     lab.owned_container.side_effect = containers.__getitem__
     lab.owned_network.side_effect = lambda role: SimpleNamespace(id=NETWORKS[role])
     lab.service_url.side_effect = lambda service: f'http://127.0.0.1:{8080 if service == "vote" else 8081}'
-    monkeypatch.setattr(lab_access, 'VotingAppLab', lambda *args: lab)
+    monkeypatch.setattr(voting_app_module, 'VotingAppLab', lambda *args: lab)
     client.containers.get.side_effect = lambda identifier: next(
         c for c in containers.values() if c.id == identifier)
     yield client, lab, containers

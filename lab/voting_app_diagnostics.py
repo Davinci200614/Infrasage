@@ -1,5 +1,4 @@
 """Voting App diagnostics and the adapter from Docker evidence to Core V1."""
-from contextvars import ContextVar
 from copy import deepcopy
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
@@ -9,20 +8,7 @@ from typing import Any, Callable, Mapping, Sequence
 
 # (test_id, acquire) -> (evidence, measured_joules | None, energy_method)
 EnergyMeasure = Callable[[str, Callable[[], Any]], tuple[Any, float | None, str]]
-# Optional observer for one live run. The API sets it per thread; every other caller leaves it unset.
-PROGRESS_CALLBACK: ContextVar[Callable[[dict[str, Any]], None] | None] = ContextVar(
-    'voting_app_progress', default=None)
-
-
-def report_progress(**event: Any) -> None:
-    """Report one progress event. A progress failure must never stop a diagnosis."""
-    callback = PROGRESS_CALLBACK.get()
-    if callback is None:
-        return
-    try:
-        callback(event)
-    except Exception:
-        pass
+from lab.progress import PROGRESS_CALLBACK, report_progress  # noqa: E402,F401 - shared with every app
 
 from backend.collectors.docker import DockerCollector, valid_container_id, valid_container_name
 from backend.collectors.tcp_probe import CONFIG_KEYS, valid_probe_config

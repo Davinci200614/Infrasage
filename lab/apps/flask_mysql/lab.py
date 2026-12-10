@@ -6,7 +6,6 @@ still carry this Compose project and service label. Faults run only through
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
 import json
 import os
 from pathlib import Path
@@ -14,6 +13,9 @@ import secrets
 import subprocess
 import time
 from typing import Any, Callable
+
+from lab.apps.base import resolve_targets_from_manifest
+from lab.apps.probekit import Targets
 
 APP_DIR = Path(__file__).resolve().parent
 UPSTREAM = APP_DIR / 'upstream'
@@ -51,14 +53,6 @@ def read_manifest(path: Path = MANIFEST_PATH) -> dict[str, Any]:
         return json.loads(path.read_text())
     except FileNotFoundError:
         raise FileNotFoundError('No flask-mysql manifest. Run ./infrasage.sh --app flask-mysql start first.') from None
-
-
-@dataclass
-class Targets:
-    """Resolved, ownership-checked identities for the probes."""
-    containers: dict[str, Any]
-    networks: dict[str, Any]
-    ports: dict[str, int | None]
 
 
 class FlaskMysqlLab:
@@ -103,24 +97,13 @@ class FlaskMysqlLab:
         manifest = read_manifest(self.manifest_path)
         if manifest.get('project') != PROJECT:
             raise OwnershipError(f'manifest names project {manifest.get("project")!r}, not {PROJECT!r}')
-        containers, networks, ports = {}, {}, {}
-        for service in SERVICES:
-            container = self.client.containers.get(manifest['containers'][service])
-            labels = container.labels
-            if (labels.get('com.docker.compose.project') != PROJECT
-                    or labels.get('com.docker.compose.service') != service):
-                raise OwnershipError(f'{service}: container {container.short_id} is not owned by {PROJECT}')
-            containers[service] = container
-        for role in NETWORKS:
-            network = self.client.networks.get(manifest['networks'][role])
-            if network.attrs.get('Labels', {}).get('com.docker.compose.project') != PROJECT:
-                raise OwnershipError(f'{role}: network is not owned by {PROJECT}')
-            networks[role] = network
-        for service, port in PORTS.items():
-            bindings = (containers[service].attrs.get('NetworkSettings', {}).get('Ports') or {}).get(port) or []
-            ports[service] = next((int(b['HostPort']) for b in bindings if b.get('HostIp') == '127.0.0.1'),
-                                  (manifest.get('ports') or {}).get(service))
-        return Targets(containers, networks, ports)
+        missing = [s for s in SERVICES if s not in (manifest.get('containers') or {})]
+        if missing or set(NETWORKS) - set(manifest.get('networks') or {}):
+            raise OwnershipError(f'manifest is incomplete: {missing or "networks"}')
+        return resolve_targets_from_manifest(
+            self.client, {**manifest, 'containers': {s: manifest['containers'][s] for s in SERVICES},
+                          'networks': {r: manifest['networks'][r] for r in NETWORKS}},
+            PROJECT, PORTS, OwnershipError)
 
     def status(self) -> dict[str, str]:
         targets = self.targets()

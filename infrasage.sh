@@ -27,22 +27,31 @@ Options for serve:
   --host HOST                HTTP bind address (default 127.0.0.1).
   --port PORT                HTTP port (default 8000).
   Other options are passed to uvicorn.
-Second application (vendored nginx-flask-mysql, see lab/apps/flask_mysql/SOURCE.md):
-  ./infrasage.sh --app flask-mysql start|stop|status|investigate|restore
+Other applications (--app NAME comes first; serve and watch then run on that app):
+  ./infrasage.sh --app flask-mysql start|stop|status|investigate|restore|serve|watch
   ./infrasage.sh --app flask-mysql inject SCENARIO --allow-fault-injection
+  ./infrasage.sh --app compose start --file PATH [--name NAME]   any Docker Compose project
+  ./infrasage.sh --app compose adopt --project P --file PATH     watch a running one, read-only
+  ./infrasage.sh --app compose investigate|status|stop|restore|serve|watch
+  ./infrasage.sh --app compose inject stop|freeze|detach SERVICE --allow-fault-injection
 Default: start. Requires Python 3.12+, Docker Engine and Docker Compose v2.
 HELP
 }
 if [[ "${1:-}" == --app ]]; then
     APP="${2:-}"
     case "$APP" in
-        voting-app) shift 2 ;;
-        flask-mysql)
-            [[ -x .venv/bin/python ]] || { echo 'Run ./infrasage.sh setup first.' >&2; exit 1; }
-            docker info >/dev/null || { echo 'Docker is unavailable. Start Docker and check your Docker permissions.' >&2; exit 1; }
-            exec .venv/bin/python scripts/flask_mysql_lab.py "${@:3}" ;;
-        *) echo "Unknown application: ${APP:-none}. Choose voting-app or flask-mysql." >&2; exit 2 ;;
+        voting-app|flask-mysql|compose) export INFRASAGE_APP="$APP" ;;
+        *) echo "Unknown application: ${APP:-none}. Choose voting-app, flask-mysql or compose." >&2; exit 2 ;;
     esac
+    shift 2
+    if [[ "$APP" != voting-app && "${1:-}" != serve && "${1:-}" != watch ]]; then
+        [[ -x .venv/bin/python ]] || { echo 'Run ./infrasage.sh setup first.' >&2; exit 1; }
+        docker info >/dev/null || { echo 'Docker is unavailable. Start Docker and check your Docker permissions.' >&2; exit 1; }
+        case "$APP" in
+            flask-mysql) exec .venv/bin/python scripts/flask_mysql_lab.py "$@" ;;
+            compose) exec .venv/bin/python scripts/compose_app_lab.py "$@" ;;
+        esac
+    fi
 fi
 ACTION="${1:-start}"
 case "$ACTION" in

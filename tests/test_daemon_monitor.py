@@ -13,6 +13,7 @@ from backend.daemon.monitor import (
     single_instance, stop_on_signals,
 )
 from backend.tools.schemas import ToolResult
+from lab.apps import voting_app as voting_app_module
 from scripts import watch_voting_app
 
 SERVICES = ('db', 'redis', 'result', 'vote', 'worker')
@@ -389,8 +390,8 @@ def test_watch_cli_rejects_invalid_arguments(argv):
 
 
 def test_watch_cli_requires_manifest(tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr(watch_voting_app, 'MANIFEST_PATH', tmp_path / 'absent.json')
-    monkeypatch.setattr(watch_voting_app.docker, 'from_env', Mock(side_effect=AssertionError('no docker')))
+    monkeypatch.setattr(voting_app_module, 'MANIFEST_PATH', tmp_path / 'absent.json')
+    monkeypatch.setattr(voting_app_module.docker, 'from_env', Mock(side_effect=AssertionError('no docker')))
     assert watch_voting_app.main(['--once']) == 1
     assert 'No Voting App manifest' in capsys.readouterr().err
 
@@ -398,13 +399,13 @@ def test_watch_cli_requires_manifest(tmp_path, monkeypatch, capsys):
 def test_watch_cli_runs_monitor_and_reports_ownership_failure(tmp_path, monkeypatch, capsys):
     manifest = tmp_path / 'manifest.json'
     manifest.write_text('{}')
-    monkeypatch.setattr(watch_voting_app, 'MANIFEST_PATH', manifest)
+    monkeypatch.setattr(voting_app_module, 'MANIFEST_PATH', manifest)
     monkeypatch.setattr(watch_voting_app, 'LOCK_PATH', tmp_path / 'daemon.lock')
     client = MagicMock()
-    monkeypatch.setattr(watch_voting_app.docker, 'from_env', lambda **kwargs: client)
+    monkeypatch.setattr(voting_app_module.docker, 'from_env', lambda **kwargs: client)
     lab = MagicMock()
     lab.validate_resources.side_effect = ValueError('ownership mismatch')
-    monkeypatch.setattr(watch_voting_app, 'VotingAppLab', lambda *args: lab)
+    monkeypatch.setattr(voting_app_module, 'VotingAppLab', lambda *args: lab)
     assert watch_voting_app.main(['--once', '--incidents', str(tmp_path / 'i.jsonl')]) == 1
     assert 'ownership mismatch' in capsys.readouterr().err
     client.close.assert_called_once()

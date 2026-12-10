@@ -1,27 +1,18 @@
 """Inference-layer tools: Bayesian probes, investigations and catalogue explanations."""
 from contextlib import contextmanager
-from dataclasses import asdict, replace
 from functools import lru_cache
 from threading import Lock
 from typing import Any
 
-from backend.core.orchestrator import StoppingConfig
 from backend.diagnosis.bayesian import entropy
 from backend.diagnosis.catalogue_loader import load_catalogues
-from backend.optimization.planner import DiagnosticPolicy
-from backend.tools.lab_access import json_safe, owned_lab, top_beliefs
+from backend.tools.lab_access import APP, json_safe, top_beliefs
 from backend.tools.schemas import (
     PROBE_SERVICES, AssessInvestigationArgs, CompareHypothesesArgs, ExplainHypothesisArgs, GetInvestigationArgs, RunInvestigationArgs,
     RunProbeArgs,
 )
 from backend.tools.store import INVESTIGATIONS
-from lab.investigation_service import (
-    NULL_HYPOTHESES, parse_args, probe_context, resolve_investigation_args, run_live_investigation_payload,
-)
-from lab.voting_app_descriptor import VOTING_APP
-from lab.voting_app_diagnostics import (
-    CollectorManager, VOTING_APP_CATALOGUE_DIR, build_investigation_config, run_voting_app_investigation,
-)
+from lab.apps.base import NULL_HYPOTHESES
 
 LIVE_PROBES = tuple(PROBE_SERVICES)
 OBSERVABLE_LIKELIHOOD_RATIO = 2.0
@@ -41,11 +32,6 @@ def exclusive_live_action():
         _LIVE_LOCK.release()
 
 
-def _resolve(lab_context):
-    lab, client = lab_context
-    return resolve_investigation_args(lab, client)
-
-
 def run_probe(args: RunProbeArgs) -> dict[str, Any]:
     with exclusive_live_action():
         return _run_probe(args)
@@ -53,33 +39,14 @@ def run_probe(args: RunProbeArgs) -> dict[str, Any]:
 
 def _run_probe(args: RunProbeArgs) -> dict[str, Any]:
     probe = args.probe_name
-    with owned_lab() as lab_context:
-        cli_args, skip_reason = _resolve(lab_context)
-    options = parse_args(cli_args)
-    if probe == VOTING_APP.tcp_probe and options.runtime_only:
-        raise RuntimeError(f'{probe} unavailable: {skip_reason}')
-    loaded = load_catalogues(VOTING_APP_CATALOGUE_DIR, research_mode=True)
-    manager = CollectorManager(loaded)
-    try:
-        config = build_investigation_config(
-            {'container_id': options.redis_id}, {'container_id': options.worker_id},
-            redis_host=options.redis_host, redis_port=options.redis_port, helper_image=options.helper_image,
-            runtime_only=options.runtime_only, probe_context=probe_context(options))
-        if probe not in config.test_ids:
-            raise RuntimeError(f'{probe} cannot be bound in the current lab state')
-        config = replace(config, test_ids=(probe,))
-        result = run_voting_app_investigation(
-            loaded, manager, config, DiagnosticPolicy('fixed', (probe,)), StoppingConfig(max_tests=1))
-    finally:
-        manager.close()
-    observation = asdict(result.result.observations[0]) if result.result.observations else None
-    event = next((e for e in result.trace if e['event'] == 'observation'), {})
+    measured = APP.probe(probe)
+    beliefs = measured['final_beliefs']
     return json_safe({
         'probe_name': probe, 'target_service': PROBE_SERVICES[probe],
-        'observation': observation, 'admitted': event.get('admitted', False),
-        'admission_reason': event.get('reason'),
-        'top_beliefs': top_beliefs(result.result.final_beliefs),
-        'posterior': result.result.final_beliefs,
+        'observation': measured['observation'], 'admitted': measured['admitted'],
+        'admission_reason': measured['admission_reason'],
+        'top_beliefs': top_beliefs(beliefs),
+        'posterior': beliefs,
         'note': 'Single-probe evidence; use run_investigation for a diagnosis decision.',
     })
 
@@ -109,17 +76,16 @@ def run_investigation(args: RunInvestigationArgs) -> dict[str, Any]:
 
 
 def _run_investigation(args: RunInvestigationArgs) -> dict[str, Any]:
-    with owned_lab() as lab_context:
-        cli_args, skip_reason = _resolve(lab_context)
-    options = parse_args([*cli_args, '--max-attempts', str(args.max_attempts),
-                          '--confidence-threshold', str(args.confidence_threshold), '--policy', args.policy])
     resume = _resume_state(_catalogue(), args.resume_from) if args.resume_from else None
     if resume is not None and args.include_tests:
         repeated = sorted(set(args.include_tests) & set(resume['excluded_tests']))
         if repeated:
             raise ValueError(f'probes already ran in {args.resume_from}: {repeated}')
-    payload = json_safe(run_live_investigation_payload(
-        options, resume=resume, include_tests=args.include_tests, run_all_included=args.run_all_included))
+    payload = json_safe(APP.investigate(
+        max_attempts=args.max_attempts, confidence_threshold=args.confidence_threshold, policy=args.policy,
+        resume=resume, include_tests=args.include_tests, run_all_included=args.run_all_included))
+    warnings = payload.pop('warnings', None) or []
+    skip_reason = payload.get('tcp_skip_reason')
     if resume is not None:
         payload['resumed_consumed'] = {'tests': list(resume['excluded_tests']),
                                        'groups': list(resume['excluded_groups'])}
@@ -143,8 +109,8 @@ def _run_investigation(args: RunInvestigationArgs) -> dict[str, Any]:
                            if check['test_id'] not in excluded],
         'failed_checks': payload['failed_checks'],
     }
-    if skip_reason:
-        summary['_warnings'] = [f'{VOTING_APP.tcp_probe} skipped: {skip_reason}']
+    if warnings:
+        summary['_warnings'] = list(warnings)
     return summary
 
 
@@ -188,7 +154,11 @@ def get_investigation(args: GetInvestigationArgs) -> dict[str, Any]:
 
 @lru_cache(maxsize=1)
 def _catalogue():
-    return load_catalogues(VOTING_APP_CATALOGUE_DIR, research_mode=True)
+    return load_catalogues(APP.catalogue_dir, research_mode=True)
+
+
+def model_status() -> str:
+    return str(_catalogue().metadata['model']['status'])
 
 
 def catalogue_counts() -> dict[str, int]:
@@ -377,7 +347,7 @@ def assess_investigation(args: AssessInvestigationArgs) -> dict[str, Any]:
     leader, runner_up = top_beliefs(beliefs, 2)
     margin = round(leader['posterior'] - runner_up['posterior'], 4)
     consumed = _resume_state(loaded, investigation_id)
-    open_world = leader['hypothesis'] in VOTING_APP.unknown_hypotheses
+    open_world = leader['hypothesis'] in APP.descriptor.unknown_hypotheses
     contradictions = []
     for observation in payload['verified_observations']:
         test_id, outcome = observation['test_identifier'], observation['observed_outcome']

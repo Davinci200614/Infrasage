@@ -12,7 +12,7 @@ from typing import Any, Callable
 from pydantic import BaseModel, ValidationError
 
 from backend.tools.diagnosis import (
-    NULL_HYPOTHESES, assess_investigation, catalogue_counts, compare_hypotheses, explain_hypothesis, get_investigation, last_investigation_explanation, run_investigation,
+    NULL_HYPOTHESES, assess_investigation, catalogue_counts, model_status, compare_hypotheses, explain_hypothesis, get_investigation, last_investigation_explanation, run_investigation,
     run_probe,
 )
 from backend.tools.evidence import (
@@ -26,12 +26,14 @@ from backend.tools.schemas import (
     RecentEventsArgs, RunInvestigationArgs, RunProbeArgs, ToolResult, ValidateInTwinArgs, to_openai_tool,
 )
 
-from lab.voting_app_descriptor import VOTING_APP
+from backend.tools.lab_access import APP
 
 __all__ = ['TOOL_REGISTRY', 'ToolSpec', 'dispatch', 'last_investigation_explanation', 'openai_tools']
 
 _COUNTS = catalogue_counts()
-_SERVICES = ', '.join(VOTING_APP.services)
+_SERVICES = ', '.join(APP.descriptor.services)
+_PROBES = ', '.join(APP.descriptor.live_probes)
+_MODEL = model_status()
 _NULL = ', '.join(NULL_HYPOTHESES)
 
 
@@ -55,7 +57,7 @@ class ToolSpec:
 _SPECS = (
     # Evidence layer: raw, bounded, redacted facts.
     ToolSpec('list_services', (
-        f'Start here. Lists the {len(VOTING_APP.services)} owned {VOTING_APP.application} services '
+        f'Start here. Lists the {len(APP.descriptor.services)} owned {APP.title} services '
         f'({_SERVICES}) with status, health, restart count, image, attached networks with IPs, exposed TCP ports and UI URLs. '
         'Services can only talk to each other over a shared network.'),
         ListServicesArgs, list_services, 'evidence'),
@@ -91,19 +93,16 @@ _SPECS = (
         ConfigDiffArgs, get_config_diff, 'evidence'),
     # Inference layer: catalogued probes and Bayesian ranking.
     ToolSpec('run_probe', (
-        f'Execute one catalogued Bayesian probe once ({_COUNTS["probes"]} live probes): runtime and process '
-        'state, service health checks, TCP reachability between services, HTTP checks, network attachment, '
-        'endpoint configuration, exit reason and log signature, and host CPU, memory and disk pressure. '
+        f'Execute one catalogued Bayesian probe once ({_COUNTS["probes"]} live probes: {_PROBES}). '
         'Returns the observation and the single-probe '
         'posterior; not a diagnosis.'),
         RunProbeArgs, run_probe, 'inference'),
     ToolSpec('run_investigation', (
         f'Bayesian ranking over {_COUNTS["hypotheses"]} catalogued hypotheses ({_COUNTS["faults"]} faults plus '
-        f'{_NULL}) using {_COUNTS["probes"]} live probes that cover every service and the host. Returns HEALTHY '
+        f'{_NULL}) using {_COUNTS["probes"]} live probes that cover every service. Returns HEALTHY '
         f'when {_NULL} reaches the threshold, DIAGNOSED '
-        'with a fault hypothesis when it does, otherwise ABSTAIN (insufficient evidence). Research model '
-        f'calibrated on {VOTING_APP.application} fault-injection runs; rows listed in the model assumptions '
-        'remain engineering estimates. '
+        'with a fault hypothesis when it does, otherwise ABSTAIN (insufficient evidence). Research model, '
+        f'status {_MODEL}; rows listed in the model assumptions as uncalibrated are engineering estimates. '
         'Returns an investigation_id for get_investigation. To continue after an '
         'ABSTAIN, call it again with resume_from set to that id and include_tests set '
         'to the probes that separate the leaders. The engine keeps the posterior and '

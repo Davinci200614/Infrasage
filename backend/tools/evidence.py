@@ -12,7 +12,7 @@ from backend.collectors.docker_logs import DockerLogsCollector
 from backend.collectors.tcp_probe import run_worker_probe
 from backend.daemon.monitor import EVENT_FILTERS, is_owned_event, normalize_event
 from backend.tools.lab_access import (
-    ROOT, attached_networks, exposed_tcp_ports, network_roles, owned_lab,
+    APP, attached_networks, exposed_tcp_ports, network_roles, owned_lab,
 )
 from backend.tools.redaction import redact
 from backend.tools.schemas import (
@@ -20,10 +20,9 @@ from backend.tools.schemas import (
     RecentEventsArgs,
 )
 from lab.investigation_service import helper_image
-from lab.voting_app_descriptor import VOTING_APP
 
-UI_SERVICES = VOTING_APP.ui_services
-COMPOSE_PATH = ROOT / 'lab/compose.yaml'
+UI_SERVICES = APP.descriptor.ui_services
+COMPOSE_PATH = APP.compose_path
 MAX_LINE_CHARS = 1_000
 MAX_LOG_CHARS = 8_000
 MAX_FILTER_SCAN = 2_000
@@ -235,7 +234,7 @@ def _command(config: dict[str, Any]) -> tuple[tuple[str, ...], tuple[str, ...]]:
 
 
 def _declared_services() -> dict[str, Any]:
-    """The demo lab's declared service configuration, or an empty map if it is unavailable."""
+    """The active app's declared service configuration, or an empty map if it is unavailable."""
     try:
         import yaml
     except ImportError:

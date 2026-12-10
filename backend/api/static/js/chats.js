@@ -139,11 +139,11 @@ function stateBanner(view) {
   appendBannerCopy(banner, view);
   if (view.kind === 'missing') {
     const row = element('div', 'state-cmd');
-    row.append(element('code', '', './infrasage.sh start'));
+    row.append(element('code', '', startCommand()));
     const copy = element('button', '', 'Copy');
     copy.type = 'button';
     copy.addEventListener('click', async () => {
-      try { await navigator.clipboard.writeText('./infrasage.sh start'); copy.textContent = 'Copied'; }
+      try { await navigator.clipboard.writeText(startCommand()); copy.textContent = 'Copied'; }
       catch { copy.textContent = 'Copy failed'; }
       setTimeout(() => { copy.textContent = 'Copy'; }, 1600);
     });
@@ -156,13 +156,13 @@ function appendBannerCopy(banner, view) {
   const line = element('p');
   const leader = view.verdict && view.verdict.leader;
   if (view.kind === 'missing') {
-    line.textContent = 'The Voting App is not running, so probes and investigations are unavailable. Start it in a terminal:';
+    line.textContent = 'The ' + appTitle() + ' lab is not running, so probes and investigations are unavailable. Start it in a terminal:';
   } else if (view.kind === 'checking') {
     line.textContent = 'Reading the lab state.';
   } else if (view.kind === 'error') {
     line.textContent = String(view.error || 'The console could not read the lab state.').slice(0, 160);
   } else if (view.kind === 'healthy') {
-    line.textContent = 'All five services are running.';
+    line.textContent = 'All ' + (adapter ? adapter.services.length + ' ' : '') + 'services are running.';
     if (view.verdict) line.textContent += ' Last result: ' + verdictValue(view.verdict) + '.';
     else line.textContent += ' No investigation has run in this server process.';
   } else if (view.kind === 'fault') {

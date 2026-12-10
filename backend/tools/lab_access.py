@@ -1,31 +1,21 @@
-"""Ownership-checked access to the Voting App lab and shared result helpers."""
+"""Ownership-checked access to the active application's lab and shared result helpers."""
 from contextlib import contextmanager
 import json
 from pathlib import Path
 from typing import Any
 
-import docker
-
-from lab.voting_app import VotingAppLab
+from lab.apps.registry import active_app
 
 ROOT = Path(__file__).resolve().parents[2]
-MANIFEST_PATH = ROOT / 'lab/voting-app-manifest.json'
 TOP_BELIEFS = 3
+APP = active_app()
 
 
 @contextmanager
 def owned_lab():
-    """Yield an ownership-validated lab and its Docker client, always closing the client."""
-    if not MANIFEST_PATH.exists():
-        raise FileNotFoundError('No Voting App manifest. Run ./infrasage.sh start first.')
-    client = docker.from_env(timeout=10)
-    try:
-        lab = VotingAppLab(client, json.loads(MANIFEST_PATH.read_text()), '',
-                           ROOT / 'experiments/data/phase2c')
-        lab.validate_resources()
-        yield lab, client
-    finally:
-        client.close()
+    """Yield the active app's ownership-validated lab view and its Docker client."""
+    with APP.owned() as context:
+        yield context
 
 
 def network_roles(lab) -> dict[str, str]:

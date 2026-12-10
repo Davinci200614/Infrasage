@@ -70,7 +70,8 @@ def test_console_reads_the_descriptor():
     from backend.main import create_app
     with TestClient(create_app(ChatAgent(LLMConfig()))) as client:
         body = client.get('/api/adapter').json()
-    assert body == VOTING_APP.public()
+    assert {k: body[k] for k in VOTING_APP.public()} == VOTING_APP.public()
+    assert body['app'] == 'voting-app' and body['title'] and body['sandbox_validation'] is True
     assert body['default_probe'] in body['live_probes']
 
 
@@ -86,4 +87,14 @@ def test_no_application_name_literals_outside_the_descriptor():
             hits = {m[2] for m in literal.finditer(line)} & (names | probes)
             if hits or pipeline.search(line):
                 offenders.append(f'{path.relative_to(ROOT)}:{number}: {line.strip()}')
+    assert offenders == []
+
+
+def test_no_application_is_named_in_the_tools_agent_or_console():
+    """Which app is served comes from the registry; no guarded file names one in prose."""
+    named = re.compile(r'voting[ _-]?app|flask|mysql|mariadb', re.IGNORECASE)
+    offenders = [f'{path.relative_to(ROOT)}:{number}: {line.strip()}'
+                 for path in GUARDED
+                 for number, line in enumerate(path.read_text(encoding='utf-8').splitlines(), 1)
+                 if named.search(line)]
     assert offenders == []

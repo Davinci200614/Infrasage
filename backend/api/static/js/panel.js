@@ -29,7 +29,7 @@ async function refreshStatus() {
     renderServices(lab.services);
     byId('status-note').textContent = result.ok
       ? 'Updated ' + lab.checkedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
-      : /manifest/i.test(result.error || '') ? 'Lab not started. Run ./infrasage.sh start.'
+      : /manifest/i.test(result.error || '') ? 'Lab not started. Run ' + startCommand() + '.'
       : String(result.error || 'Lab state unavailable.').replace(/^[A-Za-z]+Error:\s*/, '');
   } catch (error) {
     lab.services = {};

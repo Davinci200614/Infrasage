@@ -12,9 +12,12 @@ function updateMode(mode, model, reason) {
   refreshWelcome();
 }
 let adapter = null;
+function appTitle() { return (adapter && adapter.title) || 'application'; }
+function startCommand() { return (adapter && adapter.start_command) || './infrasage.sh start'; }
 async function loadAdapter() {
   adapter = await request('/api/adapter');
-  byId('brand-scope').textContent = humanize(adapter.application).replaceAll('-', ' ').replace(/^./, c => c.toUpperCase()) + ' diagnostics';
+  byId('brand-scope').textContent = (adapter.title || humanize(adapter.application)) + ' diagnostics';
+  document.title = 'InfraSage – ' + (adapter.title || adapter.application);
   byId('probe-label').firstChild.textContent = 'Probe ' + humanize(adapter.default_probe);
   byId('probe-detail').textContent = 'Runs on ' + adapter.live_probes[adapter.default_probe] + ', read-only';
   return adapter;

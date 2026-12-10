@@ -31,7 +31,13 @@ MODULE = 'backend.twin.agent_validation'
 
 
 def enabled() -> bool:
-    """True only when the operator opted in; the .env value wins over a stale export."""
+    """True only when the operator opted in and the active app has a digital twin.
+
+    The .env value wins over a stale export.
+    """
+    from lab.apps.registry import active_app
+    if not active_app().supports_sandbox_validation:
+        return False
     value = ''
     if ENV_FILE.is_file():
         try:

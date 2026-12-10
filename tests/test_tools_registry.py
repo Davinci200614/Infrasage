@@ -9,6 +9,7 @@ from pydantic import ValidationError
 
 from backend.core.models import Decision
 from backend.daemon.incidents import append_incident
+from lab.apps import voting_app as voting_app_module
 from backend.tools import diagnosis, incident_tools, lab_access, registry
 from backend.tools.schemas import PROBE_SERVICES
 from backend.tools.store import INVESTIGATIONS, InvestigationStore
@@ -68,12 +69,12 @@ def isolated_state(tmp_path, monkeypatch):
 def lab_env(tmp_path, monkeypatch):
     manifest = tmp_path / 'manifest.json'
     manifest.write_text('{}')
-    monkeypatch.setattr(lab_access, 'MANIFEST_PATH', manifest)
+    monkeypatch.setattr(voting_app_module, 'MANIFEST_PATH', manifest)
     client = MagicMock()
-    monkeypatch.setattr(lab_access.docker, 'from_env', lambda **kwargs: client)
+    monkeypatch.setattr(voting_app_module.docker, 'from_env', lambda **kwargs: client)
     lab = MagicMock()
-    monkeypatch.setattr(lab_access, 'VotingAppLab', lambda *args: lab)
-    monkeypatch.setattr(diagnosis, 'resolve_investigation_args', lambda lab, client: (list(PROBE_ARGS), None))
+    monkeypatch.setattr(voting_app_module, 'VotingAppLab', lambda *args: lab)
+    monkeypatch.setattr(voting_app_module, 'resolve_investigation_args', lambda lab, client: (list(PROBE_ARGS), None))
     return client, lab
 
 
@@ -98,7 +99,7 @@ def outcomes(monkeypatch):
         return extended_raw(test_id, scripted, context)
 
     monkeypatch.setattr(diagnostics_module, 'execute_probe', extended)
-    monkeypatch.setattr(diagnosis, 'CollectorManager', scripted_manager)
+    monkeypatch.setattr(voting_app_module, 'CollectorManager', scripted_manager)
     monkeypatch.setattr(investigation_service, 'CollectorManager', scripted_manager)
     return scripted, calls
 
@@ -178,14 +179,14 @@ def test_unknown_tool_is_reported():
 
 
 def test_missing_manifest_and_docker_failure_are_data(tmp_path, monkeypatch):
-    monkeypatch.setattr(lab_access, 'MANIFEST_PATH', tmp_path / 'absent.json')
+    monkeypatch.setattr(voting_app_module, 'MANIFEST_PATH', tmp_path / 'absent.json')
     result = registry.dispatch('list_services', '{}')
     assert not result.ok and 'No Voting App manifest' in result.error
     (tmp_path / 'absent.json').write_text('{}')
 
     def unavailable(**kwargs):
-        raise lab_access.docker.errors.DockerException('Docker unavailable')
-    monkeypatch.setattr(lab_access.docker, 'from_env', unavailable)
+        raise voting_app_module.docker.errors.DockerException('Docker unavailable')
+    monkeypatch.setattr(voting_app_module.docker, 'from_env', unavailable)
     result = registry.dispatch('run_investigation', None)
     assert not result.ok and 'Docker unavailable' in result.error
 
@@ -215,7 +216,7 @@ def test_run_probe_executes_exactly_one_test(probe, service, lab_env, outcomes):
 def test_run_probe_reports_runtime_only_tcp_skip(lab_env, monkeypatch, outcomes):
     _, calls = outcomes
     reason = 'Redis has no current IP on its owned network.'
-    monkeypatch.setattr(diagnosis, 'resolve_investigation_args', lambda lab, client: (
+    monkeypatch.setattr(voting_app_module, 'resolve_investigation_args', lambda lab, client: (
         ['--redis-id', RID, '--worker-id', WID, '--runtime-only', '--tcp-skip-reason', reason], reason))
     result = registry.dispatch('run_probe', {'probe_name': TCP})
     assert not result.ok and reason in result.error
@@ -245,7 +246,7 @@ def test_run_investigation_defaults_diagnose_worker_network_fault(lab_env, outco
 
 def test_run_investigation_warns_when_tcp_is_skipped(lab_env, monkeypatch, outcomes):
     reason = 'Redis has no current IP on its owned network.'
-    monkeypatch.setattr(diagnosis, 'resolve_investigation_args', lambda lab, client: (
+    monkeypatch.setattr(voting_app_module, 'resolve_investigation_args', lambda lab, client: (
         ['--redis-id', RID, '--worker-id', WID, '--runtime-only', '--tcp-skip-reason', reason], reason))
     result = registry.dispatch('run_investigation', {})
     assert result.ok, result.error
@@ -422,7 +423,7 @@ def test_a_second_live_action_is_refused_while_one_runs(lab_env, monkeypatch):
         assert release.wait(5)
         raise RuntimeError('scripted end')
 
-    monkeypatch.setattr(diagnosis, 'run_live_investigation_payload', blocking_payload)
+    monkeypatch.setattr(voting_app_module, 'run_live_investigation_payload', blocking_payload)
     with ThreadPoolExecutor(1) as pool:
         first = pool.submit(registry.dispatch, 'run_investigation', {})
         assert started.wait(5)

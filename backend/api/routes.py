@@ -17,8 +17,9 @@ from backend.agent.chat_agent import (
 from backend.tools import TOOL_REGISTRY, dispatch
 from backend.tools.diagnosis import catalogue_counts
 from backend.tools.schemas import RunInvestigationArgs, ToolResult
-from lab.voting_app_descriptor import VOTING_APP
-from lab.voting_app_diagnostics import PROGRESS_CALLBACK
+from backend.tools.lab_access import APP
+from lab.apps.registry import catalogue as app_catalogue
+from lab.progress import PROGRESS_CALLBACK
 
 router = APIRouter()
 STATIC_DIR = Path(__file__).resolve().parent / 'static'
@@ -153,8 +154,15 @@ def index():
 
 @router.get('/api/adapter')
 def adapter():
-    """Names the console needs, from the adapter descriptor: services, aliases, probes."""
-    return VOTING_APP.public()
+    """Names the console needs, from the active app's descriptor: services, aliases, probes."""
+    return {**APP.descriptor.public(), **APP.public()}
+
+
+@router.get('/api/apps')
+def apps():
+    """The applications this build can diagnose and the one this server serves."""
+    return {'active': APP.name, 'title': APP.title, 'apps': app_catalogue(),
+            'note': 'Choose the app at start: ./infrasage.sh --app NAME serve (or INFRASAGE_APP).'}
 
 
 # The only layer whose tool changes anything, and only in disposable sandboxes.

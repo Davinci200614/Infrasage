@@ -4,11 +4,13 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, model_validator
 
-from lab.voting_app_descriptor import VOTING_APP
+from lab.apps.registry import active_app
 
-# Names come only from the adapter descriptor; never add a second list here.
-PROBE_SERVICES: dict[str, str] = dict(VOTING_APP.live_probes)
-SERVICE_NAMES = VOTING_APP.services
+# Names come only from the active app's adapter descriptor; never add a second list here.
+APP = active_app()
+DESCRIPTOR = APP.descriptor
+PROBE_SERVICES: dict[str, str] = dict(DESCRIPTOR.live_probes)
+SERVICE_NAMES = DESCRIPTOR.services
 ProbeName = Literal[tuple(PROBE_SERVICES)]
 ServiceName = Literal[tuple(SERVICE_NAMES)]
 TargetService = ServiceName
@@ -28,11 +30,11 @@ class ListServicesArgs(ToolArgs):
 
 
 class InspectServiceArgs(ToolArgs):
-    service: ServiceName = Field(description='Owned Voting App service to inspect.')
+    service: ServiceName = Field(description='Owned service to inspect.')
 
 
 class GetLogsArgs(ToolArgs):
-    service: ServiceName = Field(description='Owned Voting App service whose container logs to read.')
+    service: ServiceName = Field(description='Owned service whose container logs to read.')
     tail: StrictInt = Field(100, ge=1, le=500, description='Most recent lines to return.')
     since_seconds: StrictInt = Field(900, ge=1, le=86_400, description='Only lines from this many seconds ago.')
     contains: str | None = Field(None, min_length=1, max_length=200,

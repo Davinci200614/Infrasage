@@ -8,6 +8,7 @@ import yaml
 
 from backend.core.models import ExecutionStatus
 from backend.diagnosis.catalogue_loader import load_catalogues
+from lab.apps import probekit
 from lab.apps.flask_mysql import investigation, lab as lab_module, probes
 from lab.apps.flask_mysql.descriptor import FLASK_MYSQL
 from lab.apps.flask_mysql.investigation import CATALOGUE_DIR, FlaskMysqlAdapter, run_app_investigation
@@ -23,8 +24,9 @@ class FakeContainer:
         self.short_id = self.id[:10]
         self.status = status
         self.labels = {'com.docker.compose.project': PROJECT, 'com.docker.compose.service': service}
-        self.pid1, self.tcp, self.exec_calls = pid1, tcp, []
-        networks = {'backnet': {'NetworkID': 'backnet-id'}} if attached else {}
+        self.pid1, self.tcp, self.exec_calls, self.client = pid1, tcp, [], None
+        address = {'IPAddress': f'10.0.0.{len(service)}'} if status == 'running' else {}
+        networks = {'backnet': {'NetworkID': 'backnet-id', **address}} if attached else {}
         self.attrs = {'State': {'Health': {'Status': health}}, 'NetworkSettings': {'Networks': networks, 'Ports': {}}}
 
     def reload(self):
@@ -54,8 +56,24 @@ EXPECTED = {'db_stopped': 'db_service_stopped', 'backend_stopped': 'backend_serv
 def make_targets(scenario):
     changes, _ = STATES[scenario]
     containers = {service: FakeContainer(service, **changes.get(service, {})) for service in ('proxy', 'backend', 'db')}
+    CONTAINERS[:] = containers.values()
     return Targets(containers, {'backnet': NETWORK, 'frontnet': SimpleNamespace(id='frontnet-id')},
                    {'proxy': 1001, 'backend': 1002})
+
+
+@pytest.fixture(autouse=True)
+def tcp_helper(monkeypatch):
+    """The pinned TCP helper, scripted: each fake source container says what it would see."""
+    calls = []
+
+    def connect(client, container_id, host, port):
+        calls.append((container_id, host, port))
+        return next(c for c in CONTAINERS if c.id == container_id).tcp.replace('unreachable', 'network_unreachable')
+    monkeypatch.setattr(probekit, 'helper_connect', connect)
+    return calls
+
+
+CONTAINERS = []
 
 
 @pytest.fixture
@@ -172,4 +190,5 @@ def test_lab_refuses_foreign_containers_and_unrequested_faults(tmp_path):
 def test_core_stays_free_of_this_application():
     import backend.core.orchestrator as orchestrator
     assert 'flask' not in open(orchestrator.__file__).read().lower()
-    assert investigation.run_live_investigation is orchestrator.run_live_investigation
+    from lab.apps import base
+    assert base.run_live_investigation is orchestrator.run_live_investigation  # the unchanged Core loop

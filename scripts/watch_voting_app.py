@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read-only watchdog: investigate when an owned Voting App container fails."""
+"""Read-only watchdog: investigate when an owned container of the active app fails (INFRASAGE_APP)."""
 import argparse
 import json
 import os
@@ -11,17 +11,14 @@ ROOT = Path(__file__).resolve().parents[1]
 if __package__ in (None, ''):
     sys.path.insert(0, str(ROOT))
 
-import docker
 from backend.daemon.incidents import INCIDENTS_PATH, LOCK_PATH
 from backend.daemon.monitor import (
     AlreadyRunningError, Monitor, MonitorConfig, OwnershipError, single_instance, stop_on_signals,
 )
-from lab.voting_app import VotingAppLab
+from lab.apps.registry import active_app
 from scripts.demo_live_investigation import (
     DEFAULT_CONFIDENCE, DEFAULT_MAX_ATTEMPTS, POLICIES, attempts_value, confidence_value,
 )
-
-MANIFEST_PATH = ROOT / 'lab/voting-app-manifest.json'
 
 
 def _bounded(low, high, label):
@@ -65,15 +62,9 @@ def main(argv=None):
                            max_cycles=args.max_cycles, incidents_path=args.incidents,
                            confidence_threshold=args.confidence_threshold,
                            max_attempts=args.max_attempts, policy=args.policy)
-    if not MANIFEST_PATH.exists():
-        print('No Voting App manifest. Run ./infrasage.sh start first.', file=sys.stderr)
-        return 1
-    client = None
+    app = active_app()
     try:
-        with single_instance(LOCK_PATH):
-            client = docker.from_env(timeout=10)
-            lab = VotingAppLab(client, json.loads(MANIFEST_PATH.read_text()), '',
-                               ROOT / 'experiments/data/phase2c')
+        with single_instance(LOCK_PATH), app.owned() as (lab, client):
             follow_up = None
             if args.agent or os.environ.get('INFRASAGE_WATCH_AGENT') == '1':
                 from backend.agent import ChatAgent
@@ -81,22 +72,22 @@ def main(argv=None):
                 follow_up = make_follow_up(ChatAgent())
             monitor = Monitor(client, lab, config=config, follow_up=follow_up,
                               log=lambda message: print(message, file=sys.stderr, flush=True))
-            print(f'Watching owned Voting App services every {config.interval:g}s '
+            print(f'Watching owned {app.title} services every {config.interval:g}s '
                   f'(cooldown {config.cooldown:g}s); incidents -> {config.incidents_path}',
                   file=sys.stderr, flush=True)
             with stop_on_signals(monitor):
                 summary = monitor.run()
             print(json.dumps({'watchdog': summary}), flush=True)
             return 0
+    except FileNotFoundError as error:
+        print(str(error), file=sys.stderr)
+        return 1
     except (AlreadyRunningError, OwnershipError) as error:
         print(f'Watchdog stopped: {error}', file=sys.stderr)
         return 1
     except Exception as error:
         print(f'Watchdog failed: {error}', file=sys.stderr)
         return 1
-    finally:
-        if client is not None:
-            client.close()
 
 
 if __name__ == '__main__':

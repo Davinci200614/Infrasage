@@ -108,7 +108,7 @@ INFRASAGE_LLM_API_KEY=<key>
 
 How it works:
 
-- For each message the model may call up to **10 tools**, with at most **3 investigation
+- For each message the model may call up to **14 tools**, with at most **3 investigation
   rounds**, **24 probes** and **120 seconds**. A fourth round is refused and the model
   must answer from the evidence it has.
 - Each investigation round is recorded in the reply as `rounds`, with its decision and

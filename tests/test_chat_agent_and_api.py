@@ -13,7 +13,7 @@ from openai import OpenAI
 import pytest
 
 from backend.agent.chat_agent import (
-    ChatAgent, LLMConfig, MAX_INITIAL_CONTEXT, MAX_TOOL_OUTPUT, MAX_TOOL_STEPS, _lab_context,
+    ChatAgent, LLMConfig, MAX_INITIAL_CONTEXT, MAX_TOOL_OUTPUT, MAX_TOOL_STEPS, WRAP_UP, _lab_context,
 )
 from backend.agent.codex_cli import CodexUnavailable
 from backend.main import create_app
@@ -200,6 +200,8 @@ def test_tool_budget_applies_to_a_batch_and_finalization(monkeypatch):
     assert len(result['tool_calls']) == execute.call_count == MAX_TOOL_STEPS
     assert len(requests) == 2 and 'tools' not in requests[-1]
     assert len([message for message in requests[-1]['messages'] if message['role'] == 'tool']) == MAX_TOOL_STEPS
+    # The tool-less last call is told to answer, not to keep planning.
+    assert requests[-1]['messages'][-1] == {'role': 'user', 'content': WRAP_UP}
     assert 'redis — running' in result['reply']
 
 

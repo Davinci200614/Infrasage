@@ -20,8 +20,11 @@ from lab.voting_app_descriptor import VOTING_APP
 
 DEFAULT_BASE_URL = 'https://api.deepseek.com'
 DEFAULT_MODEL = 'deepseek-chat'
-MAX_TOOL_STEPS = 10
+MAX_TOOL_STEPS = 14
 MAX_TOOL_OUTPUT = 12_000
+WRAP_UP = ('[The tool or time budget for this message is spent; no more tools can run. Write the final '
+           'answer now from the tool results above: the action you took, the cause or that it is not '
+           'confirmed, the evidence, and what remains unknown.]')
 MAX_HISTORY = 20
 MAX_MESSAGE = 4_000
 MAX_INITIAL_CONTEXT = 1_200
@@ -670,5 +673,7 @@ class ChatAgent:
                                  'ok': result['ok'],
                                  'decision': (result.get('data') or {}).get('decision')})
                 messages.append({'role': 'tool', 'tool_call_id': call.id, 'content': json.dumps(result)})
+        # Without this the tool-less last call tends to continue the plan instead of answering.
+        messages.append({'role': 'user', 'content': WRAP_UP})
         final = self._client.chat.completions.create(messages=list(messages), **options).choices[0].message
         return final.content or self._run_offline('', tool_calls)

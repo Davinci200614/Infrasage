@@ -1,6 +1,7 @@
 """Exercise provider-compatible chat, offline routing and the ASGI boundary."""
 from importlib.util import find_spec
 import json
+import re
 import os
 from pathlib import Path
 import time
@@ -474,8 +475,9 @@ def test_get_console_health_status_and_latest_incident(api):
     assert page.status_code == 200 and 'text/html' in page.headers['content-type']
     for content in ('<h1 id="chat-title">InfraSage</h1>', 'Run full investigation', 'Run the default probe',
                     'Refresh latest incident', 'Latest posterior', 'account-menu', 'Display name',
-                    'Agent toolkit', "'/api/tools'", 'How I worked it out', 'Download report',
-                    'data-theme-choice="midnight"', 'data-density-choice="compact"'):
+                    'Agent toolkit', 'data-theme-choice="midnight"', 'data-density-choice="compact"',
+                    'id="palette"', 'id="settings"', 'data-pref="detail"', 'id="chat-search"', 'id="tab-incidents"',
+                    'id="export-chat"', '/static/js/main.js'):
         assert content in page.text
     health = client.get('/api/health')
     assert health.status_code == 200
@@ -827,3 +829,43 @@ def test_tools_endpoint_lists_the_toolkit_and_marks_the_sandbox_writer(monkeypat
     assert all(row['summary'].endswith('.') for row in rows.values())
     assert body['limits']['rounds'] == 3 and body['limits']['tool_steps'] == MAX_TOOL_STEPS
     assert body['catalogue']['probes'] == 19
+
+
+@pytest.mark.parametrize('detail,note,tokens', [
+    ('standard', None, 1_200),
+    ('brief', 'Answer detail: brief.', 1_200),
+    ('detailed', 'Answer detail: detailed.', 1_800),
+])
+def test_answer_detail_changes_only_length(monkeypatch, detail, note, tokens):
+    provider, requests = mocked_client(reply('**Verdict:** healthy.'))
+    monkeypatch.setattr('backend.agent.chat_agent.dispatch', Mock())
+    with provider:
+        agent = ChatAgent(LLMConfig(base_url='https://api.deepseek.com'), client=provider)
+        assert agent.chat('status', detail=detail)['mode'] == 'llm'
+    system = requests[0]['messages'][0]['content']
+    assert '**Verdict:**' in system and requests[0]['max_tokens'] == tokens
+    assert ('Answer detail:' in system) is (note is not None)
+    if note:
+        assert note in system
+
+
+def test_chat_api_passes_a_chosen_detail_and_rejects_unknown_ones(api, monkeypatch):
+    client, _ = api
+    seen = []
+    agent = client.app.state.chat_agent
+    original = agent.chat
+    monkeypatch.setattr(agent, 'chat', lambda *args, **kwargs: seen.append(kwargs) or original(*args, **kwargs))
+    assert client.post('/api/chat', json={'message': 'status', 'detail': 'brief'}).status_code == 200
+    assert client.post('/api/chat', json={'message': 'status'}).status_code == 200
+    assert seen[0]['detail'] == 'brief' and 'detail' not in seen[1]
+    assert client.post('/api/chat', json={'message': 'status', 'detail': 'verbose'}).status_code == 422
+
+
+def test_console_scripts_and_styles_are_served(api):
+    client, _ = api
+    page = client.get('/').text
+    for path in re.findall(r'(?:src|href)="(/static/[^"]+)"', page):
+        response = client.get(path)
+        assert response.status_code == 200, path
+        assert response.text.strip(), path
+    assert client.get('/static/../routes.py').status_code == 404

@@ -1,0 +1,58 @@
+/* ---------- Shell ---------- */
+.app {
+  display: grid; height: 100vh; height: 100dvh;
+  grid-template-columns: var(--sidebar) minmax(0, 1fr) var(--panel);
+}
+.app.panel-closed { grid-template-columns: var(--sidebar) minmax(0, 1fr) 0; }
+.app.panel-closed .panel { visibility: hidden; }
+
+.icon-button {
+  display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: var(--r-sm); color: var(--muted);
+}
+.icon-button:hover { background: var(--sunken); color: var(--ink); }
+
+/* ---------- Sidebar ---------- */
+.sidebar {
+  display: flex; flex-direction: column; min-height: 0; background: var(--canvas);
+  border-right: 1px solid var(--line);
+}
+.brand { display: flex; align-items: center; gap: 10px; padding: 20px 18px 16px; }
+.brand-mark {
+  display: grid; place-items: center; width: 26px; height: 26px; border-radius: var(--r-sm);
+  background: var(--accent); color: var(--accent-ink);
+}
+.brand-name { font-weight: 600; font-size: 1rem; }
+.brand-scope { display: block; font-size: .78rem; color: var(--muted); }
+.new-chat {
+  display: flex; align-items: center; gap: 8px; margin: 4px 12px 14px; padding: 8px 12px;
+  border: 1px solid var(--line-strong); border-radius: var(--r-sm); background: var(--surface); font-weight: 500;
+}
+.new-chat:hover { border-color: var(--accent); }
+.sidebar-section { padding: 0 12px; min-height: 0; }
+.sidebar-heading { margin: 10px 8px 6px; font-size: .78rem; font-weight: 600; color: var(--muted); }
+.history { flex: 1 1 auto; overflow-y: auto; }
+.history ul { list-style: none; margin: 0; padding: 0; }
+.history-item {
+  display: flex; align-items: center; gap: 4px; border-radius: var(--r-sm);
+}
+.history-item button.open {
+  flex: 1; min-width: 0; text-align: left; padding: 7px 8px; border-radius: var(--r-sm);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink);
+}
+.history-item:hover, .history-item.active { background: var(--sunken); }
+.history-item.active button.open { font-weight: 500; }
+.history-item .delete { opacity: 0; width: 28px; height: 28px; }
+.history-item:hover .delete, .history-item .delete:focus-visible { opacity: 1; }
+.history-empty { margin: 4px 8px; font-size: .88rem; color: var(--faint); }
+
+.services { border-top: 1px solid var(--line); padding: 10px 12px 14px; }
+.services ul { list-style: none; margin: 0; padding: 0; }
+.service { display: flex; align-items: center; gap: 10px; padding: 5px 8px; font-size: .92rem; }
+.service .name { flex: 1; }
+.service .state { color: var(--muted); font-size: .85rem; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--idle); }
+.dot.ok { background: var(--ok); }
+.dot.warn { background: var(--warn); }
+.dot.bad { background: var(--bad); }
+.services-note { margin: 6px 8px 0; font-size: .8rem; color: var(--faint); }
+

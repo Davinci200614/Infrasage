@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 import json
 from pathlib import Path
 from threading import Lock, Thread
-from typing import Any
+from typing import Any, Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Request
@@ -21,7 +21,8 @@ from lab.voting_app_descriptor import VOTING_APP
 from lab.voting_app_diagnostics import PROGRESS_CALLBACK
 
 router = APIRouter()
-INDEX = Path(__file__).resolve().parent / 'static' / 'index.html'
+STATIC_DIR = Path(__file__).resolve().parent / 'static'
+INDEX = STATIC_DIR / 'index.html'
 RUN_HISTORY = 8
 PROGRESS_EVENTS = 60
 _runs: dict[str, dict[str, Any]] = {}
@@ -39,6 +40,11 @@ class ChatRequest(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
     message: str = Field(min_length=1, max_length=MAX_MESSAGE)
     history: list[dict[str, Any]] = Field(default_factory=list, max_length=MAX_HISTORY)
+    detail: Literal['brief', 'standard', 'detailed'] = 'standard'
+
+    def options(self) -> dict[str, Any]:
+        # Only a non-default length is passed, so agents written before the option still work.
+        return {} if self.detail == 'standard' else {'detail': self.detail}
 
 
 class ChatResponse(BaseModel):
@@ -103,10 +109,11 @@ def _append_trace(record: dict[str, Any]) -> None:
         pass
 
 
-def _execute_chat_run(run_id: str, agent, message: str, history: list[dict[str, Any]]) -> None:
+def _execute_chat_run(run_id: str, agent, message: str, history: list[dict[str, Any]],
+                      options: dict[str, Any] | None = None) -> None:
     try:
         result = agent.chat(message, history, include_context=True,
-                            on_event=lambda event: _record_chat_event(run_id, event))
+                            on_event=lambda event: _record_chat_event(run_id, event), **(options or {}))
     except Exception as error:
         with _chat_lock:
             run = _chat_runs.get(run_id)
@@ -198,7 +205,7 @@ def run_tool(tool_name: str, arguments: dict[str, Any] | None = None) -> ToolRes
 
 @router.post('/api/chat', response_model=ChatResponse)
 def chat(body: ChatRequest, request: Request):
-    result = request.app.state.chat_agent.chat(body.message, body.history, include_context=True)
+    result = request.app.state.chat_agent.chat(body.message, body.history, include_context=True, **body.options())
     _trace_chat(uuid4().hex[:12], body.message, result, [])
     return result
 
@@ -219,7 +226,7 @@ def start_chat_run(body: ChatRequest, request: Request):
                 break
             _chat_runs.pop(oldest, None)
     Thread(target=_execute_chat_run,
-           args=(run_id, request.app.state.chat_agent, body.message, body.history),
+           args=(run_id, request.app.state.chat_agent, body.message, body.history, body.options()),
            daemon=True).start()
     return {'run_id': run_id}
 

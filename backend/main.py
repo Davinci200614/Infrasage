@@ -2,9 +2,10 @@
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
 
 from backend.agent import ChatAgent
-from backend.api.routes import router
+from backend.api.routes import STATIC_DIR, router
 
 
 def create_app(agent: ChatAgent | None = None) -> FastAPI:
@@ -19,6 +20,8 @@ def create_app(agent: ChatAgent | None = None) -> FastAPI:
 
     app = FastAPI(title='InfraSage', lifespan=lifespan)
     app.include_router(router)
+    # The console's stylesheets and scripts; index.html itself is served by the router.
+    app.mount('/static', StaticFiles(directory=STATIC_DIR), name='static')
     return app
 
 

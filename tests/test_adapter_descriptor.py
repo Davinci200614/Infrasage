@@ -11,7 +11,8 @@ from lab.voting_app_descriptor import COMPOSE_PATH, VOTING_APP, AdapterDescripto
 ROOT = Path(__file__).resolve().parents[1]
 # Files that must take application names from the descriptor, never from literals.
 GUARDED = [*sorted((ROOT / 'backend/tools').glob('*.py')), *sorted((ROOT / 'backend/agent').glob('*.py')),
-           ROOT / 'backend/api/routes.py', ROOT / 'backend/api/static/index.html']
+           ROOT / 'backend/api/routes.py', ROOT / 'backend/api/static/index.html',
+           *sorted((ROOT / 'backend/api/static/js').glob('*.js'))]
 
 
 def test_voting_app_descriptor_matches_the_declared_compose():

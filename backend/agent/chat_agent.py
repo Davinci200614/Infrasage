@@ -28,6 +28,13 @@ WRAP_UP = ('[The tool or time budget for this message is spent; no more tools ca
 MAX_HISTORY = 20
 MAX_MESSAGE = 4_000
 MAX_INITIAL_CONTEXT = 1_200
+# Reader-chosen answer length. The headings and the numbers rule never change, only the length.
+DETAIL_LEVELS = ('brief', 'standard', 'detailed')
+_DETAIL_NOTES = {
+    'brief': 'Answer detail: brief. Keep every heading, but stay near 100 words with at most 3 Evidence bullets.',
+    'detailed': 'Answer detail: detailed. Keep every heading; up to about 450 words and up to 10 Evidence '
+                'bullets, each naming its tool or probe.',
+}
 LLM_TIMEOUT_SECONDS = 30.0  # Reasoning models routed through aggregators often exceed 12 s.
 SIGNIFICANT_DIGITS = 4
 # Live tools that touch the lab: each may run at most this many times per user message.
@@ -670,7 +677,7 @@ class ChatAgent:
                 mode = 'offline_fallback'
         return {'base_url': self.config.base_url, 'model': self.config.model, 'mode': mode}
 
-    def chat(self, message, history=None, *, include_context=False, on_event=None):
+    def chat(self, message, history=None, *, include_context=False, on_event=None, detail='standard'):
         transcript = [*_display_history(history), {'role': 'user', 'content': message}]
         tool_calls = []
         mode = 'offline_fallback'
@@ -684,7 +691,7 @@ class ChatAgent:
             if include_context and not history:
                 context = _lab_context(self._tool_dispatch or dispatch)
             try:
-                reply = self._run_llm(transcript, tool_calls, context, on_event)
+                reply = self._run_llm(transcript, tool_calls, context, on_event, detail)
                 self._provider_access_rejected = False
                 mode = 'llm'
             except (AuthenticationError, PermissionDeniedError) as error:
@@ -758,16 +765,19 @@ class ChatAgent:
         self._codex_failed = False
         return f'{explanation}\n\n{facts}', 'llm'
 
-    def _run_llm(self, transcript, tool_calls, context=None, on_event=None):
+    def _run_llm(self, transcript, tool_calls, context=None, on_event=None, detail='standard'):
         system = system_prompt() + (f'\n\n{context}' if context else '')
+        if detail in _DETAIL_NOTES:
+            system += '\n\n' + _DETAIL_NOTES[detail]
+        reply_tokens = 1_800 if detail == 'detailed' else 1_200
         messages = [{'role': 'system', 'content': system}, *transcript]
         tools = openai_tools()
         options = {'model': self.config.model}
         if self.config.hostname == 'api.openai.com' and self.config.model == 'gpt-6-luna':
             # Luna requires non-reasoning mode for Chat Completions tool calls.
-            options.update(max_completion_tokens=1_200, reasoning_effort='none')
+            options.update(max_completion_tokens=reply_tokens, reasoning_effort='none')
         else:
-            options['max_tokens'] = 1_200
+            options['max_tokens'] = reply_tokens
         if self.config.hostname == 'api.deepseek.com':
             # DeepSeek thinking-mode tool calls require reasoning history. Use its
             # non-thinking mode for the portable transcript used by this client.

@@ -1,0 +1,89 @@
+/* Light "field instrument" theme: neutral paper, one petrol accent, hard edges.
+   Colour encodes the tool layer and nothing is decorated: slate gathers evidence,
+   petrol infers, indigo is the one tool that writes (to a disposable sandbox only).
+   Dark is an explicit choice only, so the default view stays light. */
+:root {
+  color-scheme: light;
+  --canvas: #f4f6f5;
+  --surface: #ffffff;
+  --raised: #f8f8f6;
+  --sunken: #e9eae7;
+  --ink: #191c1d;
+  --muted: #596064;
+  --faint: #6e7476;
+  --line: #dcdedb;
+  --line-strong: #c2c6c3;
+  --accent: #0b5c64;
+  --accent-ink: #ffffff;
+  --accent-soft: #dcebeb;
+  --ok: #1a6f4c;
+  --warn: #986312;
+  --bad: #a6362d;
+  --idle: #a6ada9;
+  --user-bubble: #e8e9e5;
+  --layer-evidence: #5a6b75;
+  --layer-inference: #0b5c64;
+  --layer-sandbox: #4f46b5;
+  --overlay-shadow: 0 14px 34px rgba(25, 28, 29, .18);
+  --sans: "IBM Plex Sans", "Source Sans 3", "Segoe UI", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
+  --sidebar: 264px;
+  --panel: 344px;
+  --r-sm: 3px;
+  --r-md: 5px;
+  font-family: var(--sans);
+  font-size: 15px;
+  line-height: 1.5;
+}
+:root[data-theme="light-cobalt"] {
+  --canvas: #f0f3f7; --surface: #ffffff; --sunken: #e6ebf2;
+  --ink: #151b23; --muted: #566172; --faint: #6c7787;
+  --line: #d8e0e9; --line-strong: #bec9d6;
+  --accent: #1b4d89; --accent-soft: #dde8f5; --accent-ink: #ffffff;
+  --ok: #166b4a; --warn: #8d621a; --bad: #a3312b;
+  --idle: #a3adba; --user-bubble: #e5eaf1;
+  --layer-inference: #1b4d89; --layer-sandbox: #7a3e9d;
+}
+:root[data-theme="light-graphite"] {
+  --canvas: #f2f2ef; --surface: #ffffff; --sunken: #e7e7e3;
+  --ink: #1b1d1e; --muted: #575b5d; --faint: #6d7173;
+  --line: #d9dad5; --line-strong: #bfc1bb;
+  --accent: #2f3437; --accent-soft: #e3e5e4; --accent-ink: #ffffff;
+  --ok: #1a6f4c; --warn: #8d621a; --bad: #a3312b;
+  --idle: #a4a8a5; --user-bubble: #e6e7e3;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --canvas: #111514; --surface: #181d1c; --raised: #1c2220; --sunken: #131817;
+  --ink: #e6eae8; --muted: #9ba4a0; --faint: #8a938f; --line: #2a312e; --line-strong: #3a423f;
+  --accent: #6cc2c6; --accent-ink: #08201f; --accent-soft: #16302f;
+  --ok: #4fb383; --warn: #d0a04c; --bad: #dd7268; --idle: #5a6360; --user-bubble: #222a27;
+  --layer-evidence: #9aabb5; --layer-inference: #6cc2c6; --layer-sandbox: #a29cf2;
+  --overlay-shadow: 0 14px 34px rgba(0, 0, 0, .55);
+}
+:root[data-theme="midnight"] {
+  color-scheme: dark;
+  --canvas: #0d1322; --surface: #131b2e; --raised: #18213a; --sunken: #0f1627;
+  --ink: #eaeef7; --muted: #a3adc4; --faint: #8b96b0; --line: #243049; --line-strong: #34425f;
+  --accent: #86b7ff; --accent-ink: #0a1428; --accent-soft: #1b2b4a;
+  --ok: #5cc995; --warn: #e3b25b; --bad: #f0857b; --idle: #4d5a76; --user-bubble: #1d2740;
+  --layer-evidence: #a7b6c9; --layer-inference: #86b7ff; --layer-sandbox: #b8a6ff;
+  --overlay-shadow: 0 14px 34px rgba(0, 0, 0, .6);
+}
+:root[data-density="compact"] { font-size: 14px; }
+:root[data-density="compact"] .message { margin-bottom: 18px; }
+:root[data-density="compact"] .thread-inner { padding-top: 20px; }
+::selection { background: var(--accent-soft); color: var(--ink); }
+* { scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body { margin: 0; color: var(--ink); background: var(--canvas); overflow: hidden; }
+button, textarea, input { font: inherit; color: inherit; }
+button { cursor: pointer; background: none; border: 0; padding: 0; }
+button:disabled { cursor: not-allowed; opacity: .5; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-sm); }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+svg { flex: none; }
+

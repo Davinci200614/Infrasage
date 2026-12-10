@@ -5,596 +5,27 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>InfraSage</title>
   <script>
+    // Keep uncaught script errors where the browser test (and a curious operator) can read them.
+    window.consoleErrors = [];
+    window.addEventListener('error', event => window.consoleErrors.push(String(event.message)));
+    window.addEventListener('unhandledrejection', event => window.consoleErrors.push(String(event.reason)));
     // Apply the saved theme before first paint.
     try {
       const theme = localStorage.getItem('infrasage.theme');
       if (['light', 'light-cobalt', 'light-graphite', 'dark', 'midnight'].includes(theme)) document.documentElement.dataset.theme = theme;
       if (localStorage.getItem('infrasage.density') === 'compact') document.documentElement.dataset.density = 'compact';
+      const prefs = JSON.parse(localStorage.getItem('infrasage.prefs') || '{}');
+      if (['s', 'l'].includes(prefs.text)) document.documentElement.dataset.text = prefs.text;
+      if (['indigo', 'forest', 'graphite'].includes(prefs.accent)) document.documentElement.dataset.accent = prefs.accent;
     } catch {}
   </script>
-  <style>
-    /* Light "field instrument" theme: neutral paper, one petrol accent, hard edges.
-       Colour encodes the tool layer and nothing is decorated: slate gathers evidence,
-       petrol infers, indigo is the one tool that writes (to a disposable sandbox only).
-       Dark is an explicit choice only, so the default view stays light. */
-    :root {
-      color-scheme: light;
-      --canvas: #f4f6f5;
-      --surface: #ffffff;
-      --raised: #f8f8f6;
-      --sunken: #e9eae7;
-      --ink: #191c1d;
-      --muted: #596064;
-      --faint: #6e7476;
-      --line: #dcdedb;
-      --line-strong: #c2c6c3;
-      --accent: #0b5c64;
-      --accent-ink: #ffffff;
-      --accent-soft: #dcebeb;
-      --ok: #1a6f4c;
-      --warn: #986312;
-      --bad: #a6362d;
-      --idle: #a6ada9;
-      --user-bubble: #e8e9e5;
-      --layer-evidence: #5a6b75;
-      --layer-inference: #0b5c64;
-      --layer-sandbox: #4f46b5;
-      --overlay-shadow: 0 14px 34px rgba(25, 28, 29, .18);
-      --sans: "IBM Plex Sans", "Source Sans 3", "Segoe UI", system-ui, sans-serif;
-      --mono: "IBM Plex Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
-      --sidebar: 264px;
-      --panel: 344px;
-      --r-sm: 3px;
-      --r-md: 5px;
-      font-family: var(--sans);
-      font-size: 15px;
-      line-height: 1.5;
-    }
-    :root[data-theme="light-cobalt"] {
-      --canvas: #f0f3f7; --surface: #ffffff; --sunken: #e6ebf2;
-      --ink: #151b23; --muted: #566172; --faint: #6c7787;
-      --line: #d8e0e9; --line-strong: #bec9d6;
-      --accent: #1b4d89; --accent-soft: #dde8f5; --accent-ink: #ffffff;
-      --ok: #166b4a; --warn: #8d621a; --bad: #a3312b;
-      --idle: #a3adba; --user-bubble: #e5eaf1;
-      --layer-inference: #1b4d89; --layer-sandbox: #7a3e9d;
-    }
-    :root[data-theme="light-graphite"] {
-      --canvas: #f2f2ef; --surface: #ffffff; --sunken: #e7e7e3;
-      --ink: #1b1d1e; --muted: #575b5d; --faint: #6d7173;
-      --line: #d9dad5; --line-strong: #bfc1bb;
-      --accent: #2f3437; --accent-soft: #e3e5e4; --accent-ink: #ffffff;
-      --ok: #1a6f4c; --warn: #8d621a; --bad: #a3312b;
-      --idle: #a4a8a5; --user-bubble: #e6e7e3;
-    }
-    :root[data-theme="dark"] {
-      color-scheme: dark;
-      --canvas: #111514; --surface: #181d1c; --raised: #1c2220; --sunken: #131817;
-      --ink: #e6eae8; --muted: #9ba4a0; --faint: #8a938f; --line: #2a312e; --line-strong: #3a423f;
-      --accent: #6cc2c6; --accent-ink: #08201f; --accent-soft: #16302f;
-      --ok: #4fb383; --warn: #d0a04c; --bad: #dd7268; --idle: #5a6360; --user-bubble: #222a27;
-      --layer-evidence: #9aabb5; --layer-inference: #6cc2c6; --layer-sandbox: #a29cf2;
-      --overlay-shadow: 0 14px 34px rgba(0, 0, 0, .55);
-    }
-    :root[data-theme="midnight"] {
-      color-scheme: dark;
-      --canvas: #0d1322; --surface: #131b2e; --raised: #18213a; --sunken: #0f1627;
-      --ink: #eaeef7; --muted: #a3adc4; --faint: #8b96b0; --line: #243049; --line-strong: #34425f;
-      --accent: #86b7ff; --accent-ink: #0a1428; --accent-soft: #1b2b4a;
-      --ok: #5cc995; --warn: #e3b25b; --bad: #f0857b; --idle: #4d5a76; --user-bubble: #1d2740;
-      --layer-evidence: #a7b6c9; --layer-inference: #86b7ff; --layer-sandbox: #b8a6ff;
-      --overlay-shadow: 0 14px 34px rgba(0, 0, 0, .6);
-    }
-    :root[data-density="compact"] { font-size: 14px; }
-    :root[data-density="compact"] .message { margin-bottom: 18px; }
-    :root[data-density="compact"] .thread-inner { padding-top: 20px; }
-    ::selection { background: var(--accent-soft); color: var(--ink); }
-    * { scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
-
-    * { box-sizing: border-box; }
-    [hidden] { display: none !important; }
-    html, body { height: 100%; }
-    body { margin: 0; color: var(--ink); background: var(--canvas); overflow: hidden; }
-    button, textarea, input { font: inherit; color: inherit; }
-    button { cursor: pointer; background: none; border: 0; padding: 0; }
-    button:disabled { cursor: not-allowed; opacity: .5; }
-    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-sm); }
-    .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-    svg { flex: none; }
-
-    /* ---------- Shell ---------- */
-    .app {
-      display: grid; height: 100vh; height: 100dvh;
-      grid-template-columns: var(--sidebar) minmax(0, 1fr) var(--panel);
-    }
-    .app.panel-closed { grid-template-columns: var(--sidebar) minmax(0, 1fr) 0; }
-    .app.panel-closed .panel { visibility: hidden; }
-
-    .icon-button {
-      display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: var(--r-sm); color: var(--muted);
-    }
-    .icon-button:hover { background: var(--sunken); color: var(--ink); }
-
-    /* ---------- Sidebar ---------- */
-    .sidebar {
-      display: flex; flex-direction: column; min-height: 0; background: var(--canvas);
-      border-right: 1px solid var(--line);
-    }
-    .brand { display: flex; align-items: center; gap: 10px; padding: 20px 18px 16px; }
-    .brand-mark {
-      display: grid; place-items: center; width: 26px; height: 26px; border-radius: var(--r-sm);
-      background: var(--accent); color: var(--accent-ink);
-    }
-    .brand-name { font-weight: 600; font-size: 1rem; }
-    .brand-scope { display: block; font-size: .78rem; color: var(--muted); }
-    .new-chat {
-      display: flex; align-items: center; gap: 8px; margin: 4px 12px 14px; padding: 8px 12px;
-      border: 1px solid var(--line-strong); border-radius: var(--r-sm); background: var(--surface); font-weight: 500;
-    }
-    .new-chat:hover { border-color: var(--accent); }
-    .sidebar-section { padding: 0 12px; min-height: 0; }
-    .sidebar-heading { margin: 10px 8px 6px; font-size: .78rem; font-weight: 600; color: var(--muted); }
-    .history { flex: 1 1 auto; overflow-y: auto; }
-    .history ul { list-style: none; margin: 0; padding: 0; }
-    .history-item {
-      display: flex; align-items: center; gap: 4px; border-radius: var(--r-sm);
-    }
-    .history-item button.open {
-      flex: 1; min-width: 0; text-align: left; padding: 7px 8px; border-radius: var(--r-sm);
-      overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink);
-    }
-    .history-item:hover, .history-item.active { background: var(--sunken); }
-    .history-item.active button.open { font-weight: 500; }
-    .history-item .delete { opacity: 0; width: 28px; height: 28px; }
-    .history-item:hover .delete, .history-item .delete:focus-visible { opacity: 1; }
-    .history-empty { margin: 4px 8px; font-size: .88rem; color: var(--faint); }
-
-    .services { border-top: 1px solid var(--line); padding: 10px 12px 14px; }
-    .services ul { list-style: none; margin: 0; padding: 0; }
-    .service { display: flex; align-items: center; gap: 10px; padding: 5px 8px; font-size: .92rem; }
-    .service .name { flex: 1; }
-    .service .state { color: var(--muted); font-size: .85rem; }
-    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--idle); }
-    .dot.ok { background: var(--ok); }
-    .dot.warn { background: var(--warn); }
-    .dot.bad { background: var(--bad); }
-    .services-note { margin: 6px 8px 0; font-size: .8rem; color: var(--faint); }
-
-    /* ---------- Conversation ---------- */
-    .conversation { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--surface); }
-    .topbar {
-      display: flex; align-items: center; gap: 8px; padding: 12px 18px; border-bottom: 1px solid var(--line);
-      min-height: 56px;
-    }
-    .topbar h1 {
-      flex: 1; min-width: 0; margin: 0; font-size: .98rem; font-weight: 600;
-      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    }
-    .model-status {
-      display: inline-flex; align-items: center; gap: 7px; max-width: 46%; padding: 0; border: 0;
-      font-size: .82rem; color: var(--muted);
-    }
-    .model-status span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .only-narrow { display: none; }
-
-    .thread { flex: 1; overflow-y: auto; scroll-behavior: smooth; }
-    .thread-inner { max-width: 740px; margin: 0 auto; padding: 32px 24px 12px; }
-
-    .welcome { padding: 24px 0 0; }
-    .welcome h2 { margin: 0 0 8px; font-size: 1.55rem; font-weight: 600; letter-spacing: -.01em; line-height: 1.25; }
-    .welcome p { margin: 0 0 18px; max-width: 56ch; color: var(--muted); }
-
-    .state-banner {
-      margin: 0 0 18px; padding: 12px 14px; border: 1px solid var(--line); border-left: 3px solid var(--warn);
-      border-radius: var(--r-sm); background: var(--surface);
-    }
-    .state-banner.ok { border-left-color: var(--ok); }
-    .state-banner.bad { border-left-color: var(--bad); }
-    .state-head { display: flex; align-items: center; gap: 8px; margin: 0 0 5px; font-size: .92rem; }
-    .state-head strong { font-weight: 600; }
-    .welcome .state-head span { margin-left: auto; font-size: .78rem; font-weight: 400; color: var(--faint); }
-    .welcome .state-banner p { margin: 0; max-width: none; }
-    .state-cmd {
-      display: flex; align-items: center; gap: 10px; margin-top: 10px; padding: 7px 10px;
-      border-radius: var(--r-sm); background: var(--sunken);
-    }
-    .state-cmd code { font-family: var(--mono); font-size: .84rem; }
-    .state-cmd button {
-      margin-left: auto; padding: 3px 8px; border: 1px solid var(--line); border-radius: var(--r-sm);
-      background: var(--surface); font-size: .78rem; color: var(--muted);
-    }
-    .welcome .context-label { margin: 0 0 8px; font-size: .78rem; font-weight: 600; color: var(--muted); }
-    .context-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 16px; }
-    .chip {
-      display: inline-flex; gap: 5px; padding: 3px 8px; border: 1px solid var(--line);
-      border-radius: var(--r-sm); background: var(--surface); font-size: .78rem; color: var(--muted);
-    }
-    .chip b { font-weight: 500; color: var(--ink); }
-    .suggestions { display: block; border-top: 1px solid var(--line); }
-    .suggestion {
-      display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px; width: 100%; text-align: left;
-      padding: 10px 8px; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none;
-    }
-    .suggestion:hover { background: var(--sunken); }
-    .suggestion strong { grid-column: 1; font-weight: 500; }
-    .suggestion span { grid-column: 1; display: block; font-size: .86rem; color: var(--muted); }
-    .cmd-hint {
-      grid-column: 2; grid-row: 1 / span 2; align-self: center;
-      font-family: var(--mono); font-size: .76rem; font-style: normal; color: var(--faint);
-    }
-
-    .message { margin: 0 0 26px; }
-    .message.user { display: flex; justify-content: flex-end; }
-    .message.user .content {
-      max-width: 82%; padding: 8px 12px; border-radius: var(--r-sm); background: var(--user-bubble);
-      white-space: pre-wrap; overflow-wrap: anywhere;
-    }
-    .message.assistant { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 12px; }
-    .avatar-assistant {
-      display: grid; place-items: center; width: 26px; height: 26px; border-radius: 0;
-      margin-top: 1px; background: none; color: var(--accent);
-    }
-    .message.assistant .content { min-width: 0; overflow-wrap: anywhere; }
-    .notice {
-      display: flex; gap: 8px; align-items: flex-start; margin: 0 0 10px; padding: 8px 12px; border-radius: var(--r-sm);
-      border-left: 3px solid var(--warn); background: color-mix(in srgb, var(--warn) 10%, transparent);
-      color: var(--ink); font-size: .88rem;
-    }
-    .notice.error { border-left-color: var(--bad); background: color-mix(in srgb, var(--bad) 10%, transparent); }
-
-    /* Rendered markdown */
-    .md > :first-child { margin-top: 0; }
-    .md > :last-child { margin-bottom: 0; }
-    .md p { margin: 0 0 .8em; }
-    .md h3 { margin: 1.2em 0 .5em; font-size: 1.05rem; font-weight: 600; }
-    .md h4 { margin: 1em 0 .4em; font-size: .98rem; font-weight: 600; }
-    .md ul, .md ol { margin: 0 0 .8em; padding-left: 1.4em; }
-    .md li { margin: .2em 0; }
-    .md code {
-      font-family: var(--mono); font-size: .86em; padding: .1em .35em; border-radius: var(--r-sm); background: var(--sunken);
-    }
-    .md pre {
-      margin: 0 0 .9em; padding: 12px 14px; border-radius: var(--r-sm); background: var(--sunken); overflow-x: auto;
-      border: 1px solid var(--line);
-    }
-    .md pre code { padding: 0; background: none; font-size: .84rem; }
-    .md blockquote { margin: 0 0 .8em; padding: 2px 0 2px 12px; border-left: 3px solid var(--line-strong); color: var(--muted); }
-    .md hr { border: 0; border-top: 1px solid var(--line); margin: 1.2em 0; }
-    .md a { color: var(--accent); }
-    .table-wrap { margin: 0 0 .9em; overflow-x: auto; border: 1px solid var(--line); border-radius: var(--r-sm); }
-    .md table { width: max-content; min-width: 100%; border-collapse: collapse; font-size: .9rem; font-variant-numeric: tabular-nums; }
-    .md th, .md td {
-      padding: 7px 10px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: top;
-      overflow-wrap: normal; word-break: normal; max-width: 36ch;
-    }
-    .md th { font-weight: 600; background: var(--raised); }
-    .md tr:last-child td { border-bottom: 0; }
-
-    .message-tools { display: flex; align-items: center; gap: 4px; margin-top: 8px; }
-    .text-button {
-      display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: var(--r-sm);
-      font-size: .84rem; color: var(--muted);
-    }
-    .text-button:hover { background: var(--sunken); color: var(--ink); }
-    .tool-calls { margin-top: 10px; border: 1px solid var(--line); border-radius: var(--r-sm); }
-    .tool-calls > summary {
-      list-style: none; display: flex; align-items: center; gap: 8px; padding: 8px 12px; cursor: pointer;
-      font-size: .88rem; color: var(--muted);
-    }
-    .tool-calls > summary::-webkit-details-marker { display: none; }
-    .tool-calls > summary .chevron { transition: transform .15s ease; }
-    .tool-calls[open] > summary .chevron { transform: rotate(90deg); }
-    .context-call > pre {
-      margin: 0; padding: 10px 12px; border-top: 1px solid var(--line);
-      font-family: var(--mono); font-size: .78rem; white-space: pre-wrap; color: var(--muted);
-    }
-    .tool-list { list-style: none; margin: 0; padding: 0 12px 10px; }
-    .tool-row { padding: 8px 0; border-top: 1px solid var(--line); }
-    .tool-row header { display: flex; align-items: center; gap: 8px; font-size: .88rem; }
-    .tool-row code { font-family: var(--mono); font-size: .84rem; }
-    .tool-row .result { margin-left: auto; font-size: .8rem; color: var(--ok); }
-    .tool-row .result.failed { color: var(--bad); }
-    .tool-row pre {
-      margin: 6px 0 0; padding: 8px 10px; border-radius: var(--r-sm); background: var(--sunken);
-      font-family: var(--mono); font-size: .8rem; overflow-x: auto;
-    }
-
-    .pending { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: .92rem; padding-top: 5px; }
-    .pulse { display: inline-flex; gap: 4px; }
-    .pulse i { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); animation: pulse 1.2s infinite ease-in-out; }
-    .pulse i:nth-child(2) { animation-delay: .15s; }
-    .pulse i:nth-child(3) { animation-delay: .3s; }
-    @keyframes pulse { 0%, 80%, 100% { opacity: .25; transform: scale(.85); } 40% { opacity: 1; transform: scale(1); } }
-
-    .composer-wrap { padding: 8px 24px 16px; }
-    .composer {
-      max-width: 740px; margin: 0 auto; display: flex; align-items: flex-end; gap: 8px; padding: 8px 8px 8px 14px;
-      border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--surface);
-    }
-    .composer:focus-within { border-color: var(--accent); }
-    .composer textarea {
-      flex: 1; min-height: 26px; max-height: 220px; padding: 4px 0; border: 0; outline: none; resize: none;
-      background: transparent; line-height: 1.5;
-    }
-    .send {
-      display: grid; place-items: center; width: 34px; height: 34px; border-radius: var(--r-sm);
-      background: var(--accent); color: var(--accent-ink);
-    }
-    .composer-hint { max-width: 740px; margin: 8px auto 0; font-size: .78rem; color: var(--faint); text-align: center; }
-
-    /* ---------- Diagnosis panel ---------- */
-    .panel {
-      display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden;
-      background: var(--canvas); border-left: 1px solid var(--line);
-    }
-    .account { overflow: visible; }
-    .panel-scroll { flex: 1; overflow-y: auto; padding: 18px 18px 8px; }
-    .panel-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
-    .panel-head h2 { margin: 0; font-size: .95rem; font-weight: 600; }
-
-    .verdict { padding: 16px; border-radius: var(--r-md); background: var(--surface); border: 1px solid var(--line); }
-    .verdict-state { margin: 0; font-size: .85rem; color: var(--muted); }
-    .verdict-title {
-      margin: 4px 0 6px; font-size: 1.45rem; font-weight: 600; line-height: 1.15; letter-spacing: -.01em;
-      overflow-wrap: anywhere;
-    }
-    .verdict[data-tone="healthy"] .verdict-title { color: var(--ok); }
-    .verdict[data-tone="diagnosed"] .verdict-title { color: var(--bad); }
-    .verdict[data-tone="abstain"] .verdict-title { color: var(--warn); }
-    .verdict-detail { margin: 0; font-size: .9rem; color: var(--muted); font-variant-numeric: tabular-nums; }
-
-    .meter { margin-top: 16px; }
-    .meter-row { margin: 0 0 10px; }
-    .meter-label { display: flex; justify-content: space-between; gap: 10px; font-size: .86rem; margin-bottom: 4px; }
-    .meter-label span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .meter-label strong { font-weight: 600; font-variant-numeric: tabular-nums; }
-    .track { position: relative; height: 6px; border-radius: 2px; background: var(--sunken); }
-    .fill { height: 100%; border-radius: 2px; background: var(--idle); }
-    .meter-row.leader .fill { background: var(--accent); }
-    .track::after {
-      /* The confidence threshold the verdict must cross. */
-      content: ""; position: absolute; top: -3px; bottom: -3px; left: var(--threshold, 80%);
-      width: 2px; border-radius: 1px; background: var(--ink); opacity: .55;
-    }
-    .threshold-key { display: flex; align-items: center; gap: 8px; margin: 2px 0 0; font-size: .8rem; color: var(--faint); }
-    .threshold-key i { width: 2px; height: 12px; background: var(--ink); opacity: .55; }
-    .more { margin-top: 2px; }
-
-    .panel-block { margin-top: 18px; }
-    .panel-block h3 { margin: 0 0 8px; font-size: .88rem; font-weight: 600; }
-    .run-track { height: 6px; border-radius: 2px; background: var(--sunken); overflow: hidden; }
-    .run-fill { display: block; width: 0; height: 100%; background: var(--accent); transition: width .25s ease; }
-    .run-status { margin: 8px 0; font-size: .84rem; color: var(--muted); }
-    .run-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-    .run-step {
-      display: grid; grid-template-columns: 8px minmax(0, 1fr); gap: 8px; align-items: start;
-      font-size: .84rem; color: var(--muted);
-    }
-    .run-step i { width: 7px; height: 7px; margin-top: 5px; border-radius: 50%; background: var(--idle); }
-    .run-step.running { color: var(--ink); }
-    .run-step.running i { background: var(--accent); animation: pulse 1.2s infinite ease-in-out; }
-    .run-step.done i { background: var(--ok); }
-    .run-step.bad i { background: var(--bad); }
-    .run-step span { overflow-wrap: anywhere; }
-    .actions { display: grid; gap: 8px; }
-    .action {
-      display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 12px; text-align: left;
-      border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface);
-    }
-    .action:hover { border-color: var(--line-strong); }
-    .action.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 500; }
-    .action small { display: block; font-size: .8rem; color: var(--muted); }
-    .action.primary small { color: inherit; opacity: .8; }
-    .action-note { min-height: 1.4em; margin: 8px 2px 0; font-size: .84rem; color: var(--muted); }
-
-    /* ---------- Account (bottom-right corner) ---------- */
-    .account { position: relative; padding: 10px 12px 12px; border-top: 1px solid var(--line); }
-    .account-button {
-      display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px; border-radius: var(--r-sm); text-align: left;
-    }
-    .account-button:hover, .account-button[aria-expanded="true"] { background: var(--sunken); }
-    .avatar {
-      display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%;
-      background: var(--ink); color: var(--surface); font-weight: 600; font-size: .85rem;
-    }
-    .account-text { flex: 1; min-width: 0; }
-    .account-text strong { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .account-text span { display: flex; align-items: center; gap: 6px; font-size: .8rem; color: var(--muted); }
-    .account-text span em { font-style: normal; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .account-menu {
-      position: absolute; right: 12px; bottom: calc(100% - 4px); width: min(320px, calc(100vw - 24px));
-      padding: 14px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface);
-      box-shadow: var(--overlay-shadow); z-index: 30;
-    }
-    .account-menu[hidden] { display: none; }
-    .field { display: grid; gap: 6px; margin-bottom: 14px; }
-    .field label, .field .legend { font-size: .84rem; font-weight: 500; }
-    .field input {
-      padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: var(--r-sm); background: var(--canvas);
-    }
-    .segmented { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; padding: 3px; border-radius: var(--r-sm); background: var(--sunken); }
-    .segmented button { padding: 6px 0; border-radius: 2px; font-size: .84rem; color: var(--muted); }
-    .segmented button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--line-strong); }
-    .provider { margin: 0 0 14px; padding: 10px 12px; border-radius: var(--r-sm); background: var(--canvas); font-size: .84rem; }
-    .provider dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; }
-    .provider dt { color: var(--muted); }
-    .provider dd { margin: 0; overflow-wrap: anywhere; }
-    .danger { width: 100%; padding: 8px 10px; border-radius: var(--r-sm); border: 1px solid var(--line); color: var(--bad); font-size: .88rem; }
-    .danger:hover { border-color: var(--bad); }
-    .menu-note { margin: 10px 0 0; font-size: .78rem; color: var(--faint); }
-
-    .scrim { display: none; }
-
-    /* ---------- Top bar pills ---------- */
-    .pill {
-      display: inline-flex; align-items: center; gap: 6px; max-width: 34%; padding: 3px 9px;
-      border: 1px solid var(--line); border-radius: 999px; font-size: .8rem; color: var(--muted);
-      white-space: nowrap;
-    }
-    .pill span:last-child { overflow: hidden; text-overflow: ellipsis; }
-    .pill.sandbox { border-color: color-mix(in srgb, var(--layer-sandbox) 45%, var(--line)); }
-    .pill .swatch { width: 8px; height: 8px; border-radius: 2px; background: var(--layer-inference); }
-    .pill.sandbox .swatch { background: var(--layer-sandbox); }
-
-    /* ---------- Verdict card inside a reply (built from the engine's rounds, not the model's text) ---------- */
-    .case {
-      margin: 0 0 14px; padding: 12px 14px 12px 16px; border: 1px solid var(--line); border-left: 3px solid var(--idle);
-      border-radius: var(--r-md); background: var(--raised);
-    }
-    .case[data-tone="healthy"] { border-left-color: var(--ok); }
-    .case[data-tone="diagnosed"] { border-left-color: var(--bad); }
-    .case[data-tone="abstain"], .case[data-tone="unknown"] { border-left-color: var(--warn); }
-    .case-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; }
-    .badge {
-      display: inline-flex; align-items: center; padding: 1px 8px; border-radius: 999px; font-size: .76rem; font-weight: 600;
-      background: var(--sunken); color: var(--muted);
-    }
-    .case[data-tone="healthy"] .badge { background: color-mix(in srgb, var(--ok) 16%, transparent); color: var(--ok); }
-    .case[data-tone="diagnosed"] .badge { background: color-mix(in srgb, var(--bad) 14%, transparent); color: var(--bad); }
-    .case[data-tone="abstain"] .badge, .case[data-tone="unknown"] .badge {
-      background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--warn);
-    }
-    .case-title { margin: 0; font-size: 1.12rem; font-weight: 600; letter-spacing: -.005em; }
-    .case-meter { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; margin: 10px 0 4px; }
-    .case-meter strong { font-variant-numeric: tabular-nums; font-weight: 600; font-size: .92rem; }
-    .case-meter .track { height: 8px; }
-    .case-meter .fill { background: var(--layer-inference); }
-    .case[data-tone="healthy"] .case-meter .fill { background: var(--ok); }
-    .case[data-tone="diagnosed"] .case-meter .fill { background: var(--bad); }
-    .case-note { margin: 0; font-size: .82rem; color: var(--faint); font-variant-numeric: tabular-nums; }
-    .path { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 10px 0 0; padding: 0; list-style: none; }
-    .path li { display: inline-flex; align-items: center; gap: 4px; font-size: .8rem; color: var(--muted); font-variant-numeric: tabular-nums; }
-    .path li + li::before { content: ""; width: 14px; height: 1px; background: var(--line-strong); margin-right: 2px; }
-    .path b { font-weight: 600; color: var(--ink); }
-    .path .sandbox { color: var(--layer-sandbox); }
-
-    /* ---------- Investigation trace: the agent's own loop, step by step ---------- */
-    .stages { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; margin: 2px 0 12px; padding: 0; list-style: none; }
-    .stages li { padding-top: 6px; border-top: 3px solid var(--sunken); font-size: .76rem; color: var(--faint); }
-    .stages li.done { border-top-color: color-mix(in srgb, var(--accent) 45%, var(--line)); color: var(--muted); }
-    .stages li.active { border-top-color: var(--accent); color: var(--ink); font-weight: 600; }
-    .trace { position: relative; margin: 0; padding: 0; list-style: none; counter-reset: step; }
-    .trace::before {
-      content: ""; position: absolute; left: 9px; top: 8px; bottom: 8px; width: 2px; background: var(--line);
-    }
-    .step { position: relative; display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 2px 10px; padding: 5px 0; }
-    .step-node {
-      position: relative; z-index: 1; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%;
-      border: 2px solid var(--layer-inference); background: var(--surface);
-      font-size: .64rem; font-weight: 700; color: var(--layer-inference); font-variant-numeric: tabular-nums;
-    }
-    .step-node::after { counter-increment: step; content: counter(step); }
-    .step[data-layer="evidence"] .step-node { border-color: var(--layer-evidence); color: var(--layer-evidence); }
-    .step[data-layer="sandbox_action"] .step-node { border-color: var(--layer-sandbox); color: var(--layer-sandbox); }
-    .step.running .step-node { animation: pulse 1.2s infinite ease-in-out; }
-    .step.bad .step-node { border-color: var(--bad); color: var(--bad); }
-    .step-label { font-size: .88rem; font-weight: 500; overflow-wrap: anywhere; }
-    .step-time { font-size: .76rem; color: var(--faint); font-variant-numeric: tabular-nums; align-self: start; padding-top: 2px; }
-    .step-summary {
-      grid-column: 2 / span 2; font-size: .82rem; color: var(--muted); font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
-    }
-    .step.bad .step-summary { color: var(--bad); }
-    .step-bar { grid-column: 2; position: relative; height: 4px; max-width: 160px; margin-top: 3px; border-radius: 2px; background: var(--sunken); }
-    .step-bar i { display: block; height: 100%; border-radius: 2px; background: var(--layer-inference); }
-    .step-bar::after {
-      content: ""; position: absolute; top: -2px; bottom: -2px; left: var(--threshold, 80%); width: 2px; background: var(--ink); opacity: .5;
-    }
-    .step details { grid-column: 2 / span 2; }
-    .step details summary { cursor: pointer; width: max-content; font-size: .74rem; color: var(--faint); list-style: none; opacity: 0; }
-    .step:hover details summary, .step details[open] summary, .step details summary:focus-visible { opacity: 1; }
-    @media (hover: none) { .step details summary { opacity: 1; } }
-    .step details summary::-webkit-details-marker { display: none; }
-    .step details pre {
-      margin: 4px 0 0; padding: 6px 8px; border-radius: var(--r-sm); background: var(--sunken);
-      font-family: var(--mono); font-size: .76rem; overflow-x: auto;
-    }
-    .note-line {
-      grid-column: 2 / span 2; margin: 0; padding: 4px 0 4px 10px; border-left: 2px solid var(--line-strong);
-      font-size: .82rem; font-style: italic; color: var(--muted);
-    }
-    .note-line b { font-style: normal; font-weight: 600; color: var(--faint); }
-    .step.note { grid-template-columns: 20px minmax(0, 1fr); }
-    .step.note .step-node { visibility: hidden; }
-    .step.note .step-node::after { counter-increment: none; content: ""; }
-    .live-trace { margin-top: 2px; }
-    .live-trace .pending { padding: 0 0 8px; }
-    .worked {
-      margin-top: 12px; border: 1px solid var(--line); border-radius: var(--r-md);
-    }
-    .worked > summary {
-      list-style: none; display: flex; align-items: center; gap: 8px; padding: 8px 12px; cursor: pointer;
-      font-size: .86rem; color: var(--muted);
-    }
-    .worked > summary::-webkit-details-marker { display: none; }
-    .worked > summary .chevron { transition: transform .15s ease; }
-    .worked[open] > summary .chevron { transform: rotate(90deg); }
-    .worked > summary em { margin-left: auto; font-style: normal; font-size: .78rem; color: var(--faint); font-variant-numeric: tabular-nums; }
-    .worked-body { padding: 4px 12px 10px; border-top: 1px solid var(--line); }
-    .legend-row { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 8px 0 6px; font-size: .76rem; color: var(--faint); }
-    .legend-row span { display: inline-flex; align-items: center; gap: 6px; }
-    .legend-row i { width: 9px; height: 9px; border-radius: 50%; border: 2px solid var(--layer-inference); }
-    .legend-row i.evidence { border-color: var(--layer-evidence); }
-    .legend-row i.sandbox_action { border-color: var(--layer-sandbox); }
-
-    /* The reply's own section headings (the fixed reply format) */
-    .message.assistant .md h3 { margin: 1.1em 0 .35em; font-size: .9rem; font-weight: 600; color: var(--muted); }
-    .message.assistant .md > p:first-child strong:first-child { color: var(--ink); }
-    .message.assistant .md { max-width: 72ch; line-height: 1.6; }
-
-    /* ---------- Agent toolkit (panel) ---------- */
-    .toolkit-limits { margin: 0 0 10px; font-size: .8rem; color: var(--muted); font-variant-numeric: tabular-nums; }
-    .toolkit-group { margin: 0 0 10px; }
-    .toolkit-group h4 { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; font-size: .82rem; font-weight: 600; }
-    .toolkit-group h4 i { width: 9px; height: 9px; border-radius: 50%; border: 2px solid var(--layer-inference); }
-    .toolkit-group[data-layer="evidence"] h4 i { border-color: var(--layer-evidence); }
-    .toolkit-group[data-layer="sandbox_action"] h4 i { border-color: var(--layer-sandbox); }
-    .toolkit-group h4 small { margin-left: auto; font-weight: 400; color: var(--faint); }
-    .toolkit-group p { margin: 0 0 6px 17px; font-size: .78rem; color: var(--faint); }
-    .toolkit-group ul { display: flex; flex-wrap: wrap; gap: 4px; list-style: none; margin: 0 0 0 17px; padding: 0; }
-    .toolkit-group li {
-      padding: 1px 7px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface);
-      font-family: var(--mono); font-size: .72rem; color: var(--ink); cursor: help;
-    }
-    .toolkit-group[data-layer="sandbox_action"] li { border-color: color-mix(in srgb, var(--layer-sandbox) 50%, var(--line)); }
-    .toolkit-group li.off { opacity: .5; text-decoration: line-through; }
-
-
-    /* ---------- Responsive ---------- */
-    @media (max-width: 1180px) {
-      .app, .app.panel-closed { grid-template-columns: var(--sidebar) minmax(0, 1fr); }
-      .panel {
-        position: fixed; top: 0; right: 0; bottom: 0; width: min(var(--panel), 92vw); z-index: 20;
-        box-shadow: var(--overlay-shadow); transform: translateX(100%); transition: transform .2s ease;
-      }
-      .app.panel-open .panel { transform: none; }
-      .app.panel-closed .panel { visibility: visible; }
-      .app.panel-open .scrim, .app.sidebar-open .scrim {
-        display: block; position: fixed; inset: 0; background: rgba(8, 12, 16, .35); z-index: 15;
-      }
-    }
-    @media (max-width: 820px) {
-      .app, .app.panel-closed { grid-template-columns: minmax(0, 1fr); }
-      .sidebar {
-        position: fixed; top: 0; left: 0; bottom: 0; width: min(var(--sidebar), 86vw); z-index: 20;
-        transform: translateX(-100%); transition: transform .2s ease;
-      }
-      .app.sidebar-open .sidebar { transform: none; }
-      .only-narrow { display: inline-grid; }
-      .model-status { display: none; }
-      .thread-inner { padding: 20px 16px 8px; }
-      .composer-wrap { padding: 8px 12px 12px; }
-    }
-    @media (max-height: 760px) {
-      .welcome { padding-top: 8px; }
-      .welcome h2 { font-size: 1.3rem; }
-      .welcome .welcome-copy { display: none; }
-      .state-banner { margin-bottom: 14px; padding: 10px 12px; }
-      .context-row { margin-bottom: 12px; }
-    }
-    @media (prefers-reduced-motion: reduce) {
-      *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
-    }
-  </style>
+  <link rel="stylesheet" href="/static/css/tokens.css">
+  <link rel="stylesheet" href="/static/css/shell.css">
+  <link rel="stylesheet" href="/static/css/chat.css">
+  <link rel="stylesheet" href="/static/css/panel.css">
+  <link rel="stylesheet" href="/static/css/trace.css">
+  <link rel="stylesheet" href="/static/css/overlays.css">
+  <link rel="stylesheet" href="/static/css/responsive.css">
 </head>
 <body>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -607,6 +38,11 @@
     <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path stroke="currentColor" stroke-width="1.8" d="M15 4v16"/></symbol>
     <symbol id="i-menu" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4 7h16M4 12h16M4 17h16"/></symbol>
     <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="m16 16 4 4"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M9 4h6l-1 6 4 3v2H6v-2l4-3-1-6ZM12 15v6"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M4 20h4L19 9l-4-4L4 16v4Z"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4l2-2ZM10 21h4"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M6 6l12 12M18 6 6 18"/></symbol>
     <symbol id="i-download" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 4v11M7 10l5 5 5-5M5 19h14"/></symbol>
   </svg>
 
@@ -614,14 +50,19 @@
     <aside class="sidebar" id="sidebar" aria-label="Conversations and lab">
       <div class="brand">
         <span class="brand-mark" aria-hidden="true"><svg width="18" height="18"><use href="#i-mark"/></svg></span>
-        <span><span class="brand-name">InfraSage</span><span class="brand-scope">Voting App diagnostics</span></span>
+        <span><span class="brand-name">InfraSage</span><span class="brand-scope" id="brand-scope">Fault diagnosis</span></span>
       </div>
       <button class="new-chat" id="new-chat" type="button">
         <svg width="16" height="16" aria-hidden="true"><use href="#i-plus"/></svg> New chat
       </button>
+      <label class="search-field">
+        <svg width="15" height="15" aria-hidden="true"><use href="#i-search"/></svg>
+        <span class="visually-hidden">Search chats</span>
+        <input id="chat-search" type="search" placeholder="Search chats" autocomplete="off">
+      </label>
       <nav class="sidebar-section history" aria-labelledby="history-heading">
-        <h2 class="sidebar-heading" id="history-heading">Recent chats</h2>
-        <ul id="history"></ul>
+        <h2 class="visually-hidden" id="history-heading">Chats</h2>
+        <div id="history"></div>
       </nav>
       <section class="services" aria-labelledby="services-heading">
         <h2 class="sidebar-heading" id="services-heading">Lab services</h2>
@@ -637,9 +78,21 @@
         </button>
         <h1 id="chat-title">InfraSage</h1>
         <span class="pill" id="agent-pill" hidden title=""><i class="swatch" aria-hidden="true"></i><span id="agent-pill-text">Agent</span></span>
+        <button class="palette-button" id="open-palette" type="button" aria-haspopup="dialog" aria-controls="palette">
+          <svg width="15" height="15" aria-hidden="true"><use href="#i-search"/></svg><span>Commands</span><kbd>Ctrl K</kbd>
+        </button>
         <span class="model-status" id="provider-mode" role="status" title="">
           <span class="dot" id="provider-dot" aria-hidden="true"></span><span id="provider-text">Checking the model…</span>
         </span>
+        <div class="menu-anchor">
+          <button class="icon-button" id="export-chat" type="button" aria-label="Export this chat" aria-haspopup="menu" aria-expanded="false" aria-controls="export-menu" disabled>
+            <svg width="19" height="19" aria-hidden="true"><use href="#i-download"/></svg>
+          </button>
+          <div class="popover" id="export-menu" role="menu" hidden>
+            <button type="button" role="menuitem" data-export="md">Export as Markdown</button>
+            <button type="button" role="menuitem" data-export="json">Export as JSON</button>
+          </div>
+        </div>
         <button class="icon-button" id="toggle-panel" type="button" aria-label="Show diagnosis panel" aria-controls="panel">
           <svg width="20" height="20" aria-hidden="true"><use href="#i-panel"/></svg>
         </button>
@@ -662,14 +115,19 @@
     <aside class="panel" id="panel" aria-label="Diagnosis">
       <div class="panel-scroll">
         <div class="panel-head">
-          <h2>Diagnosis</h2>
+          <h2 class="visually-hidden">Diagnosis</h2>
+          <div class="tabs" role="tablist" aria-label="Panel view">
+            <button type="button" role="tab" id="tab-diagnosis-button" aria-controls="tab-diagnosis" aria-selected="true">Diagnosis</button>
+            <button type="button" role="tab" id="tab-incidents-button" aria-controls="tab-incidents" aria-selected="false">Incidents <span class="count" id="incident-count"></span></button>
+          </div>
           <button class="icon-button" id="close-panel" type="button" aria-label="Hide diagnosis panel">
             <svg width="18" height="18" aria-hidden="true"><use href="#i-panel"/></svg>
           </button>
         </div>
+        <div id="tab-diagnosis" role="tabpanel" aria-labelledby="tab-diagnosis-button">
         <section class="verdict" id="verdict" aria-labelledby="chart-title" data-tone="none">
           <p class="verdict-state" id="chart-title">Latest posterior</p>
-          <p class="verdict-title" id="verdict-title">Loading…</p>
+          <p class="verdict-title" id="verdict-title"><span class="skeleton" style="width: 62%"></span></p>
           <p class="verdict-detail" id="chart-note" role="status">Reading the last investigation.</p>
           <div class="meter" id="bars" role="list" aria-label="Hypothesis probabilities"></div>
           <p class="threshold-key" id="threshold-key" hidden><i aria-hidden="true"></i><span id="threshold-text"></span></p>
@@ -701,6 +159,12 @@
           <p class="toolkit-limits" id="toolkit-limits">Loading the tools…</p>
           <div id="toolkit-groups"></div>
         </section>
+        </div>
+        <div id="tab-incidents" role="tabpanel" aria-labelledby="tab-incidents-button" hidden>
+          <p class="panel-intro">Incidents the watchdog captured with <code>./infrasage.sh watch</code>, newest first.</p>
+          <ol class="incident-list" id="incident-list"></ol>
+          <button class="text-button more" id="incidents-more" type="button" hidden>Show more</button>
+        </div>
       </div>
       <div class="account" id="account">
         <div class="account-menu" id="account-menu" role="dialog" aria-label="Account and settings" hidden>
@@ -708,23 +172,7 @@
             <label for="display-name">Display name</label>
             <input id="display-name" maxlength="40" autocomplete="off">
           </div>
-          <div class="field">
-            <span class="legend" id="theme-legend">Theme and palette</span>
-            <div class="segmented" role="group" aria-labelledby="theme-legend">
-              <button type="button" data-theme-choice="light">Petrol</button>
-              <button type="button" data-theme-choice="light-cobalt">Cobalt</button>
-              <button type="button" data-theme-choice="light-graphite">Graphite</button>
-              <button type="button" data-theme-choice="dark">Dark</button>
-              <button type="button" data-theme-choice="midnight">Midnight</button>
-            </div>
-          </div>
-          <div class="field">
-            <span class="legend" id="density-legend">Density</span>
-            <div class="segmented" role="group" aria-labelledby="density-legend">
-              <button type="button" data-density-choice="comfortable">Comfortable</button>
-              <button type="button" data-density-choice="compact">Compact</button>
-            </div>
-          </div>
+          <button class="menu-row" id="open-settings" type="button" aria-haspopup="dialog" aria-controls="settings">Settings<kbd>Ctrl ,</kbd></button>
           <div class="provider">
             <dl>
               <dt>Provider</dt><dd id="acct-provider">Unknown</dd>
@@ -747,1169 +195,102 @@
     </aside>
     <div class="scrim" id="scrim"></div>
   </div>
+  <dialog class="sheet" id="settings" aria-labelledby="settings-title">
+    <header class="sheet-head">
+      <h2 id="settings-title">Settings</h2>
+      <button class="icon-button" type="button" data-close aria-label="Close settings"><svg width="18" height="18" aria-hidden="true"><use href="#i-close"/></svg></button>
+    </header>
+    <div class="sheet-body">
+      <h3>Appearance</h3>
+      <div class="field">
+        <span class="legend" id="theme-legend">Theme and palette</span>
+        <div class="segmented" role="group" aria-labelledby="theme-legend">
+          <button type="button" data-theme-choice="light">Petrol</button>
+          <button type="button" data-theme-choice="light-cobalt">Cobalt</button>
+          <button type="button" data-theme-choice="light-graphite">Graphite</button>
+          <button type="button" data-theme-choice="dark">Dark</button>
+          <button type="button" data-theme-choice="midnight">Midnight</button>
+        </div>
+      </div>
+      <div class="field">
+        <span class="legend" id="density-legend">Density</span>
+        <div class="segmented" role="group" aria-labelledby="density-legend">
+          <button type="button" data-density-choice="comfortable">Comfortable</button>
+          <button type="button" data-density-choice="compact">Compact</button>
+        </div>
+      </div>
+      <div class="field">
+        <span class="legend" id="accent-legend">Accent</span>
+        <div class="segmented" role="group" aria-labelledby="accent-legend">
+          <button type="button" data-pref="accent" data-value="theme">Theme</button>
+          <button type="button" data-pref="accent" data-value="indigo">Indigo</button>
+          <button type="button" data-pref="accent" data-value="forest">Forest</button>
+          <button type="button" data-pref="accent" data-value="graphite">Graphite</button>
+        </div>
+      </div>
+      <div class="field">
+        <span class="legend" id="text-legend">Text size</span>
+        <div class="segmented" role="group" aria-labelledby="text-legend">
+          <button type="button" data-pref="text" data-value="s">Small</button>
+          <button type="button" data-pref="text" data-value="m">Medium</button>
+          <button type="button" data-pref="text" data-value="l">Large</button>
+        </div>
+      </div>
+      <h3>Answers</h3>
+      <div class="field">
+        <span class="legend" id="detail-legend">Answer length</span>
+        <div class="segmented" role="group" aria-labelledby="detail-legend">
+          <button type="button" data-pref="detail" data-value="brief">Brief</button>
+          <button type="button" data-pref="detail" data-value="standard">Standard</button>
+          <button type="button" data-pref="detail" data-value="detailed">Detailed</button>
+        </div>
+        <p class="field-note">The headings and the engine's numbers stay the same; only the length changes.</p>
+      </div>
+      <div class="field">
+        <span class="legend" id="trace-legend">Steps under each answer</span>
+        <div class="segmented" role="group" aria-labelledby="trace-legend">
+          <button type="button" data-pref="trace" data-value="closed">Collapsed</button>
+          <button type="button" data-pref="trace" data-value="open">Expanded</button>
+        </div>
+      </div>
+      <div class="field">
+        <span class="legend" id="send-legend">Send with</span>
+        <div class="segmented" role="group" aria-labelledby="send-legend">
+          <button type="button" data-pref="send" data-value="enter">Enter</button>
+          <button type="button" data-pref="send" data-value="ctrl-enter">Ctrl+Enter</button>
+        </div>
+      </div>
+      <h3>Shortcuts</h3>
+      <dl class="shortcuts">
+        <dt><kbd>Ctrl K</kbd></dt><dd>Commands</dd>
+        <dt><kbd>/</kbd></dt><dd>Write a message</dd>
+        <dt><kbd>Ctrl Shift O</kbd></dt><dd>New chat</dd>
+        <dt><kbd>Ctrl ,</kbd></dt><dd>Settings</dd>
+        <dt><kbd>Esc</kbd></dt><dd>Close a dialog or drawer</dd>
+      </dl>
+    </div>
+  </dialog>
 
-  <script>
-    const byId = id => document.getElementById(id);
-    const STORE_KEY = 'infrasage.chats.v1';
-    const MAX_CHATS = 30;
-    let chats = loadChats();
-    let activeId = null;
-    let chartRows = [];
-    let threshold = 0.8;
-    let showAll = false;
-    let sending = false;
-    let checkingStatus = false;
-    let health = null;
-    let lab = { services: {}, statusError: null, checkedAt: null, verdict: null, incidents: null };
-    let modelMode = { mode: null, model: null };
+  <dialog class="palette" id="palette" aria-label="Commands">
+    <label class="palette-search">
+      <svg width="17" height="17" aria-hidden="true"><use href="#i-search"/></svg>
+      <span class="visually-hidden">Search commands</span>
+      <input id="palette-input" type="text" placeholder="Type a command or a question" autocomplete="off"
+             role="combobox" aria-expanded="true" aria-controls="palette-list" aria-autocomplete="list">
+    </label>
+    <ul id="palette-list" role="listbox" aria-label="Commands"></ul>
+    <p class="palette-foot"><kbd>↑</kbd><kbd>↓</kbd> move <kbd>Enter</kbd> run <kbd>Esc</kbd> close</p>
+  </dialog>
 
-    // ---------- Small helpers ----------
-    function element(tag, className, value) {
-      const node = document.createElement(tag);
-      if (className) node.className = className;
-      if (value !== undefined) node.textContent = value;
-      return node;
-    }
-    function icon(name, size = 16) {
-      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-      svg.setAttribute('width', size); svg.setAttribute('height', size); svg.setAttribute('aria-hidden', 'true');
-      const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
-      use.setAttribute('href', '#i-' + name);
-      svg.append(use);
-      return svg;
-    }
-    const humanize = id => String(id).replaceAll('_', ' ');
-    const percent = value => (value * 100).toFixed(1) + '%';
-
-    async function request(path, body) {
-      const options = body === undefined ? {} : {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
-      };
-      const response = await fetch(path, options);
-      if (!response.ok) throw new Error('The server answered ' + response.status + '.');
-      return response.json();
-    }
-
-    // ---------- Markdown (DOM only: model and log text is never parsed as HTML) ----------
-    function inline(text) {
-      const fragment = document.createDocumentFragment();
-      const pattern = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\*[^*\s\n][^*\n]*\*)|(\[[^\]\n]+\]\((https?:\/\/[^)\s]+)\))/g;
-      let last = 0;
-      for (const match of text.matchAll(pattern)) {
-        if (match.index > last) fragment.append(text.slice(last, match.index));
-        const token = match[0];
-        if (match[1]) fragment.append(element('code', '', token.slice(1, -1)));
-        else if (match[2]) { const strong = element('strong'); strong.append(inline(token.slice(2, -2))); fragment.append(strong); }
-        else if (match[3]) { const em = element('em'); em.append(inline(token.slice(1, -1))); fragment.append(em); }
-        else {
-          const link = element('a', '', token.slice(1, token.indexOf('](')));
-          link.href = match[5]; link.target = '_blank'; link.rel = 'noopener noreferrer';
-          fragment.append(link);
-        }
-        last = match.index + token.length;
-      }
-      if (last < text.length) fragment.append(text.slice(last));
-      return fragment;
-    }
-    function cells(line) {
-      // Split on unescaped pipes only; "\|" stays inside the cell as a literal pipe.
-      return line.trim().replace(/^\|/, '').replace(/(?<!\\)\|$/, '').split(/(?<!\\)\|/)
-        .map(cell => cell.trim().replaceAll('\\|', '|'));
-    }
-    function markdown(source) {
-      const root = element('div', 'md');
-      const lines = String(source || '').replace(/\r\n?/g, '\n').split('\n');
-      let paragraph = [];
-      const flush = () => {
-        if (!paragraph.length) return;
-        const p = element('p');
-        paragraph.forEach((line, index) => { if (index) p.append(element('br')); p.append(inline(line)); });
-        root.append(p); paragraph = [];
-      };
-      for (let i = 0; i < lines.length; i++) {
-        const line = lines[i];
-        if (/^\s*```/.test(line)) {
-          flush();
-          const body = [];
-          while (++i < lines.length && !/^\s*```/.test(lines[i])) body.push(lines[i]);
-          const pre = element('pre'); pre.append(element('code', '', body.join('\n'))); root.append(pre);
-        } else if (/^\s*\|.*\|\s*$/.test(line) && /^\s*\|?\s*:?-{2,}/.test(lines[i + 1] || '')) {
-          flush();
-          const table = element('table'); const head = element('thead'); const headRow = element('tr');
-          cells(line).forEach(cell => { const th = element('th'); th.append(inline(cell)); headRow.append(th); });
-          head.append(headRow); table.append(head);
-          const tbody = element('tbody'); i += 1;
-          while (i + 1 < lines.length && /^\s*\|.*\|\s*$/.test(lines[i + 1])) {
-            const row = element('tr');
-            cells(lines[++i]).forEach(cell => { const td = element('td'); td.append(inline(cell)); row.append(td); });
-            tbody.append(row);
-          }
-          table.append(tbody);
-          const wrap = element('div', 'table-wrap'); wrap.append(table); root.append(wrap);
-        } else if (/^#{1,6}\s+/.test(line)) {
-          flush();
-          const level = line.match(/^#+/)[0].length;
-          const heading = element(level <= 2 ? 'h3' : 'h4'); heading.append(inline(line.replace(/^#+\s+/, '')));
-          root.append(heading);
-        } else if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) {
-          flush(); root.append(element('hr'));
-        } else if (/^\s*[-*+]\s+/.test(line) || /^\s*\d+[.)]\s+/.test(line)) {
-          flush();
-          const ordered = /^\s*\d+[.)]\s+/.test(line);
-          const list = element(ordered ? 'ol' : 'ul');
-          const marker = ordered ? /^\s*\d+[.)]\s+/ : /^\s*[-*+]\s+/;
-          i -= 1;
-          while (i + 1 < lines.length && marker.test(lines[i + 1])) {
-            const item = element('li'); item.append(inline(lines[++i].replace(marker, ''))); list.append(item);
-          }
-          root.append(list);
-        } else if (/^\s*>\s?/.test(line)) {
-          flush();
-          const quote = element('blockquote'); const quoted = [];
-          i -= 1;
-          while (i + 1 < lines.length && /^\s*>\s?/.test(lines[i + 1])) quoted.push(lines[++i].replace(/^\s*>\s?/, ''));
-          quote.append(inline(quoted.join(' '))); root.append(quote);
-        } else if (!line.trim()) {
-          flush();
-        } else {
-          paragraph.push(line);
-        }
-      }
-      flush();
-      return root;
-    }
-
-    // ---------- Conversations (browser storage only) ----------
-    function loadChats() {
-      try {
-        const saved = JSON.parse(localStorage.getItem(STORE_KEY) || '[]');
-        return Array.isArray(saved) ? saved.filter(chat => chat && Array.isArray(chat.messages)) : [];
-      } catch { return []; }
-    }
-    function saveChats() {
-      chats = chats.slice(0, MAX_CHATS);
-      try { localStorage.setItem(STORE_KEY, JSON.stringify(chats)); } catch {}
-    }
-    const activeChat = () => chats.find(chat => chat.id === activeId) || null;
-    function startChat() {
-      const chat = { id: String(Date.now()) + Math.random().toString(16).slice(2, 6), title: 'New chat', messages: [], history: [] };
-      chats.unshift(chat); activeId = chat.id; saveChats();
-      return chat;
-    }
-
-    function renderHistory() {
-      const list = byId('history');
-      const items = chats.filter(chat => chat.messages.length);
-      if (!items.length) { list.replaceChildren(element('li', 'history-empty', 'Your chats will appear here.')); return; }
-      list.replaceChildren(...items.map(chat => {
-        const item = element('li', 'history-item' + (chat.id === activeId ? ' active' : ''));
-        const open = element('button', 'open', chat.title);
-        open.type = 'button'; open.title = chat.title;
-        if (chat.id === activeId) open.setAttribute('aria-current', 'true');
-        open.addEventListener('click', () => { if (!sending) { activeId = chat.id; renderAll(); closeDrawers(); } });
-        const remove = element('button', 'icon-button delete');
-        remove.type = 'button'; remove.setAttribute('aria-label', 'Delete chat: ' + chat.title);
-        remove.append(icon('trash'));
-        remove.addEventListener('click', () => {
-          if (sending) return;
-          chats = chats.filter(other => other.id !== chat.id);
-          if (activeId === chat.id) activeId = null;
-          saveChats(); renderAll();
-        });
-        item.append(open, remove);
-        return item;
-      }));
-    }
-
-    // ---------- First screen state ----------
-    function checkedTime() {
-      return lab.checkedAt
-        ? lab.checkedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
-        : '';
-    }
-    function labView() {
-      const services = lab.services || {};
-      const names = Object.keys(services);
-      const known = names.filter(name => services[name]);
-      const running = names.filter(name => {
-        const info = services[name];
-        return info && info.status === 'running' && info.health !== 'unhealthy';
-      });
-      const down = names.filter(name => {
-        const info = services[name];
-        return info && ['exited', 'dead', 'stopped', 'removing'].includes(info.status);
-      });
-      const verdict = lab.verdict;
-      const base = { running: running.length, total: names.length, down, verdict };
-      if (lab.statusError && /manifest/i.test(lab.statusError)) return { ...base, kind: 'missing' };
-      if (lab.statusError) return { ...base, kind: 'error', error: lab.statusError };
-      if (!known.length) return { ...base, kind: 'checking' };
-      if (down.length) return { ...base, kind: 'fault' };
-      if (verdict && verdict.decision === 'DIAGNOSED') return { ...base, kind: 'fault' };
-      if (verdict && verdict.decision === 'HEALTHY') return { ...base, kind: 'healthy' };
-      if (verdict && verdict.decision === 'ABSTAIN') return { ...base, kind: 'abstain' };
-      if (running.length === names.length) return { ...base, kind: 'healthy' };
-      return { ...base, kind: 'unknown' };
-    }
-    function verdictValue(verdict) {
-      if (!verdict) return 'none';
-      if (verdict.decision === 'DIAGNOSED' && verdict.leader) return humanize(verdict.leader[0]);
-      if (verdict.leader) return (verdict.decision ? verdict.decision + ' ' : '') + percent(verdict.leader[1]);
-      return verdict.decision || 'unknown';
-    }
-    function stateBanner(view) {
-      const tones = { missing: 'warn', checking: '', error: 'warn', healthy: 'ok', fault: 'bad', abstain: 'warn', unknown: 'warn' };
-      const titles = { missing: 'Lab not started', checking: 'Checking the lab', error: 'Lab state unavailable',
-                       healthy: 'Lab healthy', fault: 'Fault', abstain: 'Not enough evidence', unknown: 'Lab state unknown' };
-      const tone = tones[view.kind];
-      const banner = element('section', 'state-banner' + (tone ? ' ' + tone : ''));
-      const head = element('p', 'state-head');
-      const dot = element('i', 'dot' + (tone ? ' ' + tone : ''));
-      dot.setAttribute('aria-hidden', 'true');
-      head.append(dot, element('strong', '', titles[view.kind]));
-      head.append(element('span', '', view.kind === 'missing' ? 'no manifest' : checkedTime()));
-      banner.append(head);
-      appendBannerCopy(banner, view);
-      if (view.kind === 'missing') {
-        const row = element('div', 'state-cmd');
-        row.append(element('code', '', './infrasage.sh start'));
-        const copy = element('button', '', 'Copy');
-        copy.type = 'button';
-        copy.addEventListener('click', async () => {
-          try { await navigator.clipboard.writeText('./infrasage.sh start'); copy.textContent = 'Copied'; }
-          catch { copy.textContent = 'Copy failed'; }
-          setTimeout(() => { copy.textContent = 'Copy'; }, 1600);
-        });
-        row.append(copy);
-        banner.append(row);
-      }
-      return banner;
-    }
-    function appendBannerCopy(banner, view) {
-      const line = element('p');
-      const leader = view.verdict && view.verdict.leader;
-      if (view.kind === 'missing') {
-        line.textContent = 'The Voting App is not running, so probes and investigations are unavailable. Start it in a terminal:';
-      } else if (view.kind === 'checking') {
-        line.textContent = 'Reading the lab state.';
-      } else if (view.kind === 'error') {
-        line.textContent = String(view.error || 'The console could not read the lab state.').slice(0, 160);
-      } else if (view.kind === 'healthy') {
-        line.textContent = 'All five services are running.';
-        if (view.verdict) line.textContent += ' Last result: ' + verdictValue(view.verdict) + '.';
-        else line.textContent += ' No investigation has run in this server process.';
-      } else if (view.kind === 'fault') {
-        if (view.down.length) line.textContent = view.down.join(', ') + ' not running.';
-        else if (leader) line.textContent = 'The last investigation named ' + humanize(leader[0]) + ' at ' + percent(leader[1]) + '.';
-        else line.textContent = 'The last investigation named a fault.';
-        line.textContent += ' Run a diagnosis or read the evidence.';
-      } else if (view.kind === 'abstain') {
-        line.textContent = leader
-          ? 'The leading cause, ' + humanize(leader[0]) + ', reached ' + percent(leader[1]) +
-            ', below the ' + Math.round(threshold * 100) + '% needed.'
-          : 'The last investigation did not reach the confidence threshold.';
-      } else {
-        line.textContent = view.down.length
-          ? view.down.join(', ') + ' not running.'
-          : 'Some services do not report a healthy state. Check the status.';
-      }
-      banner.append(line);
-    }
-    function contextChips(view) {
-      const row = element('div', 'context-row');
-      const chip = (label, value) => {
-        const node = element('span', 'chip');
-        node.append(document.createTextNode(label + ' '), element('b', '', value));
-        return node;
-      };
-      row.append(
-        chip('Lab', view.kind === 'missing' ? 'not started' : view.kind === 'checking' ? 'checking' : view.running + '/' + view.total + ' running'),
-        chip('Last result', verdictValue(view.verdict)),
-        chip('Watchdog', lab.incidents == null ? 'checking' : lab.incidents ? lab.incidents + ' recorded' : 'no incidents'),
-        chip('Catalogue', '90-run calibrated'),
-        chip('Mode', modelMode.mode === 'llm' ? (modelMode.model || 'connected') : modelMode.mode === null ? 'checking' : 'offline'),
-      );
-      return row;
-    }
-    function welcomePrompts(view) {
-      const leader = view.verdict && view.verdict.leader;
-      const downService = view.down[0];
-      if (view.kind === 'missing') return [
-        ['Check the lab status', 'Services, health, ports and restarts', 'status'],
-        ['Run a full investigation', 'Needs a running lab', 'investigate'],
-        ['Explain the last incident', 'The watchdog record and why it fired', 'incident'],
-        ['What does the no_fault hypothesis mean?', 'How a HEALTHY verdict is reached', 'explain no_fault'],
-      ];
-      if (view.kind === 'fault') {
-        const rows = [['Run a full investigation', 'Probe the live lab and rank every catalogued cause', 'investigate']];
-        if (leader) rows.push(['Explain ' + leader[0], 'Prior, likelihoods and observability', 'explain ' + leader[0]]);
-        else if (downService) rows.push(['Read the ' + downService + ' logs', 'Bounded, redacted log lines', 'logs ' + downService]);
-        rows.push(['Check the lab status', 'Services, health, ports and restarts', 'status']);
-        rows.push(['Explain the last incident', 'The watchdog record and why it fired', 'incident']);
-        return rows.slice(0, 4);
-      }
-      if (view.kind === 'abstain') return [
-        ['Run a full investigation', 'Probe the live lab and rank every catalogued cause', 'investigate'],
-        ['Trace the last investigation', 'Every probe and its outcome', 'trace'],
-        ['Check the lab status', 'Services, health, ports and restarts', 'status'],
-        ['What does the no_fault hypothesis mean?', 'How a HEALTHY verdict is reached', 'explain no_fault'],
-      ];
-      return [
-        ['Run a full investigation', 'Probe the live lab and rank every catalogued cause', 'investigate'],
-        ['Check the lab status', 'Services, health, ports and restarts', 'status'],
-        ['Show recent events', 'Container and network lifecycle events', 'events'],
-        ['What does the no_fault hypothesis mean?', 'How a HEALTHY verdict is reached', 'explain no_fault'],
-      ];
-    }
-    function renderWelcome() {
-      const view = labView();
-      const box = element('div', 'welcome');
-      box.append(stateBanner(view));
-      const counts = toolkit && toolkit.catalogue;
-      const serviceCount = adapter ? adapter.services.length : null;
-      box.append(element('h2', '', 'What is wrong with the lab?'),
-                 element('p', 'welcome-copy', (counts && serviceCount
-                   ? 'The agent gathers evidence across ' + serviceCount + ' services, ranks ' + counts.hypotheses +
-                     ' causes with ' + counts.probes + ' live probes, checks its own result and shows every step. '
-                   : 'The agent gathers evidence, ranks the catalogued causes with live probes, checks its own result and shows every step. ') +
-                   (toolkit && toolkit.tools.some(tool => tool.writes && tool.enabled)
-                     ? 'It can confirm a cause in a disposable sandbox; the lab itself is never changed.'
-                     : 'It reads the lab and never changes it.')));
-      box.append(element('p', 'context-label', 'Assistant context'));
-      box.append(contextChips(view));
-      const grid = element('div', 'suggestions');
-      for (const [prompt, hint, command] of welcomePrompts(view)) {
-        const button = element('button', 'suggestion');
-        button.type = 'button';
-        button.append(element('strong', '', prompt), element('span', '', hint), element('em', 'cmd-hint', command));
-        button.addEventListener('click', () => void send(prompt));
-        grid.append(button);
-      }
-      box.append(grid);
-      return box;
-    }
-    function welcomeSignature() {
-      const view = labView();
-      const leader = view.verdict && view.verdict.leader;
-      return [view.kind, view.running, view.total, view.down.join(','),
-              view.verdict ? view.verdict.decision : '', leader ? leader[0] : '',
-              leader ? leader[1].toFixed(3) : '', lab.incidents == null ? '' : lab.incidents,
-              modelMode.mode || '', modelMode.model || ''].join('|');
-    }
-    function refreshWelcome(force) {
-      if (sending) return;
-      const chat = activeChat();
-      if (chat && chat.messages.length) return;
-      const inner = byId('thread-inner');
-      if (!force && inner.dataset.welcomeSig === welcomeSignature()) return;
-      renderThread();
-    }
-
-    // ---------- Investigation trace and verdict card ----------
-    const STAGES = ['Gather', 'Diagnose', 'Check', 'Refine', 'Validate'];
-    const LAYERS = {
-      evidence: ['Evidence', 'reads facts: services, logs, events, config'],
-      inference: ['Inference', 'runs probes and the Bayesian engine, then checks the result'],
-      sandbox_action: ['Sandbox action', 'writes only to a disposable sandbox copy'],
-    };
-    let toolkit = null;
-    const fmtMs = ms => !Number.isFinite(ms) ? '' : ms < 1000 ? ms + ' ms' : (ms / 1000).toFixed(ms < 10000 ? 1 : 0) + ' s';
-
-    function stageOf(step) {
-      if (step.name === 'validate_in_twin') return 4;
-      if (step.name === 'run_investigation') return /^Resume/.test(step.label || '') ? 3 : 1;
-      if (step.name === 'run_probe') return 1;
-      if (step.layer === 'evidence') return 0;
-      return 2;
-    }
-    function stepsFromEvents(events) {
-      const steps = [];
-      for (const event of events || []) {
-        if (event.phase === 'note') steps.push({ note: event.text });
-        else if (event.phase === 'tool_started') {
-          steps.push({ name: event.tool, layer: event.layer, label: event.label || humanize(event.tool), running: true });
-        } else if (event.phase === 'tool_finished') {
-          const open = [...steps].reverse().find(step => step.name === event.tool && step.running);
-          const target = open || {}; if (!open) steps.push(target);
-          Object.assign(target, { name: event.tool, layer: event.layer, label: event.label || humanize(event.tool),
-                                  running: false, ok: event.ok, summary: event.summary, duration_ms: event.duration_ms,
-                                  leader: event.leader || null });
-        }
-      }
-      return steps;
-    }
-    function stepsFromCalls(calls) {
-      // Chats saved before step labels existed still render, with the tool name as the label.
-      return (calls || []).map(call => ({ ...call, label: call.label || humanize(call.name), running: false }));
-    }
-    function stageStrip(steps, live) {
-      const list = element('ol', 'stages');
-      list.setAttribute('aria-label', 'Investigation loop');
-      const touched = new Set(steps.filter(step => step.name).map(stageOf));
-      const running = [...steps].reverse().find(step => step.running);
-      const active = running ? stageOf(running) : live ? null : -1;
-      STAGES.forEach((name, index) => {
-        const item = element('li', index === active ? 'active' : touched.has(index) ? 'done' : '', name);
-        if (index === active) item.setAttribute('aria-current', 'step');
-        list.append(item);
-      });
-      return list;
-    }
-    function traceList(steps) {
-      const list = element('ol', 'trace');
-      list.style.setProperty('--threshold', (threshold * 100) + '%');
-      for (const step of steps) {
-        if (step.note) {
-          const row = element('li', 'step note');
-          const line = element('p', 'note-line');
-          line.append(element('b', '', 'Agent: '), document.createTextNode(step.note));
-          row.append(element('span', 'step-node'), line);
-          list.append(row);
-          continue;
-        }
-        const tone = step.running ? 'running' : step.ok === false ? 'bad' : 'done';
-        const row = element('li', 'step ' + tone);
-        row.dataset.layer = step.layer || 'inference';
-        const node = element('span', 'step-node'); node.setAttribute('aria-hidden', 'true');
-        row.append(node, element('span', 'step-label', step.label),
-                   element('span', 'step-time', step.running ? 'running' : fmtMs(step.duration_ms)));
-        if (step.summary || step.running) row.append(element('span', 'step-summary', step.running ? 'Working…' : step.summary));
-        const value = step.leader && typeof step.leader.posterior === 'number' ? step.leader.posterior : NaN;
-        if (Number.isFinite(value) && value >= 0 && value <= 1) {
-          const bar = element('span', 'step-bar'); bar.setAttribute('aria-hidden', 'true');
-          const fill = element('i'); fill.style.width = (value * 100) + '%';
-          bar.append(fill); row.append(bar);
-        }
-        if (step.arguments && Object.keys(step.arguments).length) {
-          const details = element('details');
-          details.append(element('summary', '', 'Arguments'), element('pre', '', JSON.stringify(step.arguments, null, 2)));
-          row.append(details);
-        }
-        list.append(row);
-      }
-      return list;
-    }
-    function layerLegend(steps) {
-      const used = [...new Set(steps.filter(step => step.layer).map(step => step.layer))];
-      const row = element('div', 'legend-row');
-      for (const layer of used) {
-        const item = element('span'); const dot = element('i', layer); dot.setAttribute('aria-hidden', 'true');
-        item.append(dot, document.createTextNode((LAYERS[layer] || [humanize(layer)])[0]));
-        row.append(item);
-      }
-      return row;
-    }
-
-    const unknownCauses = () => new Set((adapter && adapter.unknown_hypotheses) || ['other_unknown']);
-    function caseView(rounds) {
-      const done = (rounds || []).filter(round => round.ok && round.decision && round.top_beliefs?.length);
-      if (!done.length) return null;
-      const last = done.at(-1);
-      const [leader, runner] = last.top_beliefs;
-      const decision = String(last.decision).toUpperCase();
-      const unknown = unknownCauses().has(leader.hypothesis);
-      const tone = decision === 'HEALTHY' ? 'healthy' : decision === 'DIAGNOSED' ? 'diagnosed' : unknown ? 'unknown' : 'abstain';
-      const badge = { healthy: 'Healthy', diagnosed: 'Diagnosed', unknown: 'Unknown cause', abstain: 'Not confirmed' }[tone];
-      const title = tone === 'healthy' ? 'No fault found'
-        : tone === 'diagnosed' ? humanize(leader.hypothesis)
-        : tone === 'unknown' ? 'No catalogued cause fits the evidence'
-        : 'Leading suspect: ' + humanize(leader.hypothesis);
-      const validation = [...done].reverse().map(round => round.validation).find(Boolean) || null;
-      return { tone, badge, title, leader, runner, decision, rounds: done, validation };
-    }
-    function caseCard(rounds) {
-      const view = caseView(rounds);
-      if (!view) return null;
-      const card = element('section', 'case');
-      card.dataset.tone = view.tone;
-      card.setAttribute('aria-label', 'Engine verdict');
-      const head = element('div', 'case-head');
-      head.append(element('span', 'badge', view.badge), element('p', 'case-title', view.title));
-      card.append(head);
-      const meter = element('div', 'case-meter');
-      const track = element('div', 'track'); track.setAttribute('aria-hidden', 'true');
-      track.style.setProperty('--threshold', (threshold * 100) + '%');
-      const fill = element('div', 'fill'); fill.style.width = (view.leader.posterior * 100) + '%';
-      track.append(fill);
-      const value = element('strong', '', percent(view.leader.posterior));
-      value.title = view.leader.hypothesis + ' = ' + view.leader.posterior;
-      meter.append(track, value);
-      card.append(meter);
-      card.append(element('p', 'case-note', 'Posterior of ' + humanize(view.leader.hypothesis) + ' from the engine; ' +
-        Math.round(threshold * 100) + '% is needed for a verdict.' +
-        (view.runner ? ' Runner-up: ' + humanize(view.runner.hypothesis) + ', ' + percent(view.runner.posterior) + '.' : '')));
-      const path = element('ol', 'path');
-      path.setAttribute('aria-label', 'Decision path');
-      const said = { HEALTHY: 'healthy', DIAGNOSED: 'diagnosed', ABSTAIN: 'not confirmed' };
-      view.rounds.forEach((round, index) => {
-        const top = round.top_beliefs[0];
-        const item = element('li');
-        item.title = top.hypothesis + ' = ' + top.posterior;
-        item.append(document.createTextNode('Round ' + (index + 1) + ': ' +
-          (said[String(round.decision).toUpperCase()] || String(round.decision).toLowerCase()) + ' '),
-          element('b', '', percent(top.posterior)));
-        path.append(item);
-        const action = round.assessment && round.assessment.recommended_action;
-        if (action) path.append(element('li', '', 'check says ' + action));
-      });
-      if (view.validation) {
-        const label = view.validation.ok ? 'sandbox ' + (view.validation.interpretation || 'done') : 'sandbox failed';
-        path.append(element('li', 'sandbox', label));
-      }
-      card.append(path);
-      return card;
-    }
-
-    function reportMarkdown(message) {
-      const view = caseView(message.rounds);
-      const lines = ['# InfraSage investigation report', '', 'Generated ' + new Date(message.at || Date.now()).toLocaleString() + '.', ''];
-      if (message.question) lines.push('**Question:** ' + message.question, '');
-      if (view) {
-        lines.push('## Engine verdict', '', '- State: ' + view.badge, '- Leader: ' + view.leader.hypothesis + ' ' + view.leader.posterior);
-        if (view.runner) lines.push('- Runner-up: ' + view.runner.hypothesis + ' ' + view.runner.posterior);
-        lines.push('- Threshold: ' + threshold);
-        if (view.validation) lines.push('- Sandbox validation: ' + (view.validation.interpretation || 'failed'));
-        lines.push('');
-      }
-      lines.push('## Answer', '', message.content || '', '');
-      const steps = stepsFromCalls(message.calls);
-      if (steps.length) {
-        lines.push('## Steps', '', '| # | Step | Layer | Result | Time |', '| --- | --- | --- | --- | --- |');
-        steps.forEach((step, index) => lines.push('| ' + (index + 1) + ' | ' + step.label.replaceAll('|', '\\|') + ' | ' +
-          (step.layer || '') + ' | ' + String(step.summary || (step.ok ? 'done' : 'failed')).replaceAll('|', '\\|') + ' | ' + fmtMs(step.duration_ms) + ' |'));
-        lines.push('');
-      }
-      lines.push('Probabilities come from the Bayesian engine. Sandbox validation never changes them.');
-      return lines.join('\n');
-    }
-    function messageAction(label, iconName, handler) {
-      const button = element('button', 'text-button'); button.type = 'button';
-      button.append(icon(iconName, 14), element('span', '', label));
-      button.addEventListener('click', async () => {
-        try { button.lastChild.textContent = await handler(); }
-        catch { button.lastChild.textContent = label + ' failed'; }
-        setTimeout(() => { button.lastChild.textContent = label; }, 1600);
-      });
-      return button;
-    }
-
-    function messageNode(message) {
-      if (message.role === 'user') {
-        const entry = element('article', 'message user');
-        entry.append(element('div', 'content', message.content));
-        return entry;
-      }
-      const entry = element('article', 'message assistant');
-      const mark = element('div', 'avatar-assistant'); mark.append(icon('mark', 18));
-      const body = element('div', 'content');
-      if (message.notice) {
-        const notice = element('div', 'notice' + (message.error ? ' error' : ''), message.notice);
-        body.append(notice);
-      }
-      const card = caseCard(message.rounds);
-      if (card) body.append(card);
-      body.append(markdown(message.content));
-      const steps = stepsFromCalls(message.calls);
-      if (steps.length) {
-        const worked = element('details', 'worked');
-        const summary = element('summary');
-        const total = steps.reduce((sum, step) => sum + (Number(step.duration_ms) || 0), 0);
-        const failed = steps.filter(step => step.ok === false).length;
-        summary.append(icon('chevron', 14), element('span', '', 'How I worked it out: ' + steps.length +
-          (steps.length === 1 ? ' step' : ' steps') + (failed ? ', ' + failed + ' failed' : '')),
-          element('em', '', total ? fmtMs(total) : ''));
-        const inner = element('div', 'worked-body');
-        inner.append(layerLegend(steps), stageStrip(steps, false), traceList(steps));
-        worked.append(summary, inner);
-        body.append(worked);
-      }
-      if (message.context) {
-        const details = element('details', 'tool-calls context-call');
-        const summary = element('summary');
-        summary.append(icon('chevron', 14), element('span', '', 'Context: lab snapshot'));
-        details.append(summary, element('pre', '', message.context));
-        body.append(details);
-      }
-      const tools = element('div', 'message-tools');
-      tools.append(messageAction('Copy', 'copy', async () => {
-        await navigator.clipboard.writeText(message.content); return 'Copied';
-      }));
-      if (!message.error) {
-        tools.append(messageAction('Copy report', 'copy', async () => {
-          await navigator.clipboard.writeText(reportMarkdown(message)); return 'Report copied';
-        }));
-        tools.append(messageAction('Download report', 'download', async () => {
-          const blob = new Blob([reportMarkdown(message)], { type: 'text/markdown' });
-          const link = element('a'); link.href = URL.createObjectURL(blob);
-          link.download = 'infrasage-report-' + new Date(message.at || Date.now()).toISOString().slice(0, 19).replaceAll(':', '') + '.md';
-          document.body.append(link); link.click(); link.remove();
-          setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-          return 'Downloaded';
-        }));
-      }
-      body.append(tools);
-      entry.setAttribute('aria-label', 'InfraSage reply');
-      entry.append(mark, body);
-      return entry;
-    }
-
-    function renderThread() {
-      const chat = activeChat();
-      const inner = byId('thread-inner');
-      const empty = !chat || !chat.messages.length;
-      byId('chat-title').textContent = empty ? 'InfraSage' : chat.title;
-      if (empty) {
-        inner.replaceChildren(renderWelcome());
-        inner.dataset.welcomeSig = welcomeSignature();
-      } else {
-        inner.replaceChildren(...chat.messages.map(messageNode));
-        delete inner.dataset.welcomeSig;
-      }
-      const thread = byId('thread');
-      thread.scrollTop = empty ? 0 : thread.scrollHeight;
-    }
-    function renderAll() { renderHistory(); renderThread(); }
-
-    // ---------- Sending ----------
-    function pendingNode() {
-      const entry = element('article', 'message assistant');
-      const mark = element('div', 'avatar-assistant'); mark.append(icon('mark', 18));
-      const body = element('div', 'content live-trace');
-      const status = element('div', 'pending');
-      const dots = element('span', 'pulse'); dots.append(element('i'), element('i'), element('i'));
-      const label = element('span', '', 'Reading the question');
-      status.append(dots, label);
-      const strip = element('div'); const trace = element('div');
-      body.append(status, strip, trace);
-      entry.append(mark, body);
-      const started = Date.now();
-      let stepCount = 0;
-      const tick = () => {
-        const seconds = Math.round((Date.now() - started) / 1000);
-        label.textContent = (stepCount ? 'Working: ' + stepCount + (stepCount === 1 ? ' step' : ' steps') : 'Reading the question') +
-          (seconds >= 2 ? ', ' + seconds + ' s' : '');
-      };
-      const timer = setInterval(tick, 1000);
-      const render = events => {
-        const steps = stepsFromEvents(events);
-        stepCount = steps.filter(step => step.name).length;
-        tick();
-        if (!steps.length) return;
-        strip.replaceChildren(stageStrip(steps, true));
-        trace.replaceChildren(traceList(steps));
-      };
-      return { entry, render, stop: () => clearInterval(timer) };
-    }
-
-    function setSending(value) {
-      sending = value;
-      byId('send').disabled = value;
-      byId('new-chat').disabled = value;
-    }
-
-    async function send(text) {
-      const message = (text || '').trim();
-      if (!message || sending) return;
-      const chat = activeChat() || startChat();
-      if (!chat.messages.length) chat.title = message.length > 48 ? message.slice(0, 47) + '…' : message;
-      chat.messages.push({ role: 'user', content: message });
-      saveChats(); renderAll();
-      setSending(true);
-      const pending = pendingNode();
-      byId('thread-inner').append(pending.entry);
-      byId('thread').scrollTop = byId('thread').scrollHeight;
-      try {
-        const started = await request('/api/chat/runs', { message, history: chat.history || [] });
-        let response;
-        let seen = -1;
-        for (;;) {
-          await new Promise(resolve => setTimeout(resolve, 400));
-          const state = await request('/api/chat/runs/' + started.run_id);
-          if ((state.events || []).length !== seen) {
-            seen = (state.events || []).length;
-            pending.render(state.events);
-            byId('thread').scrollTop = byId('thread').scrollHeight;
-          }
-          if (state.state === 'running') continue;
-          if (state.state === 'error') throw new Error(state.error || 'The chat run failed.');
-          response = state.result;
-          break;
-        }
-        if (!response) throw new Error('The chat run returned no result.');
-        chat.history = response.history;
-        // Keep only what the trace and the report need: the browser stores every chat.
-        const calls = (response.tool_calls || []).map(call => ({
-          name: call.name, arguments: call.arguments, ok: call.ok, label: call.label, summary: call.summary,
-          layer: call.layer, duration_ms: call.duration_ms,
-          leader: call.name === 'run_investigation' ? (call.result?.data?.top_beliefs || [])[0] || null : null,
-        }));
-        const reply = { role: 'assistant', content: response.reply, calls, rounds: response.rounds || [],
-                        question: message, at: new Date().toISOString() };
-        if (response.context) reply.context = response.context;
-        if (response.mode === 'offline_fallback') {
-          reply.notice = 'Answered by offline commands' + (response.fallback_reason ? ': ' + response.fallback_reason + '.' : '.');
-          updateMode(response.mode, null, response.fallback_reason);
-        } else {
-          void refreshHealth();
-        }
-        chat.messages.push(reply);
-        if (calls.some(call => call.ok && call.name === 'run_investigation')) {
-          refreshIncident().catch(error => { byId('chart-note').textContent = error.message; });
-        }
-        if (calls.some(call => call.name === 'list_services')) void refreshStatus();
-      } catch (error) {
-        chat.messages.push({ role: 'assistant', error: true, content: 'Start the console with `./infrasage.sh serve`, then send the message again.',
-                             notice: 'The console could not reach InfraSage. ' + error.message });
-      } finally {
-        pending.stop();
-        setSending(false);
-        saveChats(); renderAll();
-        byId('message').focus();
-      }
-    }
-
-    const input = byId('message');
-    function autosize() { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 220) + 'px'; }
-    input.addEventListener('input', autosize);
-    input.addEventListener('keydown', event => {
-      if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
-        event.preventDefault();
-        byId('composer').requestSubmit();
-      }
-    });
-    byId('composer').addEventListener('submit', event => {
-      event.preventDefault();
-      if (sending) return;
-      const message = input.value.trim();
-      if (!message) return;
-      input.value = ''; autosize();
-      void send(message);
-    });
-    byId('new-chat').addEventListener('click', () => {
-      if (sending) return;
-      const empty = chats.find(chat => !chat.messages.length);
-      activeId = empty ? empty.id : startChat().id;
-      renderAll(); closeDrawers(); input.focus();
-    });
-
-    // ---------- Lab services ----------
-    function serviceTone(info) {
-      const state = (info && typeof info === 'object' ? info.status : info) || 'unknown';
-      const healthState = info && typeof info === 'object' ? info.health : null;
-      if (state === 'unknown') return ['', state];
-      if (state === 'running' && healthState === 'unhealthy') return ['bad', 'unhealthy'];
-      if (state === 'running') return ['ok', healthState === 'starting' ? 'starting' : 'running'];
-      if (['exited', 'dead', 'stopped', 'removing'].includes(state)) return ['bad', state];
-      return ['warn', state];
-    }
-    function renderServices(services) {
-      byId('services').replaceChildren(...Object.keys(services).map(name => {
-        const [tone, state] = serviceTone(services[name]);
-        const item = element('li', 'service');
-        const dot = element('span', 'dot' + (tone ? ' ' + tone : '')); dot.setAttribute('aria-hidden', 'true');
-        item.append(dot, element('span', 'name', name), element('span', 'state', state));
-        return item;
-      }));
-    }
-    async function refreshStatus() {
-      if (checkingStatus) return;
-      checkingStatus = true;
-      try {
-        const result = await request('/api/status');
-        lab.services = result.ok ? (result.data.services || {}) : {};
-        lab.statusError = result.ok ? null : result.error;
-        lab.checkedAt = new Date();
-        renderServices(lab.services);
-        byId('status-note').textContent = result.ok
-          ? 'Updated ' + lab.checkedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
-          : /manifest/i.test(result.error || '') ? 'Lab not started. Run ./infrasage.sh start.'
-          : String(result.error || 'Lab state unavailable.').replace(/^[A-Za-z]+Error:\s*/, '');
-      } catch (error) {
-        lab.services = {};
-        lab.statusError = error.message;
-        lab.checkedAt = new Date();
-        byId('status-note').textContent = error.message;
-      } finally {
-        checkingStatus = false;
-        refreshWelcome();
-      }
-    }
-    async function refreshWatchdog() {
-      try {
-        const result = await request('/api/incidents?limit=1');
-        if (result.ok) lab.incidents = result.data.total || 0;
-      } catch {}
-      refreshWelcome();
-    }
-
-    // ---------- Verdict and posterior ----------
-    function renderBars() {
-      const priors = byId('chart-title').textContent === 'Catalogue priors';
-      byId('bars').hidden = priors && !showAll;
-      byId('show-more').hidden = priors ? !chartRows.length : chartRows.length <= 6;
-      byId('show-more').textContent = priors
-        ? (showAll ? 'Hide catalogue priors' : 'Show catalogue priors')
-        : (showAll ? 'Show the top six' : 'Show all ' + chartRows.length + ' hypotheses');
-      byId('bars').style.setProperty('--threshold', (threshold * 100) + '%');
-      byId('bars').replaceChildren(...chartRows.slice(0, showAll ? undefined : 6).map(([hypothesis, value], index) => {
-        const row = element('div', 'meter-row' + (index === 0 ? ' leader' : ''));
-        row.setAttribute('role', 'listitem');
-        const label = element('div', 'meter-label');
-        label.append(element('span', '', humanize(hypothesis)), element('strong', '', percent(value)));
-        label.title = hypothesis + ': ' + value;
-        const track = element('div', 'track'); track.setAttribute('aria-hidden', 'true');
-        const fill = element('div', 'fill'); fill.style.width = (value * 100) + '%';
-        track.append(fill); row.append(label, track);
-        return row;
-      }));
-      byId('threshold-key').hidden = !chartRows.length || priors;
-      byId('threshold-text').textContent = 'Confidence needed for a verdict: ' + Math.round(threshold * 100) + '%';
-    }
-
-    function updateChart(data) {
-      const priors = Boolean(data.hypotheses && !Object.keys(data.posterior || {}).length);
-      let rows = Object.entries(data.posterior || {});
-      let source = data.source === 'daemon_incident' ? 'Watchdog incident' : 'Latest investigation';
-      const configured = Number(data.stopping?.confidence_threshold);
-      if (configured > 0 && configured <= 1) threshold = configured;
-      if (!rows.length && data.hypotheses) {
-        rows = data.hypotheses.map(item => [item.id, item.prior]);
-      } else if (!rows.length && data.steps?.length) {
-        const leader = data.steps.at(-1).leader_after;
-        if (leader) rows = [[leader.hypothesis, leader.posterior]];
-      }
-      chartRows = rows.filter(([name, prob]) =>
-        name && Number.isFinite(prob) && prob >= 0 && prob <= 1).sort((a, b) => b[1] - a[1]);
-      const verdict = byId('verdict');
-      const title = byId('verdict-title');
-      const leader = chartRows[0];
-      if (priors) {
-        byId('chart-title').textContent = 'Catalogue priors';
-        verdict.dataset.tone = 'none';
-        title.textContent = 'No investigation yet';
-        byId('chart-note').textContent = 'Run an investigation to rank the causes with live evidence.';
-      } else {
-        const decision = String(data.decision || '').toUpperCase();
-        const when = data.incident_at ? ', ' + new Date(data.incident_at).toLocaleString() : '';
-        byId('chart-title').textContent = source + when;
-        if (decision === 'HEALTHY') {
-          verdict.dataset.tone = 'healthy'; title.textContent = 'Healthy';
-        } else if (decision === 'DIAGNOSED') {
-          verdict.dataset.tone = 'diagnosed'; title.textContent = humanize(data.diagnosed_hypothesis || leader?.[0] || 'Diagnosed');
-        } else if (decision === 'ABSTAIN') {
-          verdict.dataset.tone = 'abstain'; title.textContent = 'Not enough evidence';
-        } else {
-          verdict.dataset.tone = 'none'; title.textContent = leader ? humanize(leader[0]) : 'No result';
-        }
-        byId('chart-note').textContent = !leader ? 'No probabilities in the latest result.'
-          : decision === 'ABSTAIN'
-            ? 'The leading cause, ' + humanize(leader[0]) + ', reached ' + percent(leader[1]) + ', below the ' + Math.round(threshold * 100) + '% needed.'
-            : humanize(leader[0]) + ' at ' + percent(leader[1]) + '.';
-      }
-      lab.verdict = priors || !leader ? null : {
-        decision: String(data.decision || '').toUpperCase(),
-        leader,
-        incident_at: data.incident_at || null,
-        source: data.source || null,
-      };
-      renderBars();
-      refreshWelcome();
-    }
-
-    async function refreshIncident() {
-      // This session's investigation first, then a watchdog incident, then the catalogue priors.
-      let result = await request('/api/tools/get_investigation', {});
-      if (!result.ok) result = await request('/api/incidents/latest');
-      if (!result.ok) result = await request('/api/tools/explain_hypothesis', {});
-      if (!result.ok) throw new Error(result.error);
-      updateChart(result.data);
-      return result.data;
-    }
-
-    // ---------- Quick actions ----------
-    async function quickAction(button, action) {
-      button.disabled = true;
-      byId('action-note').textContent = 'Working…';
-      try { byId('action-note').textContent = await action(); }
-      catch (error) { byId('action-note').textContent = error.message; }
-      finally { button.disabled = false; }
-    }
-    let activeRun = null;
-    let runMax = 8;
-    function renderRun(status) {
-      const events = status.events || [];
-      const sig = status.state + ':' + events.length;
-      if (byId('run-block').dataset.sig === sig) return;
-      byId('run-block').dataset.sig = sig;
-      const probes = new Map();
-      for (const event of events) {
-        if (event.phase === 'probe_started') {
-          probes.set(event.test_id, { label: 'Probe ' + humanize(event.test_id), tone: 'running' });
-        } else if (event.phase === 'probe_finished') {
-          probes.set(event.test_id, {
-            label: 'Probe ' + humanize(event.test_id) + ': ' + (event.outcome || event.status || 'done'),
-            tone: 'done',
-          });
-        } else if (event.phase === 'probe_failed') {
-          probes.set(event.test_id, { label: 'Probe ' + humanize(event.test_id) + ': failed', tone: 'bad' });
-        }
-      }
-      const steps = [...probes.values()];
-      const data = status.result && status.result.data;
-      if (status.state === 'done' && data) {
-        const label = data.decision === 'HEALTHY' ? 'healthy'
-          : data.diagnosed_hypothesis ? humanize(data.diagnosed_hypothesis) : String(data.decision || 'done').toLowerCase();
-        steps.push({ label: 'Verdict: ' + label, tone: 'done' });
-      } else if (status.state === 'error') {
-        steps.push({ label: status.error || (status.result && status.result.error) || 'Investigation failed', tone: 'bad' });
-      }
-      const ratio = status.state === 'running' ? Math.min(probes.size / runMax, 1) : 1;
-      byId('run-fill').style.width = Math.round(ratio * 100) + '%';
-      byId('run-status').textContent = status.state === 'running'
-        ? 'Running · ' + probes.size + ' of up to ' + runMax + ' probes'
-        : status.state === 'done' ? 'Finished' : 'Failed';
-      byId('run-steps').replaceChildren(...steps.map(step => {
-        const item = element('li', 'run-step ' + step.tone);
-        item.append(element('i'), element('span', '', step.label));
-        return item;
-      }));
-    }
-    async function runInvestigation() {
-      if (activeRun) return 'An investigation is already running.';
-      const started = await request('/api/investigations', {});
-      if (!started.run_id) throw new Error(started.error || 'Could not start the investigation.');
-      activeRun = started.run_id;
-      runMax = Number(started.max_attempts) || 8;
-      byId('run-block').hidden = false;
-      byId('run-block').dataset.sig = '';
-      byId('run-fill').style.width = '0';
-      byId('run-status').textContent = 'Starting…';
-      byId('run-steps').replaceChildren();
-      try {
-        let status;
-        for (;;) {
-          status = await request('/api/investigations/' + activeRun);
-          renderRun(status);
-          if (status.state !== 'running') break;
-          await new Promise(resolve => setTimeout(resolve, 600));
-        }
-        if (status.state === 'done' && status.result && status.result.ok) {
-          updateChart(status.result.data);
-          void refreshStatus();
-          const data = status.result.data || {};
-          const label = data.decision === 'HEALTHY' ? 'healthy'
-            : data.diagnosed_hypothesis ? humanize(data.diagnosed_hypothesis) : String(data.decision || 'done').toLowerCase();
-          return 'Investigation finished: ' + label + '.';
-        }
-        throw new Error(status.error || (status.result && status.result.error) || 'The investigation failed.');
-      } finally {
-        activeRun = null;
-      }
-    }
-    byId('investigate').addEventListener('click', event => quickAction(event.currentTarget, runInvestigation));
-    byId('probe').addEventListener('click', event => quickAction(event.currentTarget, async () => {
-      const probe = (adapter && adapter.default_probe) || (await loadAdapter()).default_probe;
-      const result = await request('/api/tools/run_probe', { probe_name: probe });
-      if (!result.ok) throw new Error(result.error);
-      const observation = result.data.observation || {};
-      return humanize(probe) + ': ' + (observation.observed_outcome || observation.execution_status || 'unavailable') + '.';
-    }));
-    byId('incident').addEventListener('click', event => quickAction(event.currentTarget, async () => {
-      const data = await refreshIncident();
-      void refreshStatus();
-      return data.hypotheses ? 'No investigation yet; showing the catalogue priors.' : 'Latest result loaded.';
-    }));
-    byId('show-more').addEventListener('click', () => { showAll = !showAll; renderBars(); });
-
-    // ---------- Model status and account ----------
-    function updateMode(mode, model, reason) {
-      const live = mode === 'llm';
-      modelMode = { mode, model };
-      const text = live ? (model || 'Model connected') : 'Offline commands' + (reason ? ': ' + reason : '');
-      byId('provider-text').textContent = text;
-      byId('provider-dot').className = 'dot ' + (live ? 'ok' : 'warn');
-      byId('account-dot').className = 'dot ' + (live ? 'ok' : 'warn');
-      byId('account-model').textContent = live ? (model || 'Model connected') : 'Offline commands';
-      byId('acct-status').textContent = live ? 'Connected' : 'Offline' + (reason ? ' (' + reason + ')' : '');
-      refreshWelcome();
-    }
-    let adapter = null;
-    async function loadAdapter() {
-      adapter = await request('/api/adapter');
-      byId('probe-label').firstChild.textContent = 'Probe ' + humanize(adapter.default_probe);
-      byId('probe-detail').textContent = 'Runs on ' + adapter.live_probes[adapter.default_probe] + ', read-only';
-      return adapter;
-    }
-    async function refreshHealth() {
-      try {
-        health = await request('/api/health');
-        updateMode(health.mode, health.model);
-        let host = health.base_url;
-        try { host = new URL(health.base_url).host; } catch {}
-        byId('provider-mode').title = health.base_url;
-        byId('acct-provider').textContent = host;
-        byId('acct-model').textContent = health.model;
-      } catch {
-        byId('provider-text').textContent = 'Console unavailable';
-        byId('provider-dot').className = 'dot bad';
-      }
-    }
-
-    function operatorName() {
-      try { return (localStorage.getItem('infrasage.operator') || '').trim() || 'Operator'; } catch { return 'Operator'; }
-    }
-    function renderAccount() {
-      const name = operatorName();
-      byId('account-name').textContent = name;
-      const parts = name.split(/\s+/).filter(Boolean);
-      byId('avatar').textContent = (parts.length > 1 ? parts[0][0] + parts[1][0] : name.slice(0, 2)).toUpperCase();
-      byId('display-name').value = name === 'Operator' ? '' : name;
-      byId('display-name').placeholder = 'Operator';
-    }
-    byId('display-name').addEventListener('input', event => {
-      try { localStorage.setItem('infrasage.operator', event.target.value.trim()); } catch {}
-      renderAccount();
-      if (!activeChat()?.messages.length) renderThread();
-    });
-
-    const THEMES = ['light', 'light-cobalt', 'light-graphite', 'dark', 'midnight'];
-    function currentTheme() {
-      try {
-        const saved = localStorage.getItem('infrasage.theme');
-        return THEMES.includes(saved) ? saved : 'light';
-      } catch { return 'light'; }
-    }
-    function applyTheme(choice) {
-      const theme = THEMES.includes(choice) ? choice : 'light';
-      document.documentElement.dataset.theme = theme;
-      try { localStorage.setItem('infrasage.theme', theme); } catch {}
-      document.querySelectorAll('[data-theme-choice]').forEach(button =>
-        button.setAttribute('aria-pressed', String(button.dataset.themeChoice === theme)));
-    }
-    document.querySelectorAll('[data-theme-choice]').forEach(button =>
-      button.addEventListener('click', () => applyTheme(button.dataset.themeChoice)));
-
-    const accountButton = byId('account-button');
-    const accountMenu = byId('account-menu');
-    function setMenu(open) {
-      accountMenu.hidden = !open;
-      accountButton.setAttribute('aria-expanded', String(open));
-      if (open) byId('display-name').focus();
-    }
-    accountButton.addEventListener('click', () => setMenu(accountMenu.hidden));
-    document.addEventListener('click', event => {
-      if (!accountMenu.hidden && !byId('account').contains(event.target)) setMenu(false);
-    });
-    document.addEventListener('keydown', event => {
-      if (event.key === 'Escape') {
-        if (!accountMenu.hidden) { setMenu(false); accountButton.focus(); }
-        closeDrawers();
-      }
-    });
-    let confirmClear = false;
-    byId('clear-chats').addEventListener('click', event => {
-      if (sending) return;
-      if (!confirmClear) {
-        confirmClear = true; event.currentTarget.textContent = 'Select again to delete every chat';
-        setTimeout(() => { confirmClear = false; byId('clear-chats').textContent = 'Delete all chats'; }, 4000);
-        return;
-      }
-      chats = []; activeId = null; saveChats(); renderAll();
-      confirmClear = false; event.currentTarget.textContent = 'Delete all chats';
-    });
-
-    // ---------- Panels and drawers ----------
-    const app = byId('app');
-    const wide = () => window.matchMedia('(min-width: 1181px)').matches;
-    function setPanel(open) {
-      if (wide()) { app.classList.toggle('panel-closed', !open); app.classList.remove('panel-open'); }
-      else { app.classList.toggle('panel-open', open); app.classList.remove('panel-closed'); }
-      byId('toggle-panel').setAttribute('aria-label', open ? 'Hide diagnosis panel' : 'Show diagnosis panel');
-      byId('toggle-panel').setAttribute('aria-expanded', String(open));
-    }
-    const panelOpen = () => wide() ? !app.classList.contains('panel-closed') : app.classList.contains('panel-open');
-    byId('toggle-panel').addEventListener('click', () => setPanel(!panelOpen()));
-    byId('close-panel').addEventListener('click', () => setPanel(false));
-    byId('open-sidebar').addEventListener('click', () => app.classList.add('sidebar-open'));
-    function closeDrawers() {
-      app.classList.remove('sidebar-open');
-      if (!wide()) app.classList.remove('panel-open');
-    }
-    byId('scrim').addEventListener('click', closeDrawers);
-
-    // ---------- Agent toolkit ----------
-    async function loadToolkit() {
-      toolkit = await request('/api/tools');
-      const limits = toolkit.limits;
-      byId('toolkit-limits').textContent = 'Per message: up to ' + limits.rounds + ' investigation rounds, ' +
-        limits.probes + ' probes, ' + limits.validations + ' sandbox validation and ' + limits.tool_steps + ' tool calls.';
-      const groups = byId('toolkit-groups');
-      groups.replaceChildren(...Object.keys(LAYERS).map(layer => {
-        const tools = toolkit.tools.filter(tool => tool.layer === layer);
-        if (!tools.length) return document.createTextNode('');
-        const group = element('div', 'toolkit-group'); group.dataset.layer = layer;
-        const heading = element('h4'); const dot = element('i'); dot.setAttribute('aria-hidden', 'true');
-        const on = tools.filter(tool => tool.enabled).length;
-        heading.append(dot, document.createTextNode(LAYERS[layer][0]), element('small', '', on + ' of ' + tools.length + ' on'));
-        const list = element('ul');
-        for (const tool of tools) {
-          const item = element('li', tool.enabled ? '' : 'off', tool.name);
-          item.title = (tool.writes ? 'Writes to a disposable sandbox only. ' : '') + tool.summary +
-            (tool.enabled ? '' : ' Off on this server: set INFRASAGE_AGENT_TWIN_VALIDATION=1.');
-          item.tabIndex = 0;
-          list.append(item);
-        }
-        group.append(heading, element('p', '', LAYERS[layer][1]), list);
-        return group;
-      }));
-      const sandbox = toolkit.tools.find(tool => tool.writes);
-      const pill = byId('agent-pill');
-      pill.hidden = false;
-      pill.classList.toggle('sandbox', Boolean(sandbox && sandbox.enabled));
-      byId('agent-pill-text').textContent = sandbox && sandbox.enabled ? 'Agent with sandbox checks' : 'Agent, read-only';
-      pill.title = toolkit.tools.filter(tool => tool.enabled).length + ' tools available to the agent';
-      byId('composer-hint').textContent = 'Enter sends, Shift+Enter adds a line, / jumps here. ' +
-        (sandbox && sandbox.enabled ? 'The agent may test a cause in a disposable sandbox; it never changes the lab.'
-                                    : 'The agent reads the lab and never changes it.');
-      refreshWelcome(true);
-    }
-
-    // ---------- Keyboard ----------
-    document.addEventListener('keydown', event => {
-      const typing = /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName || '');
-      if (event.key === '/' && !typing && !event.ctrlKey && !event.metaKey) { event.preventDefault(); input.focus(); }
-      if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === 'o') {
-        event.preventDefault(); byId('new-chat').click();
-      }
-    });
-
-    // ---------- Density ----------
-    function applyDensity(choice) {
-      const density = choice === 'compact' ? 'compact' : 'comfortable';
-      if (density === 'compact') document.documentElement.dataset.density = 'compact';
-      else delete document.documentElement.dataset.density;
-      try { localStorage.setItem('infrasage.density', density); } catch {}
-      document.querySelectorAll('[data-density-choice]').forEach(button =>
-        button.setAttribute('aria-pressed', String(button.dataset.densityChoice === density)));
-    }
-    document.querySelectorAll('[data-density-choice]').forEach(button =>
-      button.addEventListener('click', () => applyDensity(button.dataset.densityChoice)));
-
-    // ---------- Start ----------
-    applyTheme(currentTheme());
-    applyDensity((() => { try { return localStorage.getItem('infrasage.density'); } catch { return null; } })());
-    renderAccount();
-    activeId = chats.find(chat => chat.messages.length)?.id || null;
-    renderServices({});
-    renderAll();
-    setPanel(wide());
-    void refreshHealth();
-    loadAdapter().then(() => refreshWelcome(true)).catch(() => {});
-    loadToolkit().catch(() => { byId('toolkit-limits').textContent = 'The tool list is unavailable.'; });
-    void refreshStatus();
-    void refreshWatchdog();
-    setInterval(() => { if (!document.hidden) void refreshStatus(); }, 15000);
-    refreshIncident().catch(error => { byId('chart-note').textContent = error.message; });
-  </script>
+  <script src="/static/js/core.js" defer></script>
+  <script src="/static/js/chats.js" defer></script>
+  <script src="/static/js/trace.js" defer></script>
+  <script src="/static/js/composer.js" defer></script>
+  <script src="/static/js/panel.js" defer></script>
+  <script src="/static/js/settings.js" defer></script>
+  <script src="/static/js/prefs.js" defer></script>
+  <script src="/static/js/palette.js" defer></script>
+  <script src="/static/js/incidents.js" defer></script>
+  <script src="/static/js/main.js" defer></script>
 </body>
 </html>

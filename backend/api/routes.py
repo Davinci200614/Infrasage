@@ -10,8 +10,12 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from backend.agent.chat_agent import MAX_HISTORY, MAX_MESSAGE
+from backend.agent.chat_agent import (
+    MAX_HISTORY, MAX_INVESTIGATION_ROUNDS, MAX_INVESTIGATION_SECONDS, MAX_MESSAGE, MAX_PROBES_PER_MESSAGE,
+    MAX_TOOL_STEPS, MAX_VALIDATIONS,
+)
 from backend.tools import TOOL_REGISTRY, dispatch
+from backend.tools.diagnosis import catalogue_counts
 from backend.tools.schemas import RunInvestigationArgs, ToolResult
 from lab.voting_app_descriptor import VOTING_APP
 from lab.voting_app_diagnostics import PROGRESS_CALLBACK
@@ -144,6 +148,25 @@ def index():
 def adapter():
     """Names the console needs, from the adapter descriptor: services, aliases, probes."""
     return VOTING_APP.public()
+
+
+# The only layer whose tool changes anything, and only in disposable sandboxes.
+WRITE_LAYERS = frozenset({'sandbox_action'})
+
+
+@router.get('/api/tools')
+def tools():
+    """The agent's toolkit as the console shows it: layer, purpose, availability, writes."""
+    return {
+        'tools': [{'name': spec.name, 'layer': spec.layer,
+                   'summary': spec.description.split('. ')[0].rstrip('.') + '.',
+                   'enabled': spec.available(), 'writes': spec.layer in WRITE_LAYERS}
+                  for spec in TOOL_REGISTRY.values()],
+        'limits': {'rounds': MAX_INVESTIGATION_ROUNDS, 'probes': MAX_PROBES_PER_MESSAGE,
+                   'validations': MAX_VALIDATIONS, 'tool_steps': MAX_TOOL_STEPS,
+                   'investigation_seconds': MAX_INVESTIGATION_SECONDS},
+        'catalogue': catalogue_counts(),
+    }
 
 
 @router.get('/api/health')

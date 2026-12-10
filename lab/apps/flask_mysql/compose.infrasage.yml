@@ -1,0 +1,19 @@
+# InfraSage overlay for the vendored nginx-flask-mysql sample (see SOURCE.md).
+# Paths resolve from the upstream directory, the project directory of the first file.
+services:
+  proxy:
+    ports: !override
+      - "127.0.0.1::80"
+    labels:
+      io.infrasage.application: flask-mysql
+  backend:
+    ports: !override
+      - "127.0.0.1::8000"
+    labels:
+      io.infrasage.application: flask-mysql
+  db:
+    labels:
+      io.infrasage.application: flask-mysql
+secrets:
+  db-password:
+    file: ../state/db-password

@@ -1,0 +1,293 @@
+schema_version: 1
+catalogue_id: flask-mysql-bootstrap-tests
+version: 0.1.0
+live_execution_policy: deny_until_bound_and_verified
+assumption_policy: Probes are bound at runtime to manifest-owned containers by lab/apps/flask_mysql.
+tests:
+  proxy_runtime_state:
+    description: Docker state of the proxy container
+    component: proxy
+    target_selector:
+      application: flask-mysql
+      component: proxy
+    provider: docker
+    execution:
+      mode: on_demand_probe
+      logical_operation: read_container_state
+      live_binding: null
+      binding_status: runtime_verification_required
+      requires_configuration: true
+    outcomes:
+    - running
+    - stopped
+    normal_outcome: running
+    availability:
+      simulation: true
+      live: false
+      reason: Bound at runtime to the owned lab
+    freshness_max_seconds: null
+    synthetic_cost_for_planner_simulation:
+      energy_j: 0.05
+      latency_ms: 40
+      status: illustrative_unmeasured
+    source_basis:
+    - flask_mysql_topology
+    - proposed_precision_probe
+    evidence_group: proxy_runtime
+    review_status: proposed_unvalidated
+  backend_runtime_state:
+    description: Docker state of the backend container
+    component: backend
+    target_selector:
+      application: flask-mysql
+      component: backend
+    provider: docker
+    execution:
+      mode: on_demand_probe
+      logical_operation: read_container_state
+      live_binding: null
+      binding_status: runtime_verification_required
+      requires_configuration: true
+    outcomes:
+    - running
+    - stopped
+    normal_outcome: running
+    availability:
+      simulation: true
+      live: false
+      reason: Bound at runtime to the owned lab
+    freshness_max_seconds: null
+    synthetic_cost_for_planner_simulation:
+      energy_j: 0.05
+      latency_ms: 40
+      status: illustrative_unmeasured
+    source_basis:
+    - flask_mysql_topology
+    - proposed_precision_probe
+    evidence_group: backend_runtime
+    review_status: proposed_unvalidated
+  db_runtime_state:
+    description: Docker state of the db container
+    component: db
+    target_selector:
+      application: flask-mysql
+      component: db
+    provider: docker
+    execution:
+      mode: on_demand_probe
+      logical_operation: read_container_state
+      live_binding: null
+      binding_status: runtime_verification_required
+      requires_configuration: true
+    outcomes:
+    - running
+    - stopped
+    normal_outcome: running
+    availability:
+      simulation: true
+      live: false
+      reason: Bound at runtime to the owned lab
+    freshness_max_seconds: null
+    synthetic_cost_for_planner_simulation:
+      energy_j: 0.05
+      latency_ms: 40
+      status: illustrative_unmeasured
+    source_basis:
+    - flask_mysql_topology
+    - proposed_precision_probe
+    evidence_group: db_runtime
+    review_status: proposed_unvalidated
+  db_service_health:
+    description: Docker health check of db (healthcheck.sh --connect --innodb_initialized)
+    component: db
+    target_selector:
+      application: flask-mysql
+      component: db
+    provider: docker
+    execution:
+      mode: on_demand_probe
+      logical_operation: read_container_health
+      live_binding: null
+      binding_status: runtime_verification_required
+      requires_configuration: true
+    outcomes:
+    - healthy
+    - unhealthy
+    - unavailable
+    normal_outcome: healthy
+    availability:
+      simulation: true
+      live: false
+      reason: Bound at runtime to the owned lab
+    freshness_max_seconds: null
+    synthetic_cost_for_planner_simulation:
+      energy_j: 0.05
+      latency_ms: 40
+      status: illustrative_unmeasured
+    source_basis:
+    - flask_mysql_topology
+    - proposed_precision_probe
+    evidence_group: db_health
+    review_status: proposed_unvalidated
+  db_process_state:
+    description: PID 1 state in db from /proc/1/status, which Docker state cannot show (SIGSTOP)
+    component: db
+    target_selector:
+      application: flask-mysql
+      component: db
+    provider: docker
+    execution:
+      mode: on_demand_probe
+      logical_operation: read_pid1_state
+      live_binding: null
+      binding_status: runtime_verification_required
+      requires_configuration: true
+    outcomes:
+    - running
+    - frozen
+    normal_outcome: running
+    availability:
+      simulation: true
+      live: false
+      reason: Bound at runtime to the owned lab
+    freshness_max_seconds: null
+    synthetic_cost_for_planner_simulation:
+      energy_j: 0.1
+      latency_ms: 150
+      status: illustrative_unmeasured
+    source_basis:
+    - flask_mysql_topology
+    - proposed_precision_probe
+    evidence_group: db_process
+    review_status: proposed_unvalidated
+  proxy_http_check:
+    description: HTTP GET / through the proxy on its loopback port
+    component: proxy
+    target_selector:
+      application: flask-mysql
+      component: proxy
+    provider: docker
+    execution:
+      mode: on_demand_probe
+      logical_operation: http_get_root
+      live_binding: null
+      binding_status: runtime_verification_required
+      requires_configuration: true
+    outcomes:
+    - ok
+    - server_error
+    - timeout
+    - unreachable
+    normal_outcome: ok
+    availability:
+      simulation: true
+      live: false
+      reason: Bound at runtime to the owned lab
+    freshness_max_seconds: null
+    synthetic_cost_for_planner_simulation:
+      energy_j: 0.2
+      latency_ms: 300
+      status: illustrative_unmeasured
+    source_basis:
+    - flask_mysql_topology
+    - proposed_precision_probe
+    evidence_group: proxy_http
+    review_status: proposed_unvalidated
+  backend_http_check:
+    description: HTTP GET / on the backend loopback port, bypassing the proxy
+    component: backend
+    target_selector:
+      application: flask-mysql
+      component: backend
+    provider: docker
+    execution:
+      mode: on_demand_probe
+      logical_operation: http_get_root
+      live_binding: null
+      binding_status: runtime_verification_required
+      requires_configuration: true
+    outcomes:
+    - ok
+    - server_error
+    - timeout
+    - unreachable
+    normal_outcome: ok
+    availability:
+      simulation: true
+      live: false
+      reason: Bound at runtime to the owned lab
+    freshness_max_seconds: null
+    synthetic_cost_for_planner_simulation:
+      energy_j: 0.2
+      latency_ms: 300
+      status: illustrative_unmeasured
+    source_basis:
+    - flask_mysql_topology
+    - proposed_precision_probe
+    evidence_group: backend_http
+    review_status: proposed_unvalidated
+  backend_db_connectivity:
+    description: TCP connect from inside backend to db:3306, through its own DNS and networks
+    component: backend
+    target_selector:
+      application: flask-mysql
+      component: backend
+    provider: docker
+    execution:
+      mode: on_demand_probe
+      logical_operation: tcp_connect_from_service
+      live_binding: null
+      binding_status: runtime_verification_required
+      requires_configuration: true
+    outcomes:
+    - connected
+    - refused
+    - timeout
+    - dns_error
+    - unreachable
+    normal_outcome: connected
+    availability:
+      simulation: true
+      live: false
+      reason: Bound at runtime to the owned lab
+    freshness_max_seconds: null
+    synthetic_cost_for_planner_simulation:
+      energy_j: 0.3
+      latency_ms: 600
+      status: illustrative_unmeasured
+    source_basis:
+    - flask_mysql_topology
+    - proposed_precision_probe
+    evidence_group: backend_db_path
+    review_status: proposed_unvalidated
+  backend_network_attachment:
+    description: Whether backend is attached to the database network backnet
+    component: backend
+    target_selector:
+      application: flask-mysql
+      component: backend
+    provider: docker
+    execution:
+      mode: on_demand_probe
+      logical_operation: read_network_attachment
+      live_binding: null
+      binding_status: runtime_verification_required
+      requires_configuration: true
+    outcomes:
+    - attached
+    - detached
+    normal_outcome: attached
+    availability:
+      simulation: true
+      live: false
+      reason: Bound at runtime to the owned lab
+    freshness_max_seconds: null
+    synthetic_cost_for_planner_simulation:
+      energy_j: 0.05
+      latency_ms: 40
+      status: illustrative_unmeasured
+    source_basis:
+    - flask_mysql_topology
+    - proposed_precision_probe
+    evidence_group: backend_networks
+    review_status: proposed_unvalidated

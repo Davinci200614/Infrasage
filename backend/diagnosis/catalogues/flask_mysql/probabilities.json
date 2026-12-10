@@ -1,0 +1,357 @@
+{
+  "schema_version": 1,
+  "model_id": "flask-mysql-engineering-estimate",
+  "version": "0.1.0",
+  "status": "engineering_estimate_uncalibrated",
+  "usage_policy": {
+    "simulation": true,
+    "live_diagnosis": false,
+    "reason": "Engineering estimates; not calibrated on fault-injection runs"
+  },
+  "assumptions": [
+    "Single dominant initiating fault",
+    "Per-test outcomes are conditionally independent given the hypothesis; each probe is its own evidence group",
+    "uncalibrated: every row is an engineering estimate from the topology and the sample source, not a fit",
+    "other_unknown is deliberately uninformative: the normal outcome at 0.5 and the rest shared",
+    "Priors are illustrative, not failure frequencies"
+  ],
+  "source_dataset": null,
+  "training_counts": null,
+  "priors": {
+    "no_fault": 0.4,
+    "db_service_stopped": 0.11,
+    "backend_service_stopped": 0.11,
+    "proxy_service_stopped": 0.11,
+    "db_process_frozen": 0.1,
+    "backend_db_network_failure": 0.1,
+    "other_unknown": 0.07
+  },
+  "likelihoods": {
+    "proxy_runtime_state": {
+      "no_fault": {
+        "running": 0.98,
+        "stopped": 0.02
+      },
+      "db_service_stopped": {
+        "running": 0.97,
+        "stopped": 0.03
+      },
+      "backend_service_stopped": {
+        "running": 0.95,
+        "stopped": 0.05
+      },
+      "proxy_service_stopped": {
+        "running": 0.05,
+        "stopped": 0.95
+      },
+      "db_process_frozen": {
+        "running": 0.97,
+        "stopped": 0.03
+      },
+      "backend_db_network_failure": {
+        "running": 0.97,
+        "stopped": 0.03
+      },
+      "other_unknown": {
+        "running": 0.5,
+        "stopped": 0.5
+      }
+    },
+    "backend_runtime_state": {
+      "no_fault": {
+        "running": 0.98,
+        "stopped": 0.02
+      },
+      "db_service_stopped": {
+        "running": 0.95,
+        "stopped": 0.05
+      },
+      "backend_service_stopped": {
+        "running": 0.05,
+        "stopped": 0.95
+      },
+      "proxy_service_stopped": {
+        "running": 0.97,
+        "stopped": 0.03
+      },
+      "db_process_frozen": {
+        "running": 0.97,
+        "stopped": 0.03
+      },
+      "backend_db_network_failure": {
+        "running": 0.95,
+        "stopped": 0.05
+      },
+      "other_unknown": {
+        "running": 0.5,
+        "stopped": 0.5
+      }
+    },
+    "db_runtime_state": {
+      "no_fault": {
+        "running": 0.98,
+        "stopped": 0.02
+      },
+      "db_service_stopped": {
+        "running": 0.05,
+        "stopped": 0.95
+      },
+      "backend_service_stopped": {
+        "running": 0.97,
+        "stopped": 0.03
+      },
+      "proxy_service_stopped": {
+        "running": 0.97,
+        "stopped": 0.03
+      },
+      "db_process_frozen": {
+        "running": 0.95,
+        "stopped": 0.05
+      },
+      "backend_db_network_failure": {
+        "running": 0.97,
+        "stopped": 0.03
+      },
+      "other_unknown": {
+        "running": 0.5,
+        "stopped": 0.5
+      }
+    },
+    "db_service_health": {
+      "no_fault": {
+        "healthy": 0.95,
+        "unhealthy": 0.025,
+        "unavailable": 0.025
+      },
+      "db_service_stopped": {
+        "healthy": 0.035,
+        "unhealthy": 0.035,
+        "unavailable": 0.93
+      },
+      "backend_service_stopped": {
+        "healthy": 0.93,
+        "unhealthy": 0.035,
+        "unavailable": 0.035
+      },
+      "proxy_service_stopped": {
+        "healthy": 0.93,
+        "unhealthy": 0.035,
+        "unavailable": 0.035
+      },
+      "db_process_frozen": {
+        "healthy": 0.4,
+        "unhealthy": 0.55,
+        "unavailable": 0.05
+      },
+      "backend_db_network_failure": {
+        "healthy": 0.93,
+        "unhealthy": 0.035,
+        "unavailable": 0.035
+      },
+      "other_unknown": {
+        "healthy": 0.5,
+        "unhealthy": 0.25,
+        "unavailable": 0.25
+      }
+    },
+    "db_process_state": {
+      "no_fault": {
+        "running": 0.98,
+        "frozen": 0.02
+      },
+      "db_service_stopped": {
+        "running": 0.7,
+        "frozen": 0.3
+      },
+      "backend_service_stopped": {
+        "running": 0.97,
+        "frozen": 0.03
+      },
+      "proxy_service_stopped": {
+        "running": 0.97,
+        "frozen": 0.03
+      },
+      "db_process_frozen": {
+        "running": 0.07,
+        "frozen": 0.93
+      },
+      "backend_db_network_failure": {
+        "running": 0.97,
+        "frozen": 0.03
+      },
+      "other_unknown": {
+        "running": 0.5,
+        "frozen": 0.5
+      }
+    },
+    "proxy_http_check": {
+      "no_fault": {
+        "ok": 0.949999,
+        "server_error": 0.016667,
+        "timeout": 0.016667,
+        "unreachable": 0.016667
+      },
+      "db_service_stopped": {
+        "ok": 0.05,
+        "server_error": 0.8,
+        "timeout": 0.1,
+        "unreachable": 0.05
+      },
+      "backend_service_stopped": {
+        "ok": 0.05,
+        "server_error": 0.85,
+        "timeout": 0.05,
+        "unreachable": 0.05
+      },
+      "proxy_service_stopped": {
+        "ok": 0.033333,
+        "server_error": 0.033333,
+        "timeout": 0.033333,
+        "unreachable": 0.900001
+      },
+      "db_process_frozen": {
+        "ok": 0.05,
+        "server_error": 0.25,
+        "timeout": 0.65,
+        "unreachable": 0.05
+      },
+      "backend_db_network_failure": {
+        "ok": 0.075,
+        "server_error": 0.5,
+        "timeout": 0.35,
+        "unreachable": 0.075
+      },
+      "other_unknown": {
+        "ok": 0.499999,
+        "server_error": 0.166667,
+        "timeout": 0.166667,
+        "unreachable": 0.166667
+      }
+    },
+    "backend_http_check": {
+      "no_fault": {
+        "ok": 0.949999,
+        "server_error": 0.016667,
+        "timeout": 0.016667,
+        "unreachable": 0.016667
+      },
+      "db_service_stopped": {
+        "ok": 0.05,
+        "server_error": 0.8,
+        "timeout": 0.1,
+        "unreachable": 0.05
+      },
+      "backend_service_stopped": {
+        "ok": 0.033333,
+        "server_error": 0.033333,
+        "timeout": 0.033333,
+        "unreachable": 0.900001
+      },
+      "proxy_service_stopped": {
+        "ok": 0.919999,
+        "server_error": 0.026667,
+        "timeout": 0.026667,
+        "unreachable": 0.026667
+      },
+      "db_process_frozen": {
+        "ok": 0.05,
+        "server_error": 0.2,
+        "timeout": 0.7,
+        "unreachable": 0.05
+      },
+      "backend_db_network_failure": {
+        "ok": 0.05,
+        "server_error": 0.5,
+        "timeout": 0.4,
+        "unreachable": 0.05
+      },
+      "other_unknown": {
+        "ok": 0.499999,
+        "server_error": 0.166667,
+        "timeout": 0.166667,
+        "unreachable": 0.166667
+      }
+    },
+    "backend_db_connectivity": {
+      "no_fault": {
+        "connected": 0.96,
+        "refused": 0.01,
+        "timeout": 0.01,
+        "dns_error": 0.01,
+        "unreachable": 0.01
+      },
+      "db_service_stopped": {
+        "connected": 0.035,
+        "refused": 0.15,
+        "timeout": 0.08,
+        "dns_error": 0.7,
+        "unreachable": 0.035
+      },
+      "backend_service_stopped": {
+        "connected": 0.5,
+        "refused": 0.125,
+        "timeout": 0.125,
+        "dns_error": 0.125,
+        "unreachable": 0.125
+      },
+      "proxy_service_stopped": {
+        "connected": 0.94,
+        "refused": 0.015,
+        "timeout": 0.015,
+        "dns_error": 0.015,
+        "unreachable": 0.015
+      },
+      "db_process_frozen": {
+        "connected": 0.549999,
+        "refused": 0.016667,
+        "timeout": 0.4,
+        "dns_error": 0.016667,
+        "unreachable": 0.016667
+      },
+      "backend_db_network_failure": {
+        "connected": 0.033333,
+        "refused": 0.033333,
+        "timeout": 0.033333,
+        "dns_error": 0.800001,
+        "unreachable": 0.1
+      },
+      "other_unknown": {
+        "connected": 0.5,
+        "refused": 0.125,
+        "timeout": 0.125,
+        "dns_error": 0.125,
+        "unreachable": 0.125
+      }
+    },
+    "backend_network_attachment": {
+      "no_fault": {
+        "attached": 0.98,
+        "detached": 0.02
+      },
+      "db_service_stopped": {
+        "attached": 0.97,
+        "detached": 0.03
+      },
+      "backend_service_stopped": {
+        "attached": 0.85,
+        "detached": 0.15
+      },
+      "proxy_service_stopped": {
+        "attached": 0.97,
+        "detached": 0.03
+      },
+      "db_process_frozen": {
+        "attached": 0.97,
+        "detached": 0.03
+      },
+      "backend_db_network_failure": {
+        "attached": 0.07,
+        "detached": 0.93
+      },
+      "other_unknown": {
+        "attached": 0.5,
+        "detached": 0.5
+      }
+    }
+  }
+}

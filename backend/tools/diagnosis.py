@@ -327,12 +327,17 @@ def _unbindable(payload) -> set[str]:
     return {check['test_id'] for check in payload['skipped_checks'] if check.get('reason') != stopped}
 
 
-def healthy_refuters(loaded, consumed, unavailable) -> list[dict[str, Any]]:
-    """Unused live probes that could refute no_fault: some hypothesis predicts another outcome."""
+def healthy_refuters(loaded, consumed, unavailable, probes=None) -> list[dict[str, Any]]:
+    """Unused live probes that could refute no_fault: some hypothesis predicts another outcome.
+
+    ``probes`` maps probe IDs to their services; it defaults to this adapter's live probes,
+    and another application passes its own. The rule reads only the catalogue.
+    """
+    probes = PROBE_SERVICES if probes is None else probes
     null = NULL_HYPOTHESES[0]
     others = [h for h in loaded.initial_prior if h not in NULL_HYPOTHESES]
     rows = []
-    for probe in LIVE_PROBES:
+    for probe in probes:
         group = loaded.test_metadata.get(probe, {}).get('evidence_group')
         if probe in consumed['excluded_tests'] or group in consumed['excluded_groups'] or probe in unavailable:
             continue
@@ -344,7 +349,7 @@ def healthy_refuters(loaded, consumed, unavailable) -> list[dict[str, Any]]:
             if (separation, hypothesis) > (best, against or ''):
                 best, against = separation, hypothesis
         if best >= REFUTE_SEPARATION:
-            rows.append({'test_id': probe, 'target_service': PROBE_SERVICES[probe],
+            rows.append({'test_id': probe, 'target_service': probes[probe],
                          'separation': round(best, 3), 'could_reveal': against})
     rows.sort(key=lambda row: (-row['separation'], row['test_id']))
     return rows  # All of them: ranking would drop the probes only an open-world cause explains.

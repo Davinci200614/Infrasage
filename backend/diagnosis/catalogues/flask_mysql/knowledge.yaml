@@ -1,0 +1,82 @@
+schema_version: 1
+catalogue_id: flask-mysql-bootstrap
+version: 0.1.0
+status: candidate_unreviewed
+scope:
+  application: awesome-compose-nginx-flask-mysql
+  deployment: docker_compose
+  single_primary_fault_assumption: true
+  contexts:
+  - proxy
+  - backend
+  - db
+notes:
+- Second application, vendored unmodified from docker/awesome-compose (lab/apps/flask_mysql/SOURCE.md).
+- 'Every likelihood is an engineering estimate: no fault-injection calibration yet.'
+sources:
+  application: https://github.com/docker/awesome-compose/tree/2fee7d3e736cd8a6576bdbc8ac8b85508b5f5959/nginx-flask-mysql
+hypotheses:
+  no_fault:
+    component: none
+    description: 'No fault: every service runs and serves requests (healthy baseline)'
+    category: healthy_baseline
+    environments:
+    - docker_compose
+    review_status: proposed_unvalidated
+    source_basis:
+    - flask_mysql_topology
+  db_service_stopped:
+    component: db
+    description: The MariaDB container is stopped
+    category: docker_runtime
+    environments:
+    - docker_compose
+    review_status: proposed_unvalidated
+    source_basis:
+    - flask_mysql_topology
+  backend_service_stopped:
+    component: backend
+    description: The Flask backend container is stopped
+    category: docker_runtime
+    environments:
+    - docker_compose
+    review_status: proposed_unvalidated
+    source_basis:
+    - flask_mysql_topology
+  proxy_service_stopped:
+    component: proxy
+    description: The nginx proxy container is stopped
+    category: docker_runtime
+    environments:
+    - docker_compose
+    review_status: proposed_unvalidated
+    source_basis:
+    - flask_mysql_topology
+  db_process_frozen:
+    component: db
+    description: The MariaDB process is frozen (SIGSTOP) while the container reports running
+    category: docker_runtime
+    environments:
+    - docker_compose
+    review_status: proposed_unvalidated
+    source_basis:
+    - flask_mysql_topology
+  backend_db_network_failure:
+    component: backend
+    description: The backend lost its attachment to the database network (backnet)
+    category: docker_runtime
+    environments:
+    - docker_compose
+    review_status: proposed_unvalidated
+    source_basis:
+    - flask_mysql_topology
+  other_unknown:
+    component: unknown
+    description: A cause outside this catalogue (open world)
+    category: open_world
+    environments:
+    - docker_compose
+    review_status: proposed_unvalidated
+    source_basis:
+    - flask_mysql_topology
+relationships: []

@@ -27,9 +27,23 @@ Options for serve:
   --host HOST                HTTP bind address (default 127.0.0.1).
   --port PORT                HTTP port (default 8000).
   Other options are passed to uvicorn.
+Second application (vendored nginx-flask-mysql, see lab/apps/flask_mysql/SOURCE.md):
+  ./infrasage.sh --app flask-mysql start|stop|status|investigate|restore
+  ./infrasage.sh --app flask-mysql inject SCENARIO --allow-fault-injection
 Default: start. Requires Python 3.12+, Docker Engine and Docker Compose v2.
 HELP
 }
+if [[ "${1:-}" == --app ]]; then
+    APP="${2:-}"
+    case "$APP" in
+        voting-app) shift 2 ;;
+        flask-mysql)
+            [[ -x .venv/bin/python ]] || { echo 'Run ./infrasage.sh setup first.' >&2; exit 1; }
+            docker info >/dev/null || { echo 'Docker is unavailable. Start Docker and check your Docker permissions.' >&2; exit 1; }
+            exec .venv/bin/python scripts/flask_mysql_lab.py "${@:3}" ;;
+        *) echo "Unknown application: ${APP:-none}. Choose voting-app or flask-mysql." >&2; exit 2 ;;
+    esac
+fi
 ACTION="${1:-start}"
 case "$ACTION" in
     help|-h|--help) usage; exit 0 ;;

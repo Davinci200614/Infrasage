@@ -9,8 +9,12 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install -r requirements.txt
+      # The console browser test needs Selenium; the Ubuntu runner ships Firefox and geckodriver.
+      - run: python -m pip install 'selenium>=4.20'
       # pytest.ini selects tests/ and backend/twin/tests.
       - run: python -m pytest -q
+      - name: Console browser test ran (not skipped)
+        run: python -m pytest -q tests/test_console_browser.py -rs | tee browser.log && ! grep -q SKIPPED browser.log
       - run: python scripts/validate_catalogues.py
       - run: python scripts/validate_catalogues.py --probabilities backend/diagnosis/catalogues/probabilities.prior.json
       - name: Core V1 stays domain-agnostic

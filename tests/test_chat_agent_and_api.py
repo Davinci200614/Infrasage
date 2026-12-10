@@ -869,3 +869,23 @@ def test_console_scripts_and_styles_are_served(api):
         assert response.status_code == 200, path
         assert response.text.strip(), path
     assert client.get('/static/../routes.py').status_code == 404
+
+
+def test_the_one_validation_does_not_take_a_tool_step(monkeypatch):
+    enable_twin_validation(monkeypatch)
+    calls = [(str(index), 'list_services', {}) for index in range(MAX_TOOL_STEPS)]
+    validate = ('v', 'validate_in_twin', {'hypotheses': ['redis_process_stopped']})
+    provider, _ = mocked_client(tool_message(*calls[:MAX_TOOL_STEPS - 1], validate, calls[-1]), reply('done'))
+    execute = Mock(side_effect=lambda name, arguments: ToolResult(tool=name, ok=True, data={'services': {}}))
+    monkeypatch.setattr('backend.agent.chat_agent.dispatch', execute)
+    with provider:
+        result = ChatAgent(LLMConfig(), client=provider).chat('Check and validate.')
+    names = [c['name'] for c in result['tool_calls']]
+    assert names.count('list_services') == MAX_TOOL_STEPS and names.count('validate_in_twin') == 1
+
+
+def test_prompt_forbids_blaming_the_present_on_events_before_the_current_run():
+    from backend.agent.chat_agent import system_prompt
+    prompt = system_prompt(True)
+    assert 'before_current_start' in prompt and 'Never blame the current state' in prompt
+    assert 'before any other evidence tool' in prompt and 'does not use up a tool step' in prompt

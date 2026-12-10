@@ -1,5 +1,5 @@
 // Classic script: shares top-level names with the other console scripts, loaded in order.
-// ---------- Conversations (browser storage only) ----------
+// ---------- Conversations (browser storage, mirrored to the server's chat store) ----------
 function loadChats() {
   try {
     const saved = JSON.parse(localStorage.getItem(STORE_KEY) || '[]');
@@ -11,6 +11,36 @@ function saveChats() {
   chats = [...pinned, ...chats.filter(chat => !chat.pinned).slice(0, Math.max(0, MAX_CHATS - pinned.length))]
     .sort((a, b) => chats.indexOf(a) - chats.indexOf(b));
   try { localStorage.setItem(STORE_KEY, JSON.stringify(chats)); } catch {}
+  scheduleChatSync();
+}
+// The server copy lets a chat follow the operator to another browser. A failed sync keeps the local copy.
+let chatSyncTimer = null;
+let chatSyncReady = false;
+function scheduleChatSync() {
+  if (!chatSyncReady) return;
+  clearTimeout(chatSyncTimer);
+  chatSyncTimer = setTimeout(() => {
+    request('/api/chats', { chats: chats.filter(chat => chat.messages.length) }, 'PUT').catch(() => {});
+  }, 800);
+}
+function mergeChats(local, remote) {
+  const byKey = new Map(local.map(chat => [chat.id, chat]));
+  for (const chat of remote) {
+    const mine = byKey.get(chat.id);
+    if (!mine || (chat.messages || []).length > (mine.messages || []).length) byKey.set(chat.id, chat);
+  }
+  const order = [...local.map(chat => chat.id), ...remote.map(chat => chat.id).filter(id => !local.some(c => c.id === id))];
+  return order.map(id => byKey.get(id)).filter(chat => chat && Array.isArray(chat.messages));
+}
+async function syncChatsFromServer() {
+  try {
+    const stored = await request('/api/chats');
+    chats = mergeChats(chats, Array.isArray(stored.chats) ? stored.chats : []);
+    chatSyncReady = true;
+    saveChats();
+    if (!activeId) activeId = chats.find(chat => chat.messages.length)?.id || null;
+    renderAll();
+  } catch { chatSyncReady = false; }
 }
 const activeChat = () => chats.find(chat => chat.id === activeId) || null;
 function startChat() {

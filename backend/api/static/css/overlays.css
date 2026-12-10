@@ -153,3 +153,13 @@ dialog::backdrop { background: rgba(8, 12, 16, .38); }
 
 /* The model also shows in the account corner, so the top bar drops it first when space runs out. */
 @media (max-width: 1500px) { .topbar .model-status { display: none; } }
+
+/* ---------- Sign-in (only when the server sets a console token) ---------- */
+.signin { width: min(380px, calc(100vw - 32px)); padding: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.signin form { display: flex; flex-direction: column; gap: 10px; padding: 22px 22px 20px; }
+.signin h2 { margin: 0; font-size: 1.1rem; font-weight: 600; }
+.signin p { margin: 0; color: var(--muted); font-size: .88rem; line-height: 1.45; }
+.signin input { font: inherit; padding: 9px 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--canvas); color: var(--ink); }
+.signin input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.signin .primary { align-self: flex-end; margin-top: 4px; }
+.signin p.signin-error { color: var(--bad); }

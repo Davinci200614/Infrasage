@@ -290,3 +290,20 @@ def test_get_config_diff_treats_declared_config_as_expected(lab_env, tmp_path, m
     assert record['command_overridden'] is True and record['command_drift'] is False
     assert record['env_overridden'] == ['REDIS_PASSWORD'] and record['env_unexpected'] == []
     assert result.data['drift'] is False
+
+
+def test_events_before_the_current_run_are_marked(lab_env):
+    client, _, containers = lab_env
+    containers['redis'].attrs['State']['StartedAt'] = '2023-11-14T22:13:25.123456789Z'  # epoch 1_700_000_005
+    client.events.return_value = [
+        raw_event('container', 'die', IDS['redis'], exitCode='137'),
+        raw_event('container', 'start', IDS['redis'], time=1_700_000_005),
+        raw_event('network', 'disconnect', NETWORKS['redis-tier'], container=IDS['worker']),
+    ]
+    result = registry.dispatch('get_recent_events', {})
+    assert result.ok, result.error
+    marks = [(e['service'], e['action'], e['before_current_start']) for e in result.data['events']]
+    # The die happened before redis's current run began; the worker's StartedAt is not a time.
+    assert marks == [('redis', 'die', True), ('redis', 'start', False), ('worker', 'disconnect', None)]
+    assert all(isinstance(e['age_seconds'], int) for e in result.data['events'])
+    assert 'before_current_start' in result.data['note']

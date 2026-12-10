@@ -31,11 +31,12 @@ function icon(name, size = 16) {
 const humanize = id => String(id).replaceAll('_', ' ');
 const percent = value => (value * 100).toFixed(1) + '%';
 
-async function request(path, body) {
+async function request(path, body, method) {
   const options = body === undefined ? {} : {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+    method: method || 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
   };
   const response = await fetch(path, options);
+  if (response.status === 401 && typeof askSignIn === 'function') { askSignIn(); throw new Error('Sign in to use the console.'); }
   if (!response.ok) throw new Error('The server answered ' + response.status + '.');
   return response.json();
 }

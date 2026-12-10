@@ -18,3 +18,4 @@ void refreshWatchdog();
 setInterval(() => { if (!document.hidden) void refreshStatus(); }, 15000);
 refreshIncident().catch(error => { byId('chart-note').textContent = error.message; });
 void loadIncidents();
+checkSession().then(open => { if (open) void syncChatsFromServer(); });

@@ -1,7 +1,7 @@
 """The console in a real browser: verdict card, trace, palette, settings and exports.
 
 Runs only where Selenium and a headless Firefox are installed (they are not project
-requirements), so CI skips it. The server runs in-process with the tool layer mocked.
+requirements); CI installs Selenium and fails if this test is skipped. The server runs in-process with the tool layer mocked.
 """
 from importlib.util import find_spec
 import json

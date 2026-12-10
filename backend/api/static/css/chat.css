@@ -126,17 +126,6 @@
   margin: 0; padding: 10px 12px; border-top: 1px solid var(--line);
   font-family: var(--mono); font-size: .78rem; white-space: pre-wrap; color: var(--muted);
 }
-.tool-list { list-style: none; margin: 0; padding: 0 12px 10px; }
-.tool-row { padding: 8px 0; border-top: 1px solid var(--line); }
-.tool-row header { display: flex; align-items: center; gap: 8px; font-size: .88rem; }
-.tool-row code { font-family: var(--mono); font-size: .84rem; }
-.tool-row .result { margin-left: auto; font-size: .8rem; color: var(--ok); }
-.tool-row .result.failed { color: var(--bad); }
-.tool-row pre {
-  margin: 6px 0 0; padding: 8px 10px; border-radius: var(--r-sm); background: var(--sunken);
-  font-family: var(--mono); font-size: .8rem; overflow-x: auto;
-}
-
 .pending { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: .92rem; padding-top: 5px; }
 .pulse { display: inline-flex; gap: 4px; }
 .pulse i { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); animation: pulse 1.2s infinite ease-in-out; }

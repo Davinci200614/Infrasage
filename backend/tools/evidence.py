@@ -4,6 +4,7 @@ These results are for reasoning and display only. They are never admitted as
 Bayesian evidence, so the catalogue likelihoods and live probes are unaffected.
 """
 from datetime import datetime, timezone
+import re
 import time
 from typing import Any
 
@@ -166,7 +167,9 @@ def _event_service(event, container_services):
 
 def get_recent_events(args: RecentEventsArgs) -> dict[str, Any]:
     with owned_lab() as (lab, client):
-        container_services = {lab.owned_container(s).id: s for s in sorted(lab.manifest['services'])}
+        containers = {s: lab.owned_container(s) for s in sorted(lab.manifest['services'])}
+        container_services = {c.id: s for s, c in containers.items()}
+        started = {s: _docker_epoch(((c.attrs or {}).get('State') or {}).get('StartedAt')) for s, c in containers.items()}
         roles = network_roles(lab)
         now = time.time()
         stream = client.events(since=now - args.since_seconds, until=now, decode=True, filters=EVENT_FILTERS)
@@ -184,16 +187,36 @@ def get_recent_events(args: RecentEventsArgs) -> dict[str, Any]:
         if args.service is not None and service != args.service:
             continue
         stamp = event.get('time')
+        timed = isinstance(stamp, (int, float))
+        current_start = started.get(service)
         events.append({
-            'time': datetime.fromtimestamp(stamp, timezone.utc).isoformat() if isinstance(stamp, (int, float)) else None,
+            'time': datetime.fromtimestamp(stamp, timezone.utc).isoformat() if timed else None,
+            'age_seconds': round(now - stamp) if timed else None,
             'service': service, 'kind': event['type'], 'action': event['action'],
             'network': roles.get(event['actor_id']) if event['type'] == 'network' else None,
             'exit_code': event['attributes'].get('exitCode'),
+            # Older than the container's current run: it explains an earlier restart, not the present.
+            'before_current_start': (stamp < current_start - 1) if timed and current_start else None,
         })
     newest = events[-args.limit:]
     warnings = [f'Showing the newest {len(newest)} of {len(events)} events.'] if len(newest) < len(events) else []
     return {'since_seconds': args.since_seconds, 'service': args.service, 'total': len(events),
-            'events': newest, '_warnings': warnings}
+            'events': newest, '_warnings': warnings,
+            'note': ('before_current_start marks events older than that container\'s current run; '
+                     'they do not describe its present state.')}
+
+
+_RFC3339 = re.compile(r'(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d+))?(Z|z|[+-]\d\d:\d\d)')
+
+
+def _docker_epoch(value: Any) -> float | None:
+    """Docker's RFC 3339 time (nanoseconds, Z) as epoch seconds; None for the zero time or junk."""
+    match = _RFC3339.fullmatch(value) if isinstance(value, str) else None
+    if match is None or value.startswith('0001-'):
+        return None
+    head, fraction, zone = match.groups()
+    zone = '+00:00' if zone in ('Z', 'z') else zone
+    return datetime.fromisoformat(f'{head}.{(fraction or "0")[:6]}{zone}').timestamp()
 
 
 def explain_path(args: ExplainPathArgs) -> dict[str, Any]:

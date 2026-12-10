@@ -271,6 +271,17 @@
     </div>
   </dialog>
 
+  <dialog class="signin" id="signin" aria-labelledby="signin-title">
+    <form id="signin-form" method="dialog">
+      <h2 id="signin-title">Sign in to InfraSage</h2>
+      <p>This console asks for the token set in <code>INFRASAGE_CONSOLE_TOKEN</code> on the server.</p>
+      <label class="field-label" for="signin-token">Console token</label>
+      <input id="signin-token" type="password" autocomplete="current-password" required maxlength="512">
+      <p class="signin-error" id="signin-error" role="alert" hidden></p>
+      <button class="action primary" type="submit">Sign in</button>
+    </form>
+  </dialog>
+
   <dialog class="palette" id="palette" aria-label="Commands">
     <label class="palette-search">
       <svg width="17" height="17" aria-hidden="true"><use href="#i-search"/></svg>
@@ -283,6 +294,7 @@
   </dialog>
 
   <script src="/static/js/core.js" defer></script>
+  <script src="/static/js/signin.js" defer></script>
   <script src="/static/js/chats.js" defer></script>
   <script src="/static/js/trace.js" defer></script>
   <script src="/static/js/composer.js" defer></script>

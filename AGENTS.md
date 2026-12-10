@@ -116,8 +116,9 @@ with a Docker Voting App lab adapter. The supported launcher is
   tool is enabled, the agent validates an accepted fault diagnosis, or an
   abstention narrowed to one or two suspects, with `validate_in_twin`; a refuted
   validation leads to a refine on `differing_probes`. One message allows at
-  most 3 rounds, 24 probes, 1 validation and 120 seconds of investigation time;
-  sandbox time is not counted, and no message exceeds 900 seconds.
+  most 3 rounds, 24 probes, 1 validation, 14 tool calls and 120 seconds of
+  investigation time; sandbox time is not counted, and no message exceeds 900
+  seconds. When the budget is spent, the last call asks the model for its answer.
   - `InvestigationRequest.excluded_tests` and `excluded_groups` keep a resumed
     round on the stored posterior, and `open_world_prior` (the catalogue prior)
     keeps the open-world re-open identical across rounds: resuming gives the
@@ -183,7 +184,9 @@ with a Docker Voting App lab adapter. The supported launcher is
   including a diagnosed leader; `backend/twin/agent_validation.py` is the
   JSON-over-stdout entry point the agent tool uses.
   `scripts/agent_validation_smoke.py --allow-fault-injection` breaks the demo
-  lab once, lets the agent investigate and validate, then restores it.
+  lab once, lets the agent investigate and validate, then restores it. The demo
+  lab also offers `worker_frozen` and `worker_redis_endpoint_wrong`; a replay
+  fixture whose measured verdict misses its label is marked `known_model_gap`.
   `scripts/score_held_out.py` scores fixed models on held-out traces.
 - The twin reaches diagnosis only through `backend/api/investigate.py`
   (`investigate(LabTarget, energy_client=None, *, exhaustive=False)`). That
@@ -322,7 +325,7 @@ git diff --check
 ```
 
 Both pytest invocations must collect the same suite and pass. The prototype
-suite includes 934 tests (including the twin). The Core search must return zero matches
+suite includes 941 tests (including the twin). The Core search must return zero matches
 (`rg` exit status 1). Catalogue validation and the whitespace check must pass.
 When generating a model, validate it with
 `python3 scripts/validate_catalogues.py --probabilities PATH`.

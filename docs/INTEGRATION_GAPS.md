@@ -10,7 +10,15 @@ prototype. The order is by value for the next step.
 refine with `run_all_included` until none remain. Live on the healthy demo lab: round
 1 HEALTHY 0.815 after 7 probes (1.7 s); the refine ran the other 12, including
 `worker_process_state` and `worker_redis_endpoint`, in 20.3 s with no failure, and
-reached HEALTHY 0.995, then accept. Not yet measured on an injected frozen worker.
+reached HEALTHY 0.995, then accept. On an injected frozen worker (2026-12-10) the
+agent reached ABSTAIN `other_unknown` 1.0 instead of HEALTHY.
+
+## 0b. The latent wrong endpoint stays HEALTHY (new, model gap)
+
+`worker_redis_endpoint` reads `incorrect`, but `no_fault` stays at 0.9891: the
+`worker_redis_endpoint_wrong` rows expect connection errors that a cached connection
+does not produce yet. Fit from the twin's `connectivity_or_endpoint` calibration-split
+runs to a separate model and validate before any promotion.
 
 **What.** In launcher mode the planner reaches `no_fault` 0.815 after 7 probes and
 stops, without selecting `worker_process_state` or `worker_redis_endpoint`. A frozen
@@ -199,7 +207,7 @@ belong in a release artifact.
 | Live-action lock | One investigation or probe at a time, every entry point |
 | Application names | One adapter descriptor; guard test against literals |
 | Bound probes | 19, `worker_redis_endpoint` added this session |
-| Tests | 934 pass |
+| Tests | 941 pass |
 | Catalogue validation | passes |
 | Sandbox calibration | 30 valid runs, 25 traces |
 | T1 healthy parity | 19/19 |

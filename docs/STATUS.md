@@ -2,6 +2,24 @@
 
 Open work and the next step live in `docs/INTEGRATION_GAPS.md`.
 
+**Silent faults through the agent — 2026-12-10 (measured, demo lab, one run each):**
+New demo scenarios `worker_frozen` (SIGSTOP) and `worker_redis_endpoint_wrong`
+(`/etc/hosts` override), restored and verified after each run.
+
+| Scenario | Round 1 | HEALTHY check refine (12 probes) | Final |
+| --- | --- | --- | --- |
+| `worker_frozen` | HEALTHY 0.815 | `worker_process_state` = frozen | ABSTAIN `other_unknown` 1.0, broaden — **caught** |
+| `worker_redis_endpoint_wrong` | HEALTHY 0.815 | `worker_redis_endpoint` = incorrect | HEALTHY 0.9891, accept — **missed (model gap)** |
+
+The first frozen-worker run ended with a one-line plan instead of an answer (tool
+steps exhausted); fixed with a wrap-up message and 14 steps. Neither run reached
+`validate_in_twin`.
+
+**Sandbox campaign rerun — 2026-12-10 (seed 303, engine only):** 6/6 valid. Correct:
+postgres, Redis network, worker stopped. `redis_process_stopped` ABSTAIN with the right
+leader at 0.445 (the worker had not crashed yet when probed). Frozen worker and wrong
+endpoint HEALTHY 0.815 again: the campaign calls `investigate()` and has no agent check.
+
 **HEALTHY check — 2026-12-09 (code, tests, one live check without a fault):**
 `assess_investigation` no longer accepts HEALTHY while an unused bindable probe could
 refute `no_fault`; it suggests a `run_all_included` refine over all of them. On the

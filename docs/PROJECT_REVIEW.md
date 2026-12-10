@@ -1,6 +1,6 @@
 # Project review: generality and capabilities
 
-Review date: 2026-12-09, on `feat/adaptive-hardening` (updated after the descriptor and assessment work).
+Review date: 2026-12-10, on `feat/adaptive-hardening` (updated after the HEALTHY check and the silent-fault runs).
 It answers two questions: how much of InfraSage is tied to the Voting App, and how
 capable each part is today.
 
@@ -12,8 +12,51 @@ Voting App knowledge sits in the descriptor, the probes, the catalogue and the t
 
 Roughly half of the code would work for any application; the rest is the Voting App
 adapter, probes, catalogue and twin. As a research prototype for this one application
-the project rates about 8/10; as a general tool, about 4.5/10, until a second
+the project rates about 8.5/10; as a general tool, about 4.5/10, until a second
 application proves it.
+
+## How the branch evolved (2026-12-09 to 2026-12-10)
+
+`feat/adaptive-hardening` turned the read-only chatbot into the bounded adaptive loop
+the specification asks for: investigate, critique, refine or broaden, re-investigate,
+validate in the twin, with no remediation of the real lab.
+
+| Step | What changed | Evidence |
+| --- | --- | --- |
+| Safety | Injector refuses every project but the twin lab and `infrasage-sbx-*`; one live action at a time | unit tests |
+| Critique | `assess_investigation`: margin, contradictions, unused separating probes, rule-based action | unit tests; live rounds record it |
+| Resume | `open_world_prior` makes resumed rounds equal to one run; chains carry consumed probes across every round | property and chain tests (the chain test fails without the fix) |
+| Generality | One adapter descriptor for every application name in tools, agent and console | guard test, made-up second app |
+| Twin in the loop | Opt-in `validate_in_twin`, sandbox-only, through a process boundary | live: `redis_process_stopped` confirmed in 55.6 s |
+| HEALTHY check | HEALTHY is accepted only after every unused refuting probe ran (`run_all_included`) | live: frozen worker now ABSTAIN `other_unknown` 1.0 instead of HEALTHY |
+| Agent wrap-up | The tool-less last call is told to answer; 14 tool steps | live: a frozen-worker reply went from one planning line to a full answer |
+| Evaluation | `score_held_out.py`, two 6-run sandbox campaigns, replay fixtures from measured runs | 941 tests |
+
+### Measured, live
+
+| Run | Before this work | Now |
+| --- | --- | --- |
+| Redis stopped, agent + twin | not possible | DIAGNOSED 0.9623, accept, sandbox `confirmed` |
+| Frozen worker, agent | HEALTHY 0.815 (wrong) | HEALTHY 0.815 → refine 12 probes → ABSTAIN `other_unknown` 1.0 → broaden |
+| Wrong endpoint (latent), agent | HEALTHY 0.815 (wrong) | refine 12 probes, `worker_redis_endpoint` = incorrect, still HEALTHY 0.9891 (wrong) |
+| Healthy lab, agent path | HEALTHY 0.815 after 7 probes | HEALTHY 0.995 after 19 probes (20.3 s more), accept |
+| Sandbox campaign, engine only (seeds 301 and 303) | — | 4/5 and 3/5 faults correct; the frozen worker and wrong endpoint are HEALTHY in both, because the campaign runs the engine without the agent's check |
+
+### What the runs exposed
+
+1. **The latent wrong endpoint is a model gap, not an agent gap.** The probe sees it,
+   but the catalogue row for `worker_redis_endpoint_wrong` expects connection errors,
+   and the `no_fault` row allows a 6% false `incorrect`. The fix is calibration on
+   the twin's `connectivity_or_endpoint` calibration-split runs, not a threshold.
+2. **Timing makes single runs noisy.** Redis stopped reached 0.962 in one campaign
+   and 0.445 (ABSTAIN, correct leader) in the next, because the worker had not crashed
+   yet when probed. Six runs per campaign are too few to rate accuracy to one decimal.
+3. **The agent explains beyond its evidence.** In the frozen-worker run it tied the
+   freeze to a kill loop; those events came from the previous run's restore.
+4. **Validation competes with the step budget.** In both silent-fault runs the agent
+   spent its steps on evidence tools and never called `validate_in_twin`.
+5. **The engine-only campaign does not measure the agent path.** The HEALTHY check
+   lives in the tool layer; the twin runner calls `investigate()` directly.
 
 ## How hardcoded each layer is
 
@@ -56,7 +99,8 @@ HTML files.
 - The 19 runtime-bound probes, with failed acquisitions kept out of the likelihood updates.
 - The calibrated `HEALTHY` verdict.
 - The calibrated model: 90/90 on held-out runs and 18/18 live.
-- The 14 read-only LLM tools and the chat agent, with an offline fallback.
+- 15 read-only LLM tools, the opt-in sandbox tool, and the adaptive chat agent
+  (assess, refine, broaden, validate), with an offline fallback.
 - The web console: chat history, diagnosis panel, account area, light and dark theme.
 - The read-only watchdog.
 
@@ -65,10 +109,9 @@ HTML files.
 - **Support for other applications.** Service and probe lists are hardcoded, as above.
 - **Calibration gaps.** The host-pressure, wrong-endpoint and Postgres-saturation rows
   are still engineering estimates.
-- **Transfer to a different setup.** On the twin lab, 3 of 6 faults were diagnosed
-  correctly, 1 got an abstention, and 2 were wrongly called `HEALTHY`:
-  - a frozen worker (SIGSTOP) is missed, which needs a vote round-trip probe;
-  - a DNS override with no visible symptom is missed.
+- **Silent faults.** The agent path now catches a frozen worker. The latent wrong
+  endpoint is still called `HEALTHY` (model gap above), and the engine-only path
+  still stops at `HEALTHY` 0.815 before either probe.
 - **Twin calibration runs and self-healing.** Planned in `docs/TWIN_ROADMAP.md`, not built.
 - **Not started:** the topology graph, the React UI, and energy measurement (V3, left
   for later on purpose).
@@ -79,25 +122,33 @@ HTML files.
 |---|---|---|
 | Diagnosis engine (Core, planner) | 9/10 | Pure and tested. Open-world abstention, and resumed rounds give the same posterior as one run (tested, closed and open world). |
 | Probes on this lab | 8.5/10 | 19 probes; frozen worker and wrong endpoint visible. No signal for a stalled (running, not consuming) worker. |
-| Calibration | 7/10 | 90 demo-lab runs plus a 30-run sandbox fit (not promoted). Host-pressure, Postgres-saturation, endpoint and `frozen` rows are estimates. |
-| LLM toolkit and agent | 9/10 | 15 read-only tools plus the opt-in sandbox tool `validate_in_twin`. Deterministic critique, twin validation in the loop (live: confirmed in 55.6 s), every round and chat traced. 5/6 on fresh twin scenarios. |
+| Calibration | 6.5/10 | 90 demo-lab runs plus a 30-run sandbox fit (not promoted). A measured gap: the latent wrong endpoint stays HEALTHY even when its probe reads `incorrect`. Host-pressure and Postgres-saturation rows are estimates. |
+| LLM toolkit and agent | 9/10 | Deterministic critique, HEALTHY check, twin validation in the loop, wrap-up on budget, every round traced. Live: frozen worker caught, Redis stopped confirmed in a sandbox. Weak spots: explanations beyond the evidence, validation skipped when steps run short. |
+| Adaptive-loop specification | 8.5/10 | Investigate → critique → refine/broaden → re-investigate → validate → re-examine, all bounded (3 rounds, 24 probes, 1 validation, 14 steps, 900 s), LLM never computes a probability, no remediation, full trace. Missing: re-examination after a refuted validation has not been seen live. |
+| Evaluation | 7.5/10 | 941 tests, replay fixtures from measured runs (a measured miss is marked, not hidden), held-out scorer. Live samples are small: one run per scenario, two 6-run campaigns. |
 | Web console | 8/10 | Live timelines, names from the API. No login. |
 | Safety guardrails | 8.5/10 | Injector limited to the twin lab and sandboxes; one live action at a time across all entry points. |
 | Watchdog | 6.5/10 | Works, but has only been tested against the demo lab. |
 | Digital twin | 8/10 | T1 matched sandbox with 19/19 healthy parity, T2 confirmation, sandbox calibration. Twin model not promoted. |
+| **Current stage, this application** | **8.5/10** | A working, bounded, traceable adaptive diagnosis loop with sandbox validation. Not production: no auth, one lab, small live samples, one known model gap. |
 | **Ready for other applications** | **4.5/10** | Core, estimator, tools, agent and console are application-independent behind one descriptor. Probes, catalogue and twin remain Voting App code, and no second application exists yet. |
 
 ## Recommended next steps
 
-1. **HEALTHY before the silent-failure probes.** The evaluation campaign missed a
-   frozen worker and a wrong endpoint because the planner stops at HEALTHY 0.815
-   before selecting `worker_process_state` and `worker_redis_endpoint`.
-2. **Decide the twin-fitted model** with the new evaluation runs.
-3. **A second application** behind its own descriptor and adapter, to prove the
+1. **Calibrate the latent wrong endpoint** from the twin's `connectivity_or_endpoint`
+   calibration-split runs (separate output, validate, then decide on promotion).
+2. **Measure the agent path on the twin**: run the HEALTHY check's refine inside the
+   sandbox campaign, so evaluation numbers reflect what the agent does.
+3. **Ground the explanation**: flag events older than the current fault window, and
+   reserve one step for `validate_in_twin` when it is enabled.
+4. **Decide the twin-fitted model** with the evaluation runs (12 so far).
+5. **A second application** behind its own descriptor and adapter, to prove the
    generality claim.
-4. Fire one live watchdog incident.
+6. Fire one live watchdog incident.
 
 Done since the first review: names from one adapter descriptor, frozen-worker
 detection, the sandbox calibration campaign, `assess_investigation`, resume
 equivalence, the injector allowlist, the shared live-action lock, twin validation in
-the agent loop (opt-in, sandbox-only) and the evaluation campaign.
+the agent loop (opt-in, sandbox-only), the evaluation campaigns, the HEALTHY check,
+chain consumption across resumed rounds, the frozen-worker and wrong-endpoint demo
+scenarios, and the agent wrap-up.

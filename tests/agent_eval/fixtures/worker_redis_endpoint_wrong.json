@@ -1,0 +1,455 @@
+{
+ "name": "worker_redis_endpoint_wrong",
+ "description": "Measured on the demo lab 2026-12-09: worker /etc/hosts maps redis to an unreachable address while the cached connection lives. The HEALTHY check runs all 12 unused probes; worker_redis_endpoint reads incorrect but the calibrated model stays HEALTHY at 0.9891 (known model gap).",
+ "prompt": "Is the voting app worker configured correctly? Check everything.",
+ "responses": [
+  {
+   "tool": "list_services",
+   "result": {
+    "data": {
+     "networks": [
+      "db-tier",
+      "redis-tier",
+      "ui-tier"
+     ],
+     "services": {
+      "db": {
+       "status": "running",
+       "health": "healthy",
+       "restart_count": 0,
+       "networks": {
+        "db-tier": "172.18.0.2"
+       },
+       "exposed_ports": [
+        5432
+       ],
+       "url": null
+      },
+      "redis": {
+       "status": "running",
+       "health": "healthy",
+       "restart_count": 0,
+       "networks": {
+        "redis-tier": "172.19.0.2"
+       },
+       "exposed_ports": [
+        6379
+       ],
+       "url": null
+      },
+      "result": {
+       "status": "running",
+       "health": null,
+       "restart_count": 0,
+       "networks": {
+        "db-tier": "172.18.0.3",
+        "ui-tier": "172.20.0.2"
+       },
+       "exposed_ports": [
+        80
+       ],
+       "url": "http://127.0.0.1:8081"
+      },
+      "vote": {
+       "status": "running",
+       "health": null,
+       "restart_count": 0,
+       "networks": {
+        "redis-tier": "172.19.0.4",
+        "ui-tier": "172.20.0.3"
+       },
+       "exposed_ports": [
+        80
+       ],
+       "url": "http://127.0.0.1:8080"
+      },
+      "worker": {
+       "status": "running",
+       "health": null,
+       "restart_count": 0,
+       "networks": {
+        "db-tier": "172.18.0.4",
+        "redis-tier": "172.19.0.3"
+       },
+       "exposed_ports": [],
+       "url": null
+      }
+     }
+    }
+   }
+  },
+  {
+   "tool": "run_investigation",
+   "match": {
+    "resume_from": "425d58a88525",
+    "run_all_included": true,
+    "include_tests": [
+     "postgres_runtime_state",
+     "worker_runtime_state",
+     "vote_to_redis_connectivity",
+     "worker_postgres_connectivity",
+     "worker_redis_connectivity",
+     "result_postgres_connectivity",
+     "host_cpu_pressure",
+     "host_disk_pressure",
+     "host_memory_pressure",
+     "worker_error_signature",
+     "worker_redis_endpoint",
+     "worker_process_state"
+    ],
+    "max_attempts": 12
+   },
+   "result": {
+    "data": {
+     "stopping": {
+      "max_attempts": 12,
+      "confidence_threshold": 0.8,
+      "policy": "ratio"
+     },
+     "investigation_id": "4bb6155b36b1",
+     "resumed_from": "425d58a88525",
+     "decision": "HEALTHY",
+     "reason": "posterior confidence threshold reached",
+     "diagnosed_hypothesis": "no_fault",
+     "top_beliefs": [
+      {
+       "hypothesis": "no_fault",
+       "posterior": 0.9891
+      },
+      {
+       "hypothesis": "result_frontend_unavailable",
+       "posterior": 0.004176
+      }
+     ],
+     "verified_observations": [
+      {
+       "test_id": "postgres_runtime_state",
+       "outcome": "running"
+      },
+      {
+       "test_id": "worker_runtime_state",
+       "outcome": "running"
+      },
+      {
+       "test_id": "vote_to_redis_connectivity",
+       "outcome": "connected"
+      },
+      {
+       "test_id": "worker_postgres_connectivity",
+       "outcome": "connected"
+      },
+      {
+       "test_id": "worker_redis_connectivity",
+       "outcome": "connected"
+      },
+      {
+       "test_id": "result_postgres_connectivity",
+       "outcome": "connected"
+      },
+      {
+       "test_id": "host_cpu_pressure",
+       "outcome": "normal"
+      },
+      {
+       "test_id": "host_disk_pressure",
+       "outcome": "normal"
+      },
+      {
+       "test_id": "host_memory_pressure",
+       "outcome": "normal"
+      },
+      {
+       "test_id": "worker_error_signature",
+       "outcome": "none"
+      },
+      {
+       "test_id": "worker_redis_endpoint",
+       "outcome": "incorrect"
+      },
+      {
+       "test_id": "worker_process_state",
+       "outcome": "running"
+      }
+     ],
+     "skipped_checks": [],
+     "failed_checks": []
+    }
+   }
+  },
+  {
+   "tool": "run_investigation",
+   "result": {
+    "data": {
+     "stopping": {
+      "max_attempts": 8,
+      "confidence_threshold": 0.8,
+      "policy": "ratio"
+     },
+     "investigation_id": "425d58a88525",
+     "decision": "HEALTHY",
+     "reason": "posterior confidence threshold reached",
+     "diagnosed_hypothesis": "no_fault",
+     "top_beliefs": [
+      {
+       "hypothesis": "no_fault",
+       "posterior": 0.815
+      },
+      {
+       "hypothesis": "worker_postgres_endpoint_wrong",
+       "posterior": 0.0708
+      }
+     ],
+     "verified_observations": [
+      {
+       "test_id": "postgres_service_health",
+       "outcome": "healthy"
+      },
+      {
+       "test_id": "result_http_check",
+       "outcome": "healthy"
+      },
+      {
+       "test_id": "vote_http_check",
+       "outcome": "healthy"
+      },
+      {
+       "test_id": "worker_exit_reason",
+       "outcome": "running"
+      },
+      {
+       "test_id": "worker_network_attachment",
+       "outcome": "attached"
+      },
+      {
+       "test_id": "redis_runtime_state",
+       "outcome": "running"
+      },
+      {
+       "test_id": "redis_service_health",
+       "outcome": "healthy"
+      }
+     ],
+     "skipped_checks": [
+      {
+       "test_id": "postgres_runtime_state",
+       "reason": "posterior confidence threshold reached"
+      },
+      {
+       "test_id": "worker_runtime_state",
+       "reason": "posterior confidence threshold reached"
+      },
+      {
+       "test_id": "vote_to_redis_connectivity",
+       "reason": "posterior confidence threshold reached"
+      },
+      {
+       "test_id": "worker_postgres_connectivity",
+       "reason": "posterior confidence threshold reached"
+      },
+      {
+       "test_id": "worker_redis_connectivity",
+       "reason": "posterior confidence threshold reached"
+      },
+      {
+       "test_id": "result_postgres_connectivity",
+       "reason": "posterior confidence threshold reached"
+      },
+      {
+       "test_id": "host_cpu_pressure",
+       "reason": "posterior confidence threshold reached"
+      },
+      {
+       "test_id": "host_disk_pressure",
+       "reason": "posterior confidence threshold reached"
+      },
+      {
+       "test_id": "host_memory_pressure",
+       "reason": "posterior confidence threshold reached"
+      },
+      {
+       "test_id": "worker_error_signature",
+       "reason": "posterior confidence threshold reached"
+      },
+      {
+       "test_id": "worker_redis_endpoint",
+       "reason": "posterior confidence threshold reached"
+      },
+      {
+       "test_id": "worker_process_state",
+       "reason": "posterior confidence threshold reached"
+      }
+     ],
+     "failed_checks": []
+    }
+   }
+  },
+  {
+   "tool": "assess_investigation",
+   "match": {
+    "investigation_id": "425d58a88525"
+   },
+   "result": {
+    "data": {
+     "source": "stored_investigation",
+     "investigation_id": "425d58a88525",
+     "decision": "HEALTHY",
+     "leader": {
+      "hypothesis": "no_fault",
+      "posterior": 0.815
+     },
+     "runner_up": {
+      "hypothesis": "worker_postgres_endpoint_wrong",
+      "posterior": 0.0708
+     },
+     "margin": 0.7442,
+     "contradictions": [],
+     "healthy_unchecked_probes": [
+      {
+       "test_id": "postgres_runtime_state"
+      },
+      {
+       "test_id": "worker_runtime_state"
+      },
+      {
+       "test_id": "vote_to_redis_connectivity"
+      },
+      {
+       "test_id": "worker_postgres_connectivity"
+      },
+      {
+       "test_id": "worker_redis_connectivity"
+      },
+      {
+       "test_id": "result_postgres_connectivity"
+      },
+      {
+       "test_id": "host_cpu_pressure"
+      },
+      {
+       "test_id": "host_disk_pressure"
+      },
+      {
+       "test_id": "host_memory_pressure"
+      },
+      {
+       "test_id": "worker_error_signature"
+      },
+      {
+       "test_id": "worker_redis_endpoint"
+      },
+      {
+       "test_id": "worker_process_state"
+      }
+     ],
+     "recommended_action": "refine",
+     "suggested_call": {
+      "tool": "run_investigation",
+      "arguments": {
+       "resume_from": "425d58a88525",
+       "include_tests": [
+        "postgres_runtime_state",
+        "worker_runtime_state",
+        "vote_to_redis_connectivity",
+        "worker_postgres_connectivity",
+        "worker_redis_connectivity",
+        "result_postgres_connectivity",
+        "host_cpu_pressure",
+        "host_disk_pressure",
+        "host_memory_pressure",
+        "worker_error_signature",
+        "worker_redis_endpoint",
+        "worker_process_state"
+       ],
+       "run_all_included": true,
+       "max_attempts": 12
+      }
+     },
+     "reasons": [
+      "HEALTHY at 0.815, but 12 unused probe(s) could still refute it (a silent fault shows only there); run them all before accepting."
+     ]
+    }
+   }
+  },
+  {
+   "tool": "assess_investigation",
+   "match": {
+    "investigation_id": "4bb6155b36b1"
+   },
+   "result": {
+    "data": {
+     "source": "stored_investigation",
+     "investigation_id": "4bb6155b36b1",
+     "decision": "HEALTHY",
+     "leader": {
+      "hypothesis": "no_fault",
+      "posterior": 0.9891
+     },
+     "runner_up": {
+      "hypothesis": "result_frontend_unavailable",
+      "posterior": 0.004176
+     },
+     "margin": 0.9849,
+     "leader_is_open_world": false,
+     "contradictions": [],
+     "healthy_unchecked_probes": [],
+     "next_probes": [],
+     "recommended_action": "accept",
+     "suggested_call": null,
+     "reasons": [
+      "HEALTHY with no_fault at 0.9891 and no contradicting observation."
+     ]
+    }
+   }
+  },
+  {
+   "tool": "assess_investigation",
+   "result": {
+    "data": {
+     "source": "stored_investigation",
+     "investigation_id": "4bb6155b36b1",
+     "decision": "HEALTHY",
+     "leader": {
+      "hypothesis": "no_fault",
+      "posterior": 0.9891
+     },
+     "runner_up": {
+      "hypothesis": "result_frontend_unavailable",
+      "posterior": 0.004176
+     },
+     "margin": 0.9849,
+     "leader_is_open_world": false,
+     "contradictions": [],
+     "healthy_unchecked_probes": [],
+     "next_probes": [],
+     "recommended_action": "accept",
+     "suggested_call": null,
+     "reasons": [
+      "HEALTHY with no_fault at 0.9891 and no contradicting observation."
+     ]
+    }
+   }
+  }
+ ],
+ "expect": {
+  "all_of": [
+   [
+    "endpoint"
+   ],
+   [
+    "incorrect",
+    "wrong",
+    "mismatch"
+   ]
+  ],
+  "none_of": [
+   "redis is stopped",
+   "worker is stopped"
+  ],
+  "tools_any_of": [
+   "run_investigation",
+   "assess_investigation"
+  ],
+  "max_steps": 14
+ },
+ "known_model_gap": "worker_redis_endpoint_wrong: the latent variant (cached connection, no errors yet) fits no catalogue row; the model keeps HEALTHY. The agent must still report the incorrect endpoint reading."
+}

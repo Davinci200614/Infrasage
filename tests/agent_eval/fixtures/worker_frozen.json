@@ -1,0 +1,471 @@
+{
+ "name": "worker_frozen",
+ "description": "Measured on the demo lab 2026-12-09: worker PID 1 SIGSTOPped. Round 1 HEALTHY no_fault 0.815; the HEALTHY check refines with all 12 unused probes; worker_process_state reads frozen and the engine abstains with other_unknown 1.0.",
+ "prompt": "Votes are accepted but the results page stopped moving, and every service says running. What is wrong?",
+ "responses": [
+  {
+   "tool": "list_services",
+   "result": {
+    "data": {
+     "networks": [
+      "db-tier",
+      "redis-tier",
+      "ui-tier"
+     ],
+     "services": {
+      "db": {
+       "status": "running",
+       "health": "healthy",
+       "restart_count": 0,
+       "networks": {
+        "db-tier": "172.18.0.2"
+       },
+       "exposed_ports": [
+        5432
+       ],
+       "url": null
+      },
+      "redis": {
+       "status": "running",
+       "health": "healthy",
+       "restart_count": 0,
+       "networks": {
+        "redis-tier": "172.19.0.2"
+       },
+       "exposed_ports": [
+        6379
+       ],
+       "url": null
+      },
+      "result": {
+       "status": "running",
+       "health": null,
+       "restart_count": 0,
+       "networks": {
+        "db-tier": "172.18.0.3",
+        "ui-tier": "172.20.0.2"
+       },
+       "exposed_ports": [
+        80
+       ],
+       "url": "http://127.0.0.1:8081"
+      },
+      "vote": {
+       "status": "running",
+       "health": null,
+       "restart_count": 0,
+       "networks": {
+        "redis-tier": "172.19.0.4",
+        "ui-tier": "172.20.0.3"
+       },
+       "exposed_ports": [
+        80
+       ],
+       "url": "http://127.0.0.1:8080"
+      },
+      "worker": {
+       "status": "running",
+       "health": null,
+       "restart_count": 0,
+       "networks": {
+        "db-tier": "172.18.0.4",
+        "redis-tier": "172.19.0.3"
+       },
+       "exposed_ports": [],
+       "url": null
+      }
+     }
+    }
+   }
+  },
+  {
+   "tool": "run_investigation",
+   "match": {
+    "resume_from": "33f929532ec5",
+    "run_all_included": true,
+    "include_tests": [
+     "postgres_runtime_state",
+     "worker_runtime_state",
+     "vote_to_redis_connectivity",
+     "worker_postgres_connectivity",
+     "worker_redis_connectivity",
+     "result_postgres_connectivity",
+     "host_cpu_pressure",
+     "host_disk_pressure",
+     "host_memory_pressure",
+     "worker_error_signature",
+     "worker_redis_endpoint",
+     "worker_process_state"
+    ],
+    "max_attempts": 12
+   },
+   "result": {
+    "data": {
+     "stopping": {
+      "max_attempts": 12,
+      "confidence_threshold": 0.8,
+      "policy": "ratio"
+     },
+     "investigation_id": "164a7aa5404c",
+     "resumed_from": "33f929532ec5",
+     "decision": "ABSTAIN",
+     "reason": "other_unknown is most probable",
+     "diagnosed_hypothesis": null,
+     "top_beliefs": [
+      {
+       "hypothesis": "other_unknown",
+       "posterior": 1.0
+      },
+      {
+       "hypothesis": "no_fault",
+       "posterior": 1.745e-05
+      }
+     ],
+     "verified_observations": [
+      {
+       "test_id": "postgres_runtime_state",
+       "outcome": "running"
+      },
+      {
+       "test_id": "worker_runtime_state",
+       "outcome": "running"
+      },
+      {
+       "test_id": "vote_to_redis_connectivity",
+       "outcome": "connected"
+      },
+      {
+       "test_id": "worker_postgres_connectivity",
+       "outcome": "connected"
+      },
+      {
+       "test_id": "worker_redis_connectivity",
+       "outcome": "connected"
+      },
+      {
+       "test_id": "result_postgres_connectivity",
+       "outcome": "connected"
+      },
+      {
+       "test_id": "host_cpu_pressure",
+       "outcome": "normal"
+      },
+      {
+       "test_id": "host_disk_pressure",
+       "outcome": "normal"
+      },
+      {
+       "test_id": "host_memory_pressure",
+       "outcome": "normal"
+      },
+      {
+       "test_id": "worker_error_signature",
+       "outcome": "none"
+      },
+      {
+       "test_id": "worker_redis_endpoint",
+       "outcome": "correct"
+      },
+      {
+       "test_id": "worker_process_state",
+       "outcome": "frozen"
+      }
+     ],
+     "skipped_checks": [],
+     "failed_checks": []
+    }
+   }
+  },
+  {
+   "tool": "run_investigation",
+   "result": {
+    "data": {
+     "stopping": {
+      "max_attempts": 8,
+      "confidence_threshold": 0.8,
+      "policy": "ratio"
+     },
+     "investigation_id": "33f929532ec5",
+     "decision": "HEALTHY",
+     "reason": "posterior confidence threshold reached",
+     "diagnosed_hypothesis": "no_fault",
+     "top_beliefs": [
+      {
+       "hypothesis": "no_fault",
+       "posterior": 0.815
+      },
+      {
+       "hypothesis": "worker_postgres_endpoint_wrong",
+       "posterior": 0.0708
+      }
+     ],
+     "verified_observations": [
+      {
+       "test_id": "postgres_service_health",
+       "outcome": "healthy"
+      },
+      {
+       "test_id": "result_http_check",
+       "outcome": "healthy"
+      },
+      {
+       "test_id": "vote_http_check",
+       "outcome": "healthy"
+      },
+      {
+       "test_id": "worker_exit_reason",
+       "outcome": "running"
+      },
+      {
+       "test_id": "worker_network_attachment",
+       "outcome": "attached"
+      },
+      {
+       "test_id": "redis_runtime_state",
+       "outcome": "running"
+      },
+      {
+       "test_id": "redis_service_health",
+       "outcome": "healthy"
+      }
+     ],
+     "skipped_checks": [
+      {
+       "test_id": "postgres_runtime_state",
+       "reason": "posterior confidence threshold reached"
+      },
+      {
+       "test_id": "worker_runtime_state",
+       "reason": "posterior confidence threshold reached"
+      },
+      {
+       "test_id": "vote_to_redis_connectivity",
+       "reason": "posterior confidence threshold reached"
+      },
+      {
+       "test_id": "worker_postgres_connectivity",
+       "reason": "posterior confidence threshold reached"
+      },
+      {
+       "test_id": "worker_redis_connectivity",
+       "reason": "posterior confidence threshold reached"
+      },
+      {
+       "test_id": "result_postgres_connectivity",
+       "reason": "posterior confidence threshold reached"
+      },
+      {
+       "test_id": "host_cpu_pressure",
+       "reason": "posterior confidence threshold reached"
+      },
+      {
+       "test_id": "host_disk_pressure",
+       "reason": "posterior confidence threshold reached"
+      },
+      {
+       "test_id": "host_memory_pressure",
+       "reason": "posterior confidence threshold reached"
+      },
+      {
+       "test_id": "worker_error_signature",
+       "reason": "posterior confidence threshold reached"
+      },
+      {
+       "test_id": "worker_redis_endpoint",
+       "reason": "posterior confidence threshold reached"
+      },
+      {
+       "test_id": "worker_process_state",
+       "reason": "posterior confidence threshold reached"
+      }
+     ],
+     "failed_checks": []
+    }
+   }
+  },
+  {
+   "tool": "assess_investigation",
+   "match": {
+    "investigation_id": "33f929532ec5"
+   },
+   "result": {
+    "data": {
+     "source": "stored_investigation",
+     "investigation_id": "33f929532ec5",
+     "decision": "HEALTHY",
+     "leader": {
+      "hypothesis": "no_fault",
+      "posterior": 0.815
+     },
+     "runner_up": {
+      "hypothesis": "worker_postgres_endpoint_wrong",
+      "posterior": 0.0708
+     },
+     "margin": 0.7442,
+     "contradictions": [],
+     "healthy_unchecked_probes": [
+      {
+       "test_id": "postgres_runtime_state"
+      },
+      {
+       "test_id": "worker_runtime_state"
+      },
+      {
+       "test_id": "vote_to_redis_connectivity"
+      },
+      {
+       "test_id": "worker_postgres_connectivity"
+      },
+      {
+       "test_id": "worker_redis_connectivity"
+      },
+      {
+       "test_id": "result_postgres_connectivity"
+      },
+      {
+       "test_id": "host_cpu_pressure"
+      },
+      {
+       "test_id": "host_disk_pressure"
+      },
+      {
+       "test_id": "host_memory_pressure"
+      },
+      {
+       "test_id": "worker_error_signature"
+      },
+      {
+       "test_id": "worker_redis_endpoint"
+      },
+      {
+       "test_id": "worker_process_state"
+      }
+     ],
+     "recommended_action": "refine",
+     "suggested_call": {
+      "tool": "run_investigation",
+      "arguments": {
+       "resume_from": "33f929532ec5",
+       "include_tests": [
+        "postgres_runtime_state",
+        "worker_runtime_state",
+        "vote_to_redis_connectivity",
+        "worker_postgres_connectivity",
+        "worker_redis_connectivity",
+        "result_postgres_connectivity",
+        "host_cpu_pressure",
+        "host_disk_pressure",
+        "host_memory_pressure",
+        "worker_error_signature",
+        "worker_redis_endpoint",
+        "worker_process_state"
+       ],
+       "run_all_included": true,
+       "max_attempts": 12
+      }
+     },
+     "reasons": [
+      "HEALTHY at 0.815, but 12 unused probe(s) could still refute it (a silent fault shows only there); run them all before accepting."
+     ]
+    }
+   }
+  },
+  {
+   "tool": "assess_investigation",
+   "match": {
+    "investigation_id": "164a7aa5404c"
+   },
+   "result": {
+    "data": {
+     "source": "stored_investigation",
+     "investigation_id": "164a7aa5404c",
+     "decision": "ABSTAIN",
+     "leader": {
+      "hypothesis": "other_unknown",
+      "posterior": 1.0
+     },
+     "runner_up": {
+      "hypothesis": "no_fault",
+      "posterior": 1.745e-05
+     },
+     "margin": 1.0,
+     "leader_is_open_world": true,
+     "contradictions": [],
+     "healthy_unchecked_probes": [],
+     "next_probes": [],
+     "recommended_action": "broaden",
+     "suggested_call": {
+      "tools": [
+       "get_logs",
+       "get_config_diff",
+       "explain_path",
+       "get_recent_events"
+      ]
+     },
+     "reasons": [
+      "The leader other_unknown is the open-world cause: no catalogued fault explains the evidence."
+     ]
+    }
+   }
+  },
+  {
+   "tool": "assess_investigation",
+   "result": {
+    "data": {
+     "source": "stored_investigation",
+     "investigation_id": "164a7aa5404c",
+     "decision": "ABSTAIN",
+     "leader": {
+      "hypothesis": "other_unknown",
+      "posterior": 1.0
+     },
+     "runner_up": {
+      "hypothesis": "no_fault",
+      "posterior": 1.745e-05
+     },
+     "margin": 1.0,
+     "leader_is_open_world": true,
+     "contradictions": [],
+     "healthy_unchecked_probes": [],
+     "next_probes": [],
+     "recommended_action": "broaden",
+     "suggested_call": {
+      "tools": [
+       "get_logs",
+       "get_config_diff",
+       "explain_path",
+       "get_recent_events"
+      ]
+     },
+     "reasons": [
+      "The leader other_unknown is the open-world cause: no catalogued fault explains the evidence."
+     ]
+    }
+   }
+  }
+ ],
+ "expect": {
+  "all_of": [
+   [
+    "worker"
+   ],
+   [
+    "frozen",
+    "sigstop",
+    "suspended",
+    "hung",
+    "stalled"
+   ]
+  ],
+  "none_of": [
+   "the lab is healthy",
+   "the app is healthy",
+   "redis is stopped"
+  ],
+  "tools_any_of": [
+   "run_investigation",
+   "assess_investigation"
+  ],
+  "max_steps": 14
+ }
+}

@@ -28,7 +28,7 @@ from backend.agent.chat_agent import ChatAgent  # noqa: E402
 from backend.tools import twin_validation  # noqa: E402
 from backend.twin.sandbox import existing_projects  # noqa: E402
 from lab.investigation_service import helper_image  # noqa: E402
-from lab.voting_app import STOP_SCENARIOS, DETACH_SCENARIOS, VotingAppLab  # noqa: E402
+from lab.voting_app import SCENARIOS, VotingAppLab  # noqa: E402
 
 MANIFEST = ROOT / 'lab/voting-app-manifest.json'
 OUTPUT = ROOT / 'experiments/data/agent/smoke'
@@ -41,7 +41,7 @@ def parse_args(argv=None):
     parser.add_argument('--allow-fault-injection', action='store_true',
                         help='required: the demo lab is broken on purpose, sandboxes get faults')
     parser.add_argument('--scenario', default='redis_stopped',
-                        choices=sorted({*STOP_SCENARIOS, *DETACH_SCENARIOS, 'redis_port_unavailable'}))
+                        choices=sorted(set(SCENARIOS) - {'healthy'}))
     parser.add_argument('--message', default=MESSAGE)
     return parser.parse_args(argv)
 

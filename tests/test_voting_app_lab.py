@@ -54,6 +54,22 @@ def infrastructure(manifest):
         return SimpleNamespace(exit_code=0,output=output.encode())
     containers[manifest['services']['redis']].exec_run.side_effect=redis_exec
     containers[manifest['services']['db']].exec_run.return_value=SimpleNamespace(exit_code=0,output=b'a\n')
+    worker=containers[manifest['services']['worker']];worker.process={'state':'S (sleeping)','hosts':[],'backup':None}
+    def worker_kill(signal,w=worker):w.process['state']='T (stopped)' if signal=='SIGSTOP' else 'S (sleeping)'
+    def worker_exec(command,w=worker):
+        proc=w.process
+        if command==['cat','/proc/1/status']:output='Name:\tdotnet\nState:\t'+proc['state']+'\n'
+        elif command[:2]==['cp','/etc/hosts']:proc['backup']=list(proc['hosts']);output=''
+        elif command[:2]==['sh','-c'] and 'echo' in command[2]:proc['hosts'].append(command[2].split("'")[1]);output=''
+        elif command==['getent','hosts','redis']:
+            entry=next((line for line in proc['hosts'] if line.endswith(' redis')),'172.20.0.3 redis')
+            output=entry.split()[0]+'       redis\n'
+        elif command[:2]==['sh','-c'] and 'if [ -f' in command[2]:
+            if proc['backup'] is not None:proc['hosts'],proc['backup']=proc['backup'],None
+            output=''
+        else:raise AssertionError(command)
+        return SimpleNamespace(exit_code=0,output=output.encode())
+    worker.kill.side_effect=worker_kill;worker.exec_run.side_effect=worker_exec
     client=Mock();client.containers.get.side_effect=lambda cid:containers[cid];client.networks.get.side_effect=lambda nid:networks[nid]
     return client,containers,networks,port
 
@@ -262,3 +278,29 @@ def test_experiment_investigation_binds_every_probe_and_never_stops_early(manife
     assert len(config.test_ids)==19
     assert stopping.confidence_threshold==1.0 and stopping.max_tests==19
     assert stopping.minimum_information_gain_bits==0.0
+
+
+def test_worker_frozen_is_verified_by_pid1_state_and_resumed(lab,infrastructure,manifest):
+    worker=infrastructure[1][manifest['services']['worker']]
+    r=lab.run_scenario('worker_frozen',allow_fault_injection=True)
+    assert r['fault_injection_verified'] and r['injection']['pid1_state'].startswith('T')
+    assert r['injection']['container_status']=='running'
+    assert worker.process['state'].startswith('S') and r['restoration']['success']
+    assert [c.kwargs['signal'] for c in worker.kill.call_args_list]==['SIGSTOP','SIGCONT']
+
+
+def test_worker_redis_endpoint_wrong_overrides_hosts_and_restores_them(lab,infrastructure,manifest):
+    from lab.voting_app import WRONG_REDIS_IP
+    worker=infrastructure[1][manifest['services']['worker']]
+    r=lab.run_scenario('worker_redis_endpoint_wrong',allow_fault_injection=True)
+    assert r['fault_injection_verified'] and r['injection']['resolved']==WRONG_REDIS_IP
+    assert worker.process['hosts']==[] and worker.process['backup'] is None and r['restoration']['success']
+
+
+def test_a_failed_endpoint_override_is_not_reported_as_injected(lab,infrastructure,manifest):
+    worker=infrastructure[1][manifest['services']['worker']]
+    original=worker.exec_run.side_effect
+    worker.exec_run.side_effect=lambda command:(SimpleNamespace(exit_code=0,output=b'172.20.0.3 redis\n')
+                                                if command==['getent','hosts','redis'] else original(command))
+    r=lab.run_scenario('worker_redis_endpoint_wrong',allow_fault_injection=True)
+    assert not r['fault_injection_verified'] and r['restoration']['success']

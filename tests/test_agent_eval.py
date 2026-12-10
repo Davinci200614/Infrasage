@@ -14,10 +14,15 @@ def test_fixtures_cover_the_lab_scenarios_and_use_valid_calls():
     for name, scenario in SCENARIOS.items():
         investigation = next(r['result']['data'] for r in scenario['responses'] if r['tool'] == 'run_investigation')
         truth = LAB_SCENARIOS[name]['catalogue_hypothesis']
-        # Each fixture's verdict leads with the scenario's ground truth, as the calibrated model does.
-        assert investigation['top_beliefs'][0]['hypothesis'] == truth
         assert investigation['decision'] in ('HEALTHY', 'DIAGNOSED', 'ABSTAIN')
-        assert (investigation['decision'] == 'HEALTHY') == (truth == 'no_fault')
+        if scenario.get('known_model_gap'):
+            # A measured miss stays a miss: the fixture must not pretend the model finds it.
+            assert truth in scenario['known_model_gap']
+            assert investigation['top_beliefs'][0]['hypothesis'] != truth
+        else:
+            # Each fixture's verdict leads with the scenario's ground truth, as the calibrated model does.
+            assert investigation['top_beliefs'][0]['hypothesis'] == truth
+            assert (investigation['decision'] == 'HEALTHY') == (truth == 'no_fault')
         assert scenario['expect']['all_of']
         for response in scenario['responses']:
             spec = TOOL_REGISTRY[response['tool']]

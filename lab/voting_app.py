@@ -34,7 +34,15 @@ SCENARIOS={
     'result_stopped':{'fault':'lab result frontend container stopped','catalogue_hypothesis':'result_frontend_unavailable'},
     'worker_db_network_interruption':{'fault':'Only worker detached from owned db-tier network; Redis tier retained',
                                       'catalogue_hypothesis':'worker_postgres_network_failure'},
+    'worker_frozen':{'fault':'Worker PID 1 stopped with SIGSTOP; the container still reports running',
+                     'catalogue_hypothesis':'other_unknown',
+                     'mapping_note':'Uncatalogued silent fault, as the twin other_unknown chaos fault'},
+    'worker_redis_endpoint_wrong':{'fault':'Worker /etc/hosts maps redis to an unreachable address; latent while '
+                                           'the cached Redis connection lives',
+                                   'catalogue_hypothesis':'worker_redis_endpoint_wrong'},
 }
+WRONG_REDIS_IP='10.255.255.1'
+HOSTS_BACKUP='/etc/hosts.infrasage.bak'
 STOP_SCENARIOS={'redis_stopped':'redis','db_stopped':'db','worker_stopped':'worker',
                 'vote_stopped':'vote','result_stopped':'result'}
 DETACH_SCENARIOS={'worker_network_interruption':'redis-tier','worker_db_network_interruption':'db-tier'}
@@ -229,7 +237,36 @@ class VotingAppLab:
             return {'method':'Docker network disconnect','worker_id':worker.id,'network_id':network.id,
                     'network_role':role,'original_aliases':endpoint.get('Aliases',[]),
                     other.replace('-','_')+'_not_disconnected':True}
+        if scenario=='worker_frozen':
+            worker=self.owned_container('worker');worker.kill(signal='SIGSTOP')
+            state=self._worker_pid1_state()
+            if not state.startswith('T'):raise RuntimeError('Worker SIGSTOP not verified: PID 1 state '+state)
+            return {'method':'Docker kill --signal=SIGSTOP','worker_id':worker.id,'pid1_state':state,
+                    'container_status':self.owned_container('worker').attrs.get('State',{}).get('Status')}
+        if scenario=='worker_redis_endpoint_wrong':
+            self._worker_exec(['cp','/etc/hosts',HOSTS_BACKUP],'back up worker /etc/hosts')
+            self._worker_exec(['sh','-c',"echo '"+WRONG_REDIS_IP+" redis' >> /etc/hosts"],'override redis in worker /etc/hosts')
+            resolved=self._worker_exec(['getent','hosts','redis'],'resolve redis in worker').split()
+            if not resolved or resolved[0]!=WRONG_REDIS_IP:raise RuntimeError('Worker redis override not verified')
+            return {'method':'worker /etc/hosts override','wrong_ip':WRONG_REDIS_IP,'resolved':resolved[0]}
         raise ValueError('Unknown scenario')
+
+    def _worker_exec(self,command,action):
+        result=self.owned_container('worker').exec_run(command)
+        if result.exit_code!=0:raise RuntimeError(action+' failed: exit '+str(result.exit_code))
+        return result.output.decode('utf-8',errors='replace')
+
+    def _worker_pid1_state(self):
+        output=self._worker_exec(['cat','/proc/1/status'],'read worker PID 1 state')
+        return next((line.split(':',1)[1].strip() for line in output.splitlines() if line.startswith('State:')),'')
+
+    def _restore_worker_process(self):
+        """Undo the worker-local scenarios: resume a stopped PID 1 and put back /etc/hosts."""
+        worker=self.owned_container('worker')
+        if worker.attrs.get('State',{}).get('Status')!='running':return
+        worker.kill(signal='SIGCONT')
+        self._worker_exec(['sh','-c','if [ -f '+HOSTS_BACKUP+' ]; then cp '+HOSTS_BACKUP+' /etc/hosts && rm '+HOSTS_BACKUP+'; fi'],
+                          'restore worker /etc/hosts')
 
     def restore(self,before,*,restart_worker):
         self.validate_resources()
@@ -238,6 +275,7 @@ class VotingAppLab:
             container=self.owned_container(service)
             if container.attrs.get('State',{}).get('Status')!='running':
                 container.start();started.append(service)
+        self._restore_worker_process()
         end=time.monotonic()+20
         while True:
             try:
